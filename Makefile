@@ -2,7 +2,7 @@ SHELL := /bin/bash
 VERILATOR := verilator --lint-only -Wall -Wno-DECLFILENAME --sv -Irtl/pkg
 
 gate_t01_pkg_icd:
-	$(VERILATOR) rtl/pkg/mcsa_pkg.sv rtl/pkg/poly_mem_if.sv rtl/pkg/exec_cmd_if.sv rtl/pkg/axi4s_msg_if.sv
+	$(VERILATOR) rtl/pkg/mcsa_pkg.sv rtl/pkg/poly_mem_if.sv rtl/pkg/exec_cmd_if.sv rtl/pkg/axi4s_msg_if.sv tb/unit/tb_pkg_icd_lint.sv
 
 gate_t02_golden:
 	python3 -m pytest golden/test_fips204_acvp.py -q

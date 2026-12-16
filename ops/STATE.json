@@ -1,11 +1,15 @@
 {
-  "started_at": null,
-  "last_updated": null,
-  "completed": [],
-  "failed": {},
-  "retries": {},
-  "in_progress": null,
-  "total_turns": 0,
-  "quota_window_start_ts": null,
-  "quota_window_start_5h_pct": null
+  "tasks": {},
+  "started_at": "2026-12-16T02:16:43Z",
+  "quota_window_start_ts": 1797387410.4933252,
+  "quota_window_start_5h_pct": 90.44,
+  "in_progress": "T02_GOLDEN_MODEL",
+  "last_updated": "2026-12-16T02:25:48Z",
+  "completed": [
+    "T01_PKG_ICD"
+  ],
+  "total_turns": 4,
+  "retries": {
+    "T02_GOLDEN_MODEL": 3
+  }
 }
