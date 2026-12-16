@@ -1,0 +1,11 @@
+{
+  "started_at": null,
+  "last_updated": null,
+  "completed": [],
+  "failed": {},
+  "retries": {},
+  "in_progress": null,
+  "total_turns": 0,
+  "quota_window_start_ts": null,
+  "quota_window_start_5h_pct": null
+}

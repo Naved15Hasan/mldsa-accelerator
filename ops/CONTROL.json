@@ -1,0 +1,11 @@
+{
+  "mode": "RUN",
+  "default_model": "gemini-4-hydrogen-medium",
+  "force_model": "",
+  "max_hourly_burn_pct": 18.0,
+  "min_5h_floor_pct": 10.0,
+  "min_weekly_floor_pct": 5.0,
+  "max_retries_per_task": 3,
+  "agy_timeout_s": 900,
+  "cooldown_between_turns_s": 20
+}

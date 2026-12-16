@@ -1,0 +1,11 @@
+ops/.discord_webhook.env
+logs/
+*.jou
+*.log
+*.vcd
+*.fst
+vivado/build/
+__pycache__/
+.pytest_cache/
+sim_build/
+*.pyc

@@ -1,0 +1,13 @@
+{
+  "type": "object",
+  "required": ["task_id", "status", "files_changed", "summary", "next_hint", "needs_human"],
+  "properties": {
+    "task_id": { "type": "string" },
+    "status": { "type": "string", "enum": ["READY_FOR_GATE", "NEEDS_MORE_WORK", "BLOCKED"] },
+    "files_changed": { "type": "array", "items": { "type": "string" } },
+    "summary": { "type": "string", "maxLength": 400 },
+    "next_hint": { "type": "string", "maxLength": 400 },
+    "needs_human": { "type": "boolean" },
+    "blocker_reason": { "type": "string" }
+  }
+}
