@@ -326,7 +326,7 @@ def main() -> int:
 
         passed, tail = run_gate(gate_cmd, tid)
         if passed:
-            state["completed"].append(tid)
+            state.setdefault("completed", []).append(tid)
             state["in_progress"] = None
             state["last_updated"] = utc_now_iso()
             save_json(STATE_PATH, state)
