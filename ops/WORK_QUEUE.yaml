@@ -1,0 +1,118 @@
+tasks:
+  # --- PHASE 0: FROZEN ICD & GOLDEN ORACLE ---
+  - id: T01_PKG_ICD
+    team: T0_ICD
+    effort: medium
+    deps: []
+    gate: "make gate_t01_pkg_icd"
+    summary: "Create rtl/pkg/mcsa_pkg.sv, poly_mem_if.sv, exec_cmd_if.sv, axi4s_msg_if.sv exact to SSOT Sec 4; pass Verilator strict lint."
+
+  - id: T02_GOLDEN_MODEL
+    team: T6_DV
+    effort: high
+    deps: []
+    gate: "make gate_t02_golden"
+    summary: "Build bit-exact Python FIPS 204 model (ML-DSA-44/65/87 KeyGen, Hedged/Det Sign, Verify, ExternalMu) + stage hex dump generator; pass 100% NIST ACVP & Wycheproof vectors."
+
+  # --- PHASE 1: PARALLEL LEAF ENGINES (TEAMS 1, 2, 3) ---
+  - id: T03_NTT_8BFU
+    team: T1_MATH
+    effort: xhigh
+    deps: [T01_PKG_ICD, T02_GOLDEN_MODEL]
+    gate: "make gate_t03_ntt"
+    summary: "Implement 8-BFU lazy [0,4q) NTT/INTT (128 cyc/poly, 2-DSP cascade PCOUT>>17, mod q shift-add). Verify 100% bit-exact vs golden poly dumps + <=16 DSP48E1."
+
+  - id: T04_PWM_8LANE
+    team: T1_MATH
+    effort: high
+    deps: [T01_PKG_ICD, T02_GOLDEN_MODEL]
+    gate: "make gate_t04_pwm"
+    summary: "Implement 8-lane PWM/MAC (32 cyc/poly, 16 DSP48E1) supporting A*y MAC, c*s/c*t0 PWM, and A*z - c*t1*2^13 Verify mode."
+
+  - id: T05_KECCAK_MUGEN
+    team: T2_HASH
+    effort: high
+    deps: [T01_PKG_ICD, T02_GOLDEN_MODEL]
+    gate: "make gate_t05_keccak"
+    summary: "Implement 1-round Keccak-f[1600] core + 64-bit AXI-Stream Mu-Gen (0B..inf msg + ExternalMu bypass) verified against NIST SHAKE128/256 vectors."
+
+  - id: T06_SAMPLERS
+    team: T2_HASH
+    effort: high
+    deps: [T05_KECCAK_MUGEN]
+    gate: "make gate_t06_samplers"
+    summary: "Implement RejNTTPoly (Keccak-0) and ExpandMask, RejBoundedPoly, c_tilde, SampleInBall (Keccak-1) verified against golden sampler hex dumps."
+
+  - id: T07_PACKER_8MODE
+    team: T3_AUX
+    effort: medium
+    deps: [T01_PKG_ICD, T02_GOLDEN_MODEL]
+    gate: "make gate_t07_packer"
+    summary: "Implement unified 8-mode shift-accumulator Bit-Packer/Unpacker (3,4,6,10,13,18,20,23-bit widths) with 100% key/sig round-trip pass."
+
+  - id: T08_AUX_POLY_UNITS
+    team: T3_AUX
+    effort: high
+    deps: [T01_PKG_ICD, T02_GOLDEN_MODEL]
+    gate: "make gate_t08_aux"
+    summary: "Implement Power2Round, Decompose, MakeHint, UseHint (incl. Wycheproof malformed-hint rejection), and post-coeff-255 poly_fail_flag norm checker."
+
+  # --- PHASE 2: MEMORY, ARBITER & SPECULATIVE SEQUENCER (TEAM 4) ---
+  - id: T09_CTX_MEM_AND_ARBITER
+    team: T4_CORE
+    effort: high
+    deps: [T01_PKG_ICD]
+    gate: "make gate_t09_mem_arb"
+    summary: "Implement ctx_mem_pool (28 BRAM36/ctx, 184-bit, 2-cycle read latency, 12-BRAM36 Matrix-A cache + 256-bit rho_tag) and parameterized engine_arbiter.sv."
+
+  - id: T10_FSM_KEYGEN_VERIFY
+    team: T4_CORE
+    effort: high
+    deps: [T09_CTX_MEM_AND_ARBITER, T02_GOLDEN_MODEL]
+    gate: "make gate_t10_fsm_kv"
+    summary: "Implement straight-line KeyGen and Verify FSMs; verify against behavioral stubs across ML-DSA-44/65/87 (warm & cold Matrix-A)."
+
+  - id: T11_FSM_SPEC_SIGN
+    team: T4_CORE
+    effort: xhigh
+    deps: [T10_FSM_KEYGEN_VERIFY]
+    gate: "make gate_t11_fsm_sign"
+    summary: "Implement 2-stage cross-attempt speculative Sign FSM (Stage0: k+1 | Stage1: k), ping-pong y/w banks, 16-bit kappa, and speculative entropy conservation."
+
+  # --- PHASE 3: FULL CORE INTEGRATION & SOAK (TEAMS 4 & 6) ---
+  - id: T12_FULL_CORE_INTEGRATION
+    team: T6_DV
+    effort: xhigh
+    deps: [T03_NTT_8BFU, T04_PWM_8LANE, T06_SAMPLERS, T07_PACKER_8MODE, T08_AUX_POLY_UNITS, T11_FSM_SPEC_SIGN]
+    gate: "make gate_t12_acvp_full"
+    summary: "Replace stubs with full Teams 1-3 RTL. Pass 100% NIST ACVP (-44/-65/-87) + C2SP Wycheproof edge cases in Verilator/Cocotb."
+
+  - id: T13_PERF_AND_SOAK
+    team: T6_DV
+    effort: high
+    deps: [T12_FULL_CORE_INTEGRATION]
+    gate: "make gate_t13_soak"
+    summary: "Run 1,000-job randomized warm/cold-A soak; assert latency targets (~100us ML-DSA-65 Sign, ~21us Verify, ~40us KeyGen @ 150 MHz)."
+
+  # --- PHASE 4: NEXYS A7-100T WRAPPER, VIVADO TIMING & DEMO (TEAM 5) ---
+  - id: T14_WRAPPER_UART_CSR_HPM
+    team: T5_BOARD
+    effort: medium
+    deps: [T01_PKG_ICD]
+    gate: "make gate_t14_wrapper"
+    summary: "Implement 3 Mbps UART-AXI bridge, CSR map (0x000-0x038), 64-bit HPM counters, Mode 2 10k-job Burst Generator, and Python host CLI."
+
+  - id: T15_VIVADO_SYNTH_TIMING
+    team: T5_BOARD
+    effort: xhigh
+    prompt_mode: timing
+    deps: [T13_PERF_AND_SOAK, T14_WRAPPER_UART_CSR_HPM]
+    gate: "make gate_t15_vivado_150mhz"
+    summary: "Synthesize & implement on XC7A100T-1CSG324C @ 150 MHz. Close WNS >= 0.000 ns, TNS == 0, LUTs <= 35k, DSP48E1 <= 32, BRAM36 <= 44."
+
+  - id: T16_BITSTREAM_AND_DEMO_PKG
+    team: T5_BOARD
+    effort: medium
+    deps: [T15_VIVADO_SYNTH_TIMING]
+    gate: "make gate_t16_release"
+    summary: "Generate final bitstream, write board bring-up & live Mode-1/Mode-2 demo runner scripts, and generate final Sprint 1 showcase report."
