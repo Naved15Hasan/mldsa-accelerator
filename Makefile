@@ -1,4 +1,6 @@
 SHELL := /bin/bash
+ROOT_DIR ?= $(CURDIR)
+VIVADO_ENV ?= :
 VERILATOR := verilator --lint-only -Wall -Wno-DECLFILENAME --sv -Irtl/pkg
 
 gate_t01_pkg_icd:
