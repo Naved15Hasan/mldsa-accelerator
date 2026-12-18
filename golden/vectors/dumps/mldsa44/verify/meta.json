@@ -1,0 +1,10 @@
+{
+  "parameterSet": "ML-DSA-44",
+  "valid_tcId": 1,
+  "invalid_tcId": 2,
+  "invalid_reason": "modified signature - z",
+  "mu": "fbcf0a6464cffe415b7f0c8d7c55906036ef2bed13bfc3bdd01c014fb4415cf8b1e3feeeded98a3bd5b589133a775bd2d0781e445e9cb1c1f0f98b9d7867d793",
+  "c_tilde": "efcf7e1a3dc6e2e2d258a127cf8b0f00ff4324e6c170cbb63ba894f3334d69e2",
+  "c_tilde_prime": "efcf7e1a3dc6e2e2d258a127cf8b0f00ff4324e6c170cbb63ba894f3334d69e2",
+  "valid": true
+}
