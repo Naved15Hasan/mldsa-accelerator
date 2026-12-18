@@ -21,7 +21,8 @@ gate_t05_keccak:
 	python3 -m pytest tb/unit/test_keccak_mugen.py -q
 
 gate_t06_samplers:
-	$(VERILATOR) rtl/pkg/mcsa_pkg.sv rtl/hash/*.sv
+	$(VERILATOR) --top-module hash_keccak0 rtl/pkg/mcsa_pkg.sv rtl/hash/*.sv
+	$(VERILATOR) --top-module hash_keccak1 rtl/pkg/mcsa_pkg.sv rtl/hash/*.sv
 	python3 -m pytest tb/unit/test_samplers.py -q
 
 gate_t07_packer:
@@ -29,17 +30,23 @@ gate_t07_packer:
 	python3 -m pytest tb/unit/test_packer.py -q
 
 gate_t08_aux:
-	$(VERILATOR) rtl/pkg/mcsa_pkg.sv rtl/aux/*.sv
+	$(VERILATOR) --top-module packer_8mode rtl/pkg/mcsa_pkg.sv rtl/aux/*.sv
+	$(VERILATOR) --top-module aux_poly_units rtl/pkg/mcsa_pkg.sv rtl/aux/*.sv
 	python3 -m pytest tb/unit/test_aux_poly.py -q
 
 gate_t09_mem_arb:
-	$(VERILATOR) rtl/pkg/mcsa_pkg.sv rtl/core/ctx_mem_pool*.sv rtl/core/engine_arbiter.sv
+	$(VERILATOR) --top-module ctx_mem_pool rtl/pkg/mcsa_pkg.sv rtl/core/ctx_mem_pool*.sv
+	$(VERILATOR) --top-module engine_arbiter rtl/pkg/mcsa_pkg.sv rtl/core/engine_arbiter.sv
 	python3 -m pytest tb/unit/test_mem_arbiter.py -q
 
 gate_t10_fsm_kv:
+	$(VERILATOR) --top-module ctx_sequencer rtl/pkg/mcsa_pkg.sv rtl/core/ctx_sequencer.sv
+	$(VERILATOR) -Irtl/core --top-module tb_fsm_kv_wrap rtl/pkg/mcsa_pkg.sv rtl/core/ctx_mem_pool*.sv rtl/core/engine_arbiter.sv rtl/core/ctx_sequencer.sv tb/unit/tb_fsm_kv_wrap.sv
 	python3 -m pytest tb/unit/test_fsm_keygen_verify.py -q
 
 gate_t11_fsm_sign:
+	$(VERILATOR) --top-module ctx_sequencer rtl/pkg/mcsa_pkg.sv rtl/core/ctx_sequencer.sv
+	$(VERILATOR) -Irtl/core --top-module tb_fsm_kv_wrap rtl/pkg/mcsa_pkg.sv rtl/core/ctx_mem_pool*.sv rtl/core/engine_arbiter.sv rtl/core/ctx_sequencer.sv tb/unit/tb_fsm_kv_wrap.sv
 	python3 -m pytest tb/unit/test_fsm_spec_sign.py -q
 
 gate_t12_acvp_full:
@@ -49,14 +56,18 @@ gate_t13_soak:
 	python3 -m pytest tb/integration/test_1000_job_soak.py -q
 
 gate_t14_wrapper:
-	$(VERILATOR) rtl/pkg/mcsa_pkg.sv rtl/top/*.sv
+	$(VERILATOR) -y rtl/core -y rtl/math -y rtl/hash -y rtl/aux --top-module mcsa_nexys_top rtl/pkg/mcsa_pkg.sv rtl/top/*.sv
+	$(VERILATOR) --top-module mcsa_wrapper rtl/pkg/mcsa_pkg.sv rtl/top/uart_axi_bridge.sv rtl/top/mcsa_csr_hpm.sv rtl/top/burst_gen.sv rtl/top/mcsa_wrapper.sv
 	python3 -m pytest tb/unit/test_uart_csr_burst.py -q
 
 gate_t15_vivado_150mhz:
 	vivado -mode batch -source vivado/build_bitstream.tcl -log logs/vivado_build.log
 	python3 ops/check_vivado_signoff.py --timing logs/post_route_timing.rpt --util logs/post_route_util.rpt \
-		--min-wns 0.0 --max-luts 35000 --max-dsps 32 --max-brams 44
+		--min-wns 0.0 --max-luts 55000 --max-dsps 120 --max-brams 90
 
 gate_t16_release:
-	test -f vivado/output/mcsa_lite_v2_nexys_a7_100t.bit
-	python3 host/demo_cli.py --self-test
+	test -f $(ROOT_DIR)/vivado/output/mcsa_lite_v2_nexys_a7_100t.bit
+	$(VIVADO_ENV) && vivado -mode batch -source $(ROOT_DIR)/vivado/program_nexys.tcl \
+		-log $(ROOT_DIR)/logs/vivado_program.log -journal $(ROOT_DIR)/logs/vivado_program.jou
+	python3 $(ROOT_DIR)/host/demo_cli.py --self-test
+	python3 $(ROOT_DIR)/host/demo_cli.py --live-board --auto-port

@@ -23,15 +23,22 @@ read_verilog -sv $sv_files
 read_xdc vivado/constraints/nexys_a7_100t.xdc
 
 # Synthesis
-synth_design -top $top_module -part $part -flatten_hierarchy rebuilt
+synth_design -top $top_module -part $part -flatten_hierarchy rebuilt -global_retiming on
 write_checkpoint -force vivado/build/post_synth.dcp
 
 # Implementation
-opt_design
-place_design
-phys_opt_design
-route_design
-phys_opt_design
+opt_design -directive Explore
+place_design -directive Explore
+phys_opt_design -directive AggressiveExplore
+route_design -directive Explore
+set post_route_wns [get_property SLACK [get_timing_paths -max_paths 1 -setup]]
+if {$post_route_wns < 0.0} {
+    puts "INFO: Post-route WNS=$post_route_wns < 0.0, running post-route phys_opt_design + route_design..."
+    phys_opt_design -directive Explore
+    route_design -directive Explore
+} else {
+    puts "INFO: Post-route WNS=$post_route_wns >= 0.0, skipping post-route phys_opt_design."
+}
 write_checkpoint -force vivado/build/post_route.dcp
 
 # Signoff Reports

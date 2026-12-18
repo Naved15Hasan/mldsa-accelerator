@@ -1,0 +1,14 @@
+{
+  "parameterSet": "ML-DSA-87",
+  "tcId": 61,
+  "deterministic": true,
+  "num_attempts": 13,
+  "final_kappa": 84,
+  "l": 7,
+  "k": 8,
+  "mu": "df55fe168ffc5a92522d0f9deccd7fe51ec8045ddafa9b291b2c2468533f462129a4701e0e6827bb79dcb41d1e44689e5aaf2a232a63a503a285b9eebc8ae2c8",
+  "rnd": "0000000000000000000000000000000000000000000000000000000000000000",
+  "rho_pp": "1d4ca0fc6af0b090eb544c7b027f5f6349daef6204c324c5a59dde1db4a3c102d56b7ecf8a64148bfcee89bb78db557c702c5174ab1a396488d826ef75931f0c",
+  "c_tilde": "6e10ff52831df1e3898b2bd2b72ee7ef0bf290963a69d4db9d9630dd8db0073fea69e47d8818f2714a88aa7d4ba9deb634f97e87fa96d3545e7e329af4a28edc",
+  "sig_bytes": 4627
+}

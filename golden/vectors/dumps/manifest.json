@@ -1,0 +1,43 @@
+{
+  "format": {
+    "q": 8380417,
+    "n": 256,
+    "coeff_w": 23,
+    "lanes": 8,
+    "word_w": 184,
+    "poly_words": 32,
+    "words184_layout": "32 lines/poly, 46 hex chars/line; word[23*lane +: 23] = coeff[8*w + lane] mod q",
+    "coeff23_layout": "256 lines/poly, 6 hex chars/line; coeff[i] mod q"
+  },
+  "levels": {
+    "ML-DSA-44": {
+      "keygen_tcId": 1,
+      "sign_tcId": 1,
+      "sign_attempts": 3,
+      "verify_valid_tcId": 1,
+      "verify_invalid_tcId": 2
+    },
+    "ML-DSA-65": {
+      "keygen_tcId": 26,
+      "sign_tcId": 31,
+      "sign_attempts": 3,
+      "verify_valid_tcId": 32,
+      "verify_invalid_tcId": 31
+    },
+    "ML-DSA-87": {
+      "keygen_tcId": 51,
+      "sign_tcId": 61,
+      "sign_attempts": 13,
+      "verify_valid_tcId": 63,
+      "verify_invalid_tcId": 61
+    }
+  },
+  "units": {
+    "ntt": "golden/vectors/dumps/units/ntt_unit.json",
+    "pwm": "golden/vectors/dumps/units/pwm_unit.json",
+    "keccak_mugen": "golden/vectors/dumps/units/keccak_mugen_unit.json",
+    "samplers": "golden/vectors/dumps/units/samplers_unit.json",
+    "packer_8mode": "golden/vectors/dumps/units/packer_8mode_unit.json",
+    "aux_poly": "golden/vectors/dumps/units/aux_poly_unit.json"
+  }
+}

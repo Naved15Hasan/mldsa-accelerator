@@ -1,0 +1,20 @@
++====================+===================+=============================================+
+| Launch Setup Clock | Launch Hold Clock | Pin                                         |
++====================+===================+=============================================+
+| clk_150m_unbuf     | clk_150m_unbuf    | u_core/u_k0/u_rej_ntt_poly/sbuf_q_reg[73]/D |
+| clk_150m_unbuf     | clk_150m_unbuf    | u_core/u_aux/usehint_bad_h_q_reg/D          |
+| clk_150m_unbuf     | clk_150m_unbuf    | u_core/u_k0/u_rej_ntt_poly/sbuf_q_reg[79]/D |
+| clk_150m_unbuf     | clk_150m_unbuf    | u_core/u_k0/u_rej_ntt_poly/sbuf_q_reg[74]/D |
+| clk_150m_unbuf     | clk_150m_unbuf    | u_core/u_k0/u_rej_ntt_poly/sbuf_q_reg[72]/D |
+| clk_150m_unbuf     | clk_150m_unbuf    | u_core/u_k0/u_rej_ntt_poly/sbuf_q_reg[76]/D |
+| clk_150m_unbuf     | clk_150m_unbuf    | u_core/u_k0/u_mu_gen/mu_wr_idx_q_reg[1]/D   |
+| clk_150m_unbuf     | clk_150m_unbuf    | u_core/u_k0/u_rej_ntt_poly/sbuf_q_reg[89]/D |
+| clk_150m_unbuf     | clk_150m_unbuf    | u_core/u_k0/u_rej_ntt_poly/sbuf_q_reg[63]/D |
+| clk_150m_unbuf     | clk_150m_unbuf    | u_core/u_k0/u_rej_ntt_poly/sbuf_q_reg[77]/D |
+| clk_150m_unbuf     | clk_150m_unbuf    | u_core/u_k0/u_rej_ntt_poly/sbuf_q_reg[78]/D |
+| clk_150m_unbuf     | clk_150m_unbuf    | u_core/u_k0/u_mu_gen/mu_wr_idx_q_reg[2]/D   |
+| clk_150m_unbuf     | clk_150m_unbuf    | u_core/u_k0/u_rej_ntt_poly/sbuf_q_reg[91]/D |
+| clk_150m_unbuf     | clk_150m_unbuf    | u_core/u_k0/u_rej_ntt_poly/sbuf_q_reg[80]/D |
+| clk_150m_unbuf     | clk_150m_unbuf    | u_core/u_k0/u_rej_ntt_poly/sbuf_q_reg[75]/D |
+| clk_150m_unbuf     | clk_150m_unbuf    | u_core/u_k0/u_rej_ntt_poly/sbuf_q_reg[83]/D |
++--------------------+-------------------+---------------------------------------------+
