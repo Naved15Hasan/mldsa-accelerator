@@ -326,6 +326,7 @@ module ntt_8bfu #(
   logic st_wr_last_q;
   logic ld_req_last_q;
   logic fifo_nonempty_q;
+  logic fin_store_q;
   function automatic logic [3:0] ntt_bank_slice4(input logic [3:0] b);
     case (b)
       BANK_MAT_A:                         return 4'b0001;
@@ -359,7 +360,7 @@ module ntt_8bfu #(
   logic [4:0]        mem_word_idx_q;
   logic [WORD_W-1:0] mem_wdata_q;
 
-  assign store_active = (slot_state[store_ptr] == SLOT_STORE);
+  assign store_active = (slot_state[store_ptr] == SLOT_STORE) && !fin_store_q;
   assign load_active  = (slot_state[load_ptr]  == SLOT_LOAD);
 
   assign do_mem_pop   = req_st_q && mem_req_ready;
@@ -535,11 +536,12 @@ module ntt_8bfu #(
       fifo_wptr      <= 4'd0;
       fifo_rptr      <= 4'd0;
       fifo_cnt       <= 5'd0;
-      req_st_q       <= 1'b0;
-      req_ld_q       <= 1'b0;
-      st_wr_last_q   <= 1'b0;
-      ld_req_last_q  <= 1'b0;
+      req_st_q        <= 1'b0;
+      req_ld_q        <= 1'b0;
+      st_wr_last_q    <= 1'b0;
+      ld_req_last_q   <= 1'b0;
       fifo_nonempty_q <= 1'b0;
+      fin_store_q     <= 1'b0;
       mem_req_vld_q   <= 1'b0;
       mem_slice_vld_q <= 4'd0;
       mem_ctx_id_q    <= '0;
@@ -566,7 +568,6 @@ module ntt_8bfu #(
       logic [4:0]       nxt_fifo_cnt;
       logic [4:0]       post_ld_req_cnt5, post_st_wr_idx5;
       logic             ld_req_fire;
-      logic             fin_store_slot;
       logic             nxt_fifo_nonempty;
       logic             post_fifo_nonempty;
       logic             post_load_done;
@@ -595,7 +596,6 @@ module ntt_8bfu #(
       nxt_st_wr_idx    = st_wr_idx;
       nxt_fifo_cnt     = fifo_cnt;
       ld_req_fire      = !req_st_q && req_ld_q && mem_req_ready;
-      fin_store_slot   = store_active && do_mem_pop && st_wr_last_q;
       assume_pop       = req_st_q;
       assume_ld        = !req_st_q && req_ld_q;
       post_fin_store   = store_active && assume_pop && st_wr_last_q;
@@ -807,14 +807,14 @@ module ntt_8bfu #(
         nxt_ex_intt     = slot_is_intt[nxt_ex_slot];
         exec_is_intt_q <= nxt_ex_intt;
 
-        nxt_slot0_store    = ((slot_state[0] == SLOT_STORE) && !(post_fin_store && (store_ptr == 1'b0))) ||
+        nxt_slot0_store    = ((slot_state[0] == SLOT_STORE) && !(fin_store_q && (store_ptr == 1'b0))) ||
                              (pipe_v[8] && (pipe_s[8] == 3'd7) && (pipe_c[8] == 4'd15) && (pipe_slot[8] == 1'b0));
-        nxt_slot1_store    = ((slot_state[1] == SLOT_STORE) && !(post_fin_store && (store_ptr == 1'b1))) ||
+        nxt_slot1_store    = ((slot_state[1] == SLOT_STORE) && !(fin_store_q && (store_ptr == 1'b1))) ||
                              (pipe_v[8] && (pipe_s[8] == 3'd7) && (pipe_c[8] == 4'd15) && (pipe_slot[8] == 1'b1));
-        nxt_real_sptr      = post_fin_store ? ~store_ptr : store_ptr;
+        nxt_real_sptr      = fin_store_q ? ~store_ptr : store_ptr;
         nxt_s0_st_rd       = nxt_real_sptr ? 1'b0 : nxt_slot0_store;
         nxt_s1_st_rd       = nxt_real_sptr ? nxt_slot1_store : 1'b0;
-        nxt_real_st_rd_idx = post_fin_store ? 5'd0 : ((store_active && do_st_rd) ? (st_rd_idx + 5'd1) : st_rd_idx);
+        nxt_real_st_rd_idx = fin_store_q ? 5'd0 : ((store_active && do_st_rd) ? (st_rd_idx + 5'd1) : st_rd_idx);
         nxt_st_raddr       = {1'b0, nxt_real_st_rd_idx[4:1]};
 
         nxt_rd_b = nxt_ex_intt ? nxt_ex_stage : (3'd7 - nxt_ex_stage);
@@ -843,35 +843,61 @@ module ntt_8bfu #(
       end
 
       // -----------------------------------------------------------------------
-      // 4. STORE Worker (store_ptr)
+      // 4. STORE Worker (store_ptr) — decoupled from combinational mem_req_ready
       // -----------------------------------------------------------------------
-      if (store_active) begin
-        st_rd_v_d1 <= do_st_rd;
-        if (do_st_rd) begin
-          st_rd_w_d1 <= st_rd_idx;
-          st_rd_idx  <= st_rd_idx + 5'd1;
-          if (st_rd_idx == 5'd31) begin
-            st_rd_done_q <= 1'b1;
-          end
-        end
+      if (fin_store_q) begin
+        done_valid            <= 1'b1;
+        done_ctx_id           <= slot_ctx_id[store_ptr];
+        slot_state[store_ptr] <= SLOT_EMPTY;
+        store_ptr             <= ~store_ptr;
+        st_rd_done_q          <= 1'b0;
+        st_rd_idx             <= 5'd0;
+        st_wr_idx             <= 6'd0;
+        st_credits            <= 5'd16;
+        st_rd_v_d1            <= 1'b0;
+        st_rd_v_d2            <= 1'b0;
+        st_rd_v_d3            <= 1'b0;
+        st_rd_v_d4            <= 1'b0;
+        fifo_cnt              <= 5'd0;
+        fifo_nonempty_q       <= 1'b0;
+        st_wr_last_q          <= 1'b0;
+        fin_store_q           <= 1'b0;
+      end else begin
+        fin_store_q <= req_st_q && st_wr_last_q && mem_req_ready;
 
-        st_rd_v_d2 <= st_rd_v_d1;
-        if (st_rd_v_d1) begin
-          for (int lane = 0; lane < 8; lane++) begin
-            st_raw_d2[lane] <= st_raw_comb[lane];
+        if (store_active) begin
+          st_rd_v_d1 <= do_st_rd;
+          if (do_st_rd) begin
+            st_rd_w_d1 <= st_rd_idx;
+            st_rd_idx  <= st_rd_idx + 5'd1;
+            if (st_rd_idx == 5'd31) begin
+              st_rd_done_q <= 1'b1;
+            end
           end
-        end
 
-        st_rd_v_d3 <= st_rd_v_d2;
-        if (st_rd_v_d2) begin
-          for (int lane = 0; lane < 8; lane++) begin
-            st_pre2q_d3[lane] <= st_pre2q_comb[lane];
+          st_rd_v_d2 <= st_rd_v_d1;
+          if (st_rd_v_d1) begin
+            for (int lane = 0; lane < 8; lane++) begin
+              st_raw_d2[lane] <= st_raw_comb[lane];
+            end
           end
-        end
 
-        st_rd_v_d4 <= st_rd_v_d3;
-        if (st_rd_v_d3) begin
-          st_pack_d4 <= store_pack_comb;
+          st_rd_v_d3 <= st_rd_v_d2;
+          if (st_rd_v_d2) begin
+            for (int lane = 0; lane < 8; lane++) begin
+              st_pre2q_d3[lane] <= st_pre2q_comb[lane];
+            end
+          end
+
+          st_rd_v_d4 <= st_rd_v_d3;
+          if (st_rd_v_d3) begin
+            st_pack_d4 <= store_pack_comb;
+          end
+        end else begin
+          st_rd_v_d1 <= 1'b0;
+          st_rd_v_d2 <= 1'b0;
+          st_rd_v_d3 <= 1'b0;
+          st_rd_v_d4 <= 1'b0;
         end
 
         case ({do_st_rd, do_mem_pop})
@@ -883,63 +909,38 @@ module ntt_8bfu #(
         if (do_fifo_push) begin
           fifo_wptr <= fifo_wptr + 4'd1;
         end
-        if (post_fin_store) begin
-          if (store_ptr == 1'b0) post_slot0 = SLOT_EMPTY;
-          else                   post_slot1 = SLOT_EMPTY;
-          post_store_ptr = ~store_ptr;
-        end
         if (do_mem_pop) begin
-          fifo_rptr <= fifo_rptr + 4'd1;
+          fifo_rptr     <= fifo_rptr + 4'd1;
           nxt_st_wr_idx = st_wr_idx + 6'd1;
-          st_wr_idx <= nxt_st_wr_idx;
-          if (fin_store_slot) begin
-            nxt_st_wr_idx         = 6'd0;
-            nxt_fifo_cnt          = 5'd0;
-            done_valid            <= 1'b1;
-            done_ctx_id           <= slot_ctx_id[store_ptr];
-            slot_state[store_ptr] <= SLOT_EMPTY;
-            store_ptr             <= ~store_ptr;
-            st_rd_done_q          <= 1'b0;
-            st_wr_idx             <= 6'd0;
-            st_credits            <= 5'd16;
-            st_rd_v_d1            <= 1'b0;
-            st_rd_v_d2            <= 1'b0;
-            st_rd_v_d3            <= 1'b0;
-            st_rd_v_d4            <= 1'b0;
-            fifo_cnt              <= 5'd0;
-          end else begin
-            case ({do_fifo_push, 1'b1})
-              2'b01:   nxt_fifo_cnt = fifo_cnt - 5'd1;
-              default: nxt_fifo_cnt = fifo_cnt;
-            endcase
-            fifo_cnt <= nxt_fifo_cnt;
-          end
-        end else begin
-          if (do_fifo_push) begin
-            nxt_fifo_cnt = fifo_cnt + 5'd1;
-          end
-          fifo_cnt <= nxt_fifo_cnt;
+          st_wr_idx     <= nxt_st_wr_idx;
         end
-      end else begin
-        st_rd_v_d1 <= 1'b0;
-        st_rd_v_d2 <= 1'b0;
-        st_rd_v_d3 <= 1'b0;
-        st_rd_v_d4 <= 1'b0;
+
+        case ({do_fifo_push, do_mem_pop})
+          2'b10:   nxt_fifo_cnt = fifo_cnt + 5'd1;
+          2'b01:   nxt_fifo_cnt = fifo_cnt - 5'd1;
+          default: nxt_fifo_cnt = fifo_cnt;
+        endcase
+        fifo_cnt        <= nxt_fifo_cnt;
+        nxt_fifo_nonempty = do_fifo_push || (do_mem_pop ? (|fifo_cnt[4:1]) : fifo_nonempty_q);
+        fifo_nonempty_q <= nxt_fifo_nonempty;
+        st_wr_last_q    <= (nxt_st_wr_idx == 6'd31);
+      end
+
+      if (post_fin_store) begin
+        if (store_ptr == 1'b0) post_slot0 = SLOT_EMPTY;
+        else                   post_slot1 = SLOT_EMPTY;
+        post_store_ptr = ~store_ptr;
       end
 
       // Decouple mem_req_ready to 1-LUT CE pin only (!mem_req_vld_q || mem_req_ready);
       // post_* lookahead assumes active request handshakes, cutting 5 LUT levels in u_ntt.
-      nxt_fifo_nonempty  = (!fin_store_slot) &&
-                           (do_fifo_push || (do_mem_pop ? (|fifo_cnt[4:1]) : fifo_nonempty_q));
       post_fifo_nonempty = (!post_fin_store) &&
                            (do_fifo_push || (assume_pop ? (|fifo_cnt[4:1]) : fifo_nonempty_q));
       post_req_st        = ((post_store_ptr ? post_slot1 : post_slot0) == SLOT_STORE) &&
                            post_fifo_nonempty;
       post_req_ld        = ((post_load_ptr  ? post_slot1 : post_slot0) == SLOT_LOAD) &&
                            !post_load_done;
-      st_wr_last_q    <= (nxt_st_wr_idx == 6'd31);
       ld_req_last_q   <= (nxt_load_req_cnt == 6'd31);
-      fifo_nonempty_q <= nxt_fifo_nonempty;
       if (!mem_req_vld_q || mem_req_ready) begin
         logic [3:0] nxt_bank_c;
         logic [3:0] post_fifo_rptr;

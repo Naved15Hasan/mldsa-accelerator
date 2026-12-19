@@ -116,9 +116,6 @@ module hash_keccak1 #(
   logic [CTX_W-1:0] done_ctx_id_q;
 
   // Sponge wires
-`ifdef SYNTHESIS
-  (* equivalent_register_removal = "no", max_fanout = 64 *)
-`endif
   logic        sp_start_q;
   logic        sp_in_valid;
   logic        sp_in_ready;
