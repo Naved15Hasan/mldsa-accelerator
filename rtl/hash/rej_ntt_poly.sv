@@ -83,6 +83,10 @@ module rej_ntt_poly #(
   } rn_state_e;
 
   rn_state_e state_q;
+`ifdef SYNTHESIS
+  (* equivalent_register_removal = "no", max_fanout = 12 *)
+`endif
+  logic      in_sample_state_q;
 
   // Latched job descriptors
   logic [CTX_W-1:0] ctx_id_q;
@@ -211,22 +215,17 @@ module rej_ntt_poly #(
     nxt_req_vld       = 1'b0;
     nxt_req_slice_vld = 4'd0;
     if (!req_vld_q) begin
-      case (state_q)
-        RN_ABS_RHO: begin
-          if (rd_issue_req) begin
-            nxt_req_vld       = 1'b1;
-            nxt_req_slice_vld = rn_bank_slice4(src_bank_q);
-          end
+      if (in_sample_state_q) begin
+        if ((wbuf_cnt_q >= 4'd8) && !wr_fin_q) begin
+          nxt_req_vld       = 1'b1;
+          nxt_req_slice_vld = rn_bank_slice4(dst_bank_q);
         end
-        RN_SAMPLE: begin
-          if ((wbuf_cnt_q >= 4'd8) && !wr_fin_q) begin
-            nxt_req_vld       = 1'b1;
-            nxt_req_slice_vld = rn_bank_slice4(dst_bank_q);
-          end
+      end else if (state_q == RN_ABS_RHO) begin
+        if (rd_issue_req) begin
+          nxt_req_vld       = 1'b1;
+          nxt_req_slice_vld = rn_bank_slice4(src_bank_q);
         end
-        default: begin
-        end
-      endcase
+      end
     end
   end
 
@@ -260,16 +259,16 @@ module rej_ntt_poly #(
       sp_in_data    = {48'd0, nonce_q};
       sp_in_keep    = 8'h03;
       sp_in_last    = 1'b1;
-    end else if (state_q == RN_SAMPLE) begin
+    end else if (in_sample_state_q) begin
       sp_out_ready  = (sbuf_bytes_q <= 4'd5) && !rn_coeff_done_q;
     end
   end
 
   always_comb begin
     wbuf_can_consume = (wbuf_cnt_q < 4'd8) || (!req_vld_q && !wr_fin_q);
-    mem_wr_ack       = (state_q == RN_SAMPLE) && (wbuf_cnt_q >= 4'd8) &&
+    mem_wr_ack       = in_sample_state_q && (wbuf_cnt_q >= 4'd8) &&
                        !req_vld_q && !wr_fin_q;
-    sp_word_accept   = (state_q == RN_SAMPLE) && sp_out_valid && sp_out_ready;
+    sp_word_accept   = in_sample_state_q && sp_out_valid && sp_out_ready;
     need_one         = rn_need_one_q;
 
     consume_bytes = 4'd0;
@@ -278,7 +277,7 @@ module rej_ntt_poly #(
     accept0       = 1'b0;
     accept1       = 1'b0;
 
-    if ((state_q == RN_SAMPLE) && wbuf_can_consume && !rn_coeff_done_q) begin
+    if (in_sample_state_q && wbuf_can_consume && !rn_coeff_done_q) begin
       if (rn_ge6_q && !need_one) begin
         consume_bytes = 4'd6;
         cand0         = sbuf_q[22:0];
@@ -334,7 +333,8 @@ module rej_ntt_poly #(
 
   always_ff @(posedge clk_sys or negedge rst_n) begin
     if (!rst_n) begin
-      state_q       <= RN_IDLE;
+      state_q           <= RN_IDLE;
+      in_sample_state_q <= 1'b0;
       ctx_id_q      <= {CTX_W{1'b0}};
       src_bank_q    <= 4'd0;
       src_poly_q    <= 6'd0;
@@ -442,8 +442,9 @@ module rej_ntt_poly #(
             for (int i = 0; i < 10; i++) begin
               wbuf_q[i] <= 23'd0;
             end
-            wr_fin_q        <= 1'b0;
-            state_q       <= RN_SAMPLE;
+            wr_fin_q          <= 1'b0;
+            in_sample_state_q <= 1'b1;
+            state_q           <= RN_SAMPLE;
           end
         end
 
@@ -487,15 +488,17 @@ module rej_ntt_poly #(
           end
 
           if (wr_fin_q && !req_vld_q) begin
-            wr_fin_q      <= 1'b0;
-            done_valid_q  <= 1'b1;
-            done_ctx_id_q <= ctx_id_q;
-            state_q       <= RN_IDLE;
+            wr_fin_q          <= 1'b0;
+            done_valid_q      <= 1'b1;
+            done_ctx_id_q     <= ctx_id_q;
+            in_sample_state_q <= 1'b0;
+            state_q           <= RN_IDLE;
           end
         end
 
         default: begin
-          state_q <= RN_IDLE;
+          in_sample_state_q <= 1'b0;
+          state_q           <= RN_IDLE;
         end
       endcase
     end

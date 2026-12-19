@@ -822,11 +822,12 @@ module mcsa_core #(
 
   logic             host_k1_owner_q;
   logic             arb_k1_owner_q;
+  logic             core_idle_q;
   logic             k1_sel_host;
 
-  assign k1_sel_host       = !arb_k1_owner_q && !arb_k1_cmd_valid && host_k1_cmd_valid;
+  assign k1_sel_host       = !arb_k1_owner_q && core_idle_q && host_k1_cmd_valid;
   assign arb_k1_cmd_ready  = !host_k1_owner_q && k1_eng_cmd_ready;
-  assign host_k1_cmd_ready = !arb_k1_owner_q && !arb_k1_cmd_valid && k1_eng_cmd_ready;
+  assign host_k1_cmd_ready = !arb_k1_owner_q && core_idle_q && k1_eng_cmd_ready;
 
   assign k1_eng_cmd_valid   = arb_k1_cmd_valid || k1_sel_host;
   assign k1_eng_cmd_ctx_id  = k1_sel_host ? host_k1_cmd_ctx_id  : arb_k1_cmd_ctx_id;
@@ -884,11 +885,14 @@ module mcsa_core #(
 
   always_ff @(posedge clk_sys or negedge rst_n) begin
     if (!rst_n) begin
+      core_idle_q      <= 1'b0;
       host_k1_owner_q  <= 1'b0;
       arb_k1_owner_q   <= 1'b0;
       host_aux_owner_q <= 1'b0;
       arb_aux_owner_q  <= 1'b0;
     end else begin
+      core_idle_q <= (&job_ready) && !(|(job_valid & job_ready)) && !(|soft_reset);
+
       if (k1_eng_cmd_valid && k1_eng_cmd_ready) begin
         host_k1_owner_q <= k1_sel_host;
         arb_k1_owner_q  <= !k1_sel_host;

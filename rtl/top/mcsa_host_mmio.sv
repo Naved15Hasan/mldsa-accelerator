@@ -173,7 +173,16 @@ module mcsa_host_mmio #(
 
   assign aux_out_tready  = 1'b1;
   assign pack_out_tready = !pack_out_valid_q;
-  assign host_mem_wdata  = mem_wdata_q[WORD_W-1:0];
+
+  // Port 0 Stage 0 (AXI Capture) -> Stage 1 (Pipeline Register Slice to u_core)
+  logic              mem_cmd_vld_q;
+  logic [3:0]        mem_cmd_slice_vld_q;
+  logic              mem_cmd_we_q;
+  logic [3:0]        mem_cmd_bank_q;
+  logic [5:0]        mem_cmd_poly_q;
+  logic [4:0]        mem_cmd_word_q;
+  logic [WORD_W-1:0] host_mem_wdata_q;
+  assign host_mem_wdata = host_mem_wdata_q;
 
   // ---------------------------------------------------------------------------
   // AXI4-Lite Write Latching
@@ -234,12 +243,12 @@ module mcsa_host_mmio #(
       s_axi_bvalid        <= 1'b0;
       s_axi_bresp         <= 2'b00;
 
-      host_mem_req_valid   <= 1'b0;
-      host_mem_slice_vld_q <= 4'd0;
-      host_mem_we         <= 1'b0;
-      host_mem_bank_id_q  <= 4'd0;
-      host_mem_poly_idx   <= 6'd0;
-      host_mem_word_idx   <= 5'd0;
+      mem_cmd_vld_q       <= 1'b0;
+      mem_cmd_slice_vld_q <= 4'd0;
+      mem_cmd_we_q        <= 1'b0;
+      mem_cmd_bank_q      <= 4'd0;
+      mem_cmd_poly_q      <= 6'd0;
+      mem_cmd_word_q      <= 5'd0;
       mem_wdata_q         <= 192'd0;
       mem_rdata_q         <= 192'd0;
       mem_rvalid_q        <= 1'b0;
@@ -306,9 +315,9 @@ module mcsa_host_mmio #(
       aux_fifo_cnt        <= 5'd0;
     end else begin
       // Handshake clears
-      if (host_mem_req_valid && host_mem_req_ready) begin
-        host_mem_req_valid   <= 1'b0;
-        host_mem_slice_vld_q <= 4'd0;
+      if (mem_cmd_vld_q && (!host_mem_req_valid || host_mem_req_ready)) begin
+        mem_cmd_vld_q       <= 1'b0;
+        mem_cmd_slice_vld_q <= 4'd0;
       end
       inv_rd_s1_q <= 1'b0;
       inv_rd_s2_q <= inv_rd_s1_q;
@@ -421,12 +430,12 @@ module mcsa_host_mmio #(
                           (h_bank == mcsa_pkg::BANK_META)) && (h_poly[5:3] == 3'd0)) ||
                         ((h_bank == mcsa_pkg::BANK_KEYS) && !h_poly[5]) ||
                         ((h_bank == mcsa_pkg::BANK_SCRATCH) && !h_poly[5] && (h_poly[4:3] != 2'b11));
-            host_mem_word_idx  <= wr_data[4:0];
-            host_mem_poly_idx    <= h_poly;
-            host_mem_bank_id_q   <= h_bank;
-            host_mem_we          <= wr_data[15];
-            host_mem_req_valid   <= h_addr_ok;
-            host_mem_slice_vld_q <= h_addr_ok ? host_bank_slice4(h_bank) : 4'd0;
+            mem_cmd_word_q      <= wr_data[4:0];
+            mem_cmd_poly_q      <= h_poly;
+            mem_cmd_bank_q      <= h_bank;
+            mem_cmd_we_q        <= wr_data[15];
+            mem_cmd_vld_q       <= h_addr_ok;
+            mem_cmd_slice_vld_q <= h_addr_ok ? host_bank_slice4(h_bank) : 4'd0;
             inv_rd_s1_q        <= !wr_data[15] && !h_addr_ok;
             inv_rd_s2_q        <= 1'b0;
             mem_rvalid_q       <= 1'b0;
@@ -521,6 +530,27 @@ module mcsa_host_mmio #(
     end
   end
 
+  // Dedicated Port 0 Output Pipeline Register Slice (breaks AXI -> u_mem_pool routing)
+  always_ff @(posedge clk_sys or negedge rst_n) begin
+    if (!rst_n) begin
+      host_mem_req_valid   <= 1'b0;
+      host_mem_slice_vld_q <= 4'd0;
+      host_mem_we          <= 1'b0;
+      host_mem_bank_id_q   <= 4'd0;
+      host_mem_poly_idx    <= 6'd0;
+      host_mem_word_idx    <= 5'd0;
+      host_mem_wdata_q     <= {WORD_W{1'b0}};
+    end else if (!host_mem_req_valid || host_mem_req_ready) begin
+      host_mem_req_valid   <= mem_cmd_vld_q;
+      host_mem_slice_vld_q <= mem_cmd_vld_q ? mem_cmd_slice_vld_q : 4'd0;
+      host_mem_we          <= mem_cmd_we_q;
+      host_mem_bank_id_q   <= mem_cmd_bank_q;
+      host_mem_poly_idx    <= mem_cmd_poly_q;
+      host_mem_word_idx    <= mem_cmd_word_q;
+      host_mem_wdata_q     <= mem_wdata_q[WORD_W-1:0];
+    end
+  end
+
   // ---------------------------------------------------------------------------
   // AXI4-Lite Read Channel
   // ---------------------------------------------------------------------------
@@ -538,7 +568,7 @@ module mcsa_host_mmio #(
         case (s_axi_araddr[7:0])
           8'h00: s_axi_rdata <= {25'd0, core_rho_tag_valid, mu_done_q, core_packer_busy,
                                  core_aux_busy, core_k1_busy, core_k0_busy, core_job_ready};
-          8'h04: s_axi_rdata <= {30'd0, mem_rvalid_q, host_mem_req_valid};
+          8'h04: s_axi_rdata <= {30'd0, mem_rvalid_q, mem_cmd_vld_q || host_mem_req_valid};
           8'h10: s_axi_rdata <= mem_wdata_q[31:0];
           8'h14: s_axi_rdata <= mem_wdata_q[63:32];
           8'h18: s_axi_rdata <= mem_wdata_q[95:64];
