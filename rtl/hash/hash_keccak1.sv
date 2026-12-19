@@ -17,6 +17,7 @@ module hash_keccak1 #(
 ) (
   input  logic                clk_sys,
   input  logic                rst_n,
+  input  logic                soft_reset,
 
   // Compute Command / Done Bus (exec_cmd_if-compatible + 16-bit nonce)
   input  logic                cmd_valid,
@@ -138,6 +139,7 @@ module hash_keccak1 #(
   ) u_k1_sponge (
     .clk_sys       (clk_sys),
     .rst_n         (rst_n),
+    .soft_reset    (soft_reset),
     .start         (sp_start_q),
     .mode_shake256 (1'b1),
     .in_valid      (sp_in_valid),
@@ -696,53 +698,27 @@ module hash_keccak1 #(
   end
 
   // ---------------------------------------------------------------------------
-  // Sequential FSM
+  // Sequential FSM (sync reset on control/valid/pointers; unreset datapath)
   // ---------------------------------------------------------------------------
-  always_ff @(posedge clk_sys or negedge rst_n) begin
-    if (!rst_n) begin
+  always_ff @(posedge clk_sys) begin
+    if (!rst_n || soft_reset) begin
       state_q           <= K1_IDLE;
-      ctx_id_q          <= {CTX_W{1'b0}};
-      op_q              <= 4'd0;
-      sec_lvl_q         <= 2'd0;
-      is_lvl44_q        <= 1'b0;
-      is_eta4_q         <= 1'b0;
-      mask_word_bytes_q <= 5'd20;
-      src_a_bank_q      <= 4'd0;
-      src_a_poly_q      <= 6'd0;
-      src_b_bank_q      <= 4'd0;
-      src_b_poly_q      <= 6'd0;
-      dst_bank_q        <= 4'd0;
-      dst_poly_q        <= 6'd0;
-      nonce_q           <= 16'd0;
       done_valid_q      <= 1'b0;
-      done_ctx_id_q     <= {CTX_W{1'b0}};
       sp_start_q        <= 1'b0;
-      for (int i = 0; i < 4; i++) begin
-        rd_fifo[i] <= 80'd0;
-      end
       rd_wr_ptr_q       <= 2'd0;
       rd_rd_ptr_q       <= 2'd0;
       rd_fifo_cnt_q     <= 3'd0;
       rd_inflight_q     <= 3'd0;
       rd_req_cnt_q      <= 9'd0;
       rd_sent_cnt_q     <= 9'd0;
-      a_words_m1_q      <= 4'd7;
-      k_target_q        <= 4'd8;
-      l_target_q        <= 4'd7;
-      w1_words_m1_q     <= 9'd255;
       rd_more_req_q     <= 1'b0;
       w1_req_poly_q     <= 4'd0;
-      cur_w1_poly_q     <= 6'd0;
       w1_req_word_q     <= 5'd0;
       t1_hi_beat_q      <= 1'b0;
-      bit_buf_q         <= 192'd0;
       byte_cnt_q        <= 5'd0;
       rb_byte_cnt_q     <= 5'd0;
       rb_has_ge2_q      <= 1'b0;
       rb_has_ge1_q      <= 1'b0;
-      for (int i = 0; i < 12; i++) begin
-        wbuf_q[i] <= 4'd0;
-      end
       wbuf_cnt_q        <= 4'd0;
       coeff_cnt_q       <= 9'd0;
       rb_cap_ge_q       <= 4'b1111;
@@ -750,20 +726,12 @@ module hash_keccak1 #(
       req_vld_q         <= 1'b0;
       req_slice_vld_q   <= 4'd0;
       req_we_q          <= 1'b0;
-      req_bank_q        <= 4'd0;
-      req_poly_q        <= 6'd0;
-      req_word_q        <= 5'd0;
-      wr_buf_data_q     <= {WORD_W{1'b0}};
       wr_fin_q          <= 1'b0;
-      ball_signs_q      <= 64'd0;
       ball_got_signs_q  <= 1'b0;
-      ball_word_q       <= 64'd0;
       ball_byte_idx_q   <= 3'd0;
       ball_word_valid_q <= 1'b0;
       ball_i_q          <= 8'd0;
       ball_swap_phase_q <= 2'd0;
-      ball_saved_val_q  <= 2'd0;
-      ball_swap_j_q     <= 8'd0;
       ball_clr_idx_q    <= 5'd0;
     end else begin
       done_valid_q <= 1'b0;
@@ -776,83 +744,34 @@ module hash_keccak1 #(
 
       case (state_q)
         K1_IDLE: begin
-          // Unconditional idle-cycle capture keeps cmd_valid off descriptor CE pins
-          ctx_id_q          <= cmd_ctx_id;
-          op_q              <= cmd_engine_op;
-          sec_lvl_q         <= cmd_sec_lvl;
-          is_lvl44_q        <= (cmd_sec_lvl == LVL_44);
-          is_eta4_q         <= (cmd_sec_lvl == LVL_65);
-          mask_word_bytes_q <= (cmd_sec_lvl == LVL_44) ? 5'd18 : 5'd20;
-          src_a_bank_q      <= cmd_src_a_bank;
-          src_a_poly_q      <= cmd_src_a_poly;
-          src_b_bank_q      <= cmd_src_b_bank;
-          src_b_poly_q      <= cmd_src_b_poly;
-          dst_bank_q        <= cmd_dst_bank;
-          dst_poly_q        <= cmd_dst_poly;
-          nonce_q           <= cmd_nonce;
-          rd_more_req_q     <= 1'b0;
-          case (cmd_sec_lvl)
-            LVL_44: begin
-              k_target_q    <= 4'd4;
-              l_target_q    <= 4'd4;
-              w1_words_m1_q <= 9'd127;
-            end
-            LVL_65: begin
-              k_target_q    <= 4'd6;
-              l_target_q    <= 4'd5;
-              w1_words_m1_q <= 9'd191;
-            end
-            default: begin
-              k_target_q    <= 4'd8;
-              l_target_q    <= 4'd7;
-              w1_words_m1_q <= 9'd255;
-            end
-          endcase
-          if (cmd_engine_op == K1_OP_SAMPLE_IN_BALL) begin
-            case (cmd_sec_lvl)
-              LVL_44:  a_words_m1_q <= 4'd3;
-              LVL_65:  a_words_m1_q <= 4'd5;
-              default: a_words_m1_q <= 4'd7;
-            endcase
-          end else if ((cmd_engine_op == K1_OP_SEED_EXPAND) ||
-                       (cmd_engine_op == K1_OP_HASH_TR)     ||
-                       (cmd_engine_op == K1_OP_RHO_PP)) begin
-            a_words_m1_q <= 4'd3;
-          end else begin
-            a_words_m1_q <= 4'd7;
-          end
+          rd_more_req_q <= 1'b0;
           if (cmd_valid) begin
-            state_q         <= K1_DISPATCH;
+            state_q <= K1_DISPATCH;
           end
         end
 
         K1_DISPATCH: begin
-          sp_start_q        <= 1'b1;
-          rd_wr_ptr_q       <= 2'd0;
-          rd_rd_ptr_q       <= 2'd0;
-          rd_fifo_cnt_q     <= 3'd0;
-          rd_inflight_q     <= 3'd0;
-          rd_req_cnt_q      <= 9'd0;
-          rd_sent_cnt_q     <= 9'd0;
-          w1_req_poly_q     <= 4'd0;
-          w1_req_word_q     <= 5'd0;
-          t1_hi_beat_q      <= 1'b0;
-
-          bit_buf_q         <= 192'd0;
-          byte_cnt_q        <= 5'd0;
-          rb_byte_cnt_q     <= 5'd0;
-          rb_has_ge2_q      <= 1'b0;
-          rb_has_ge1_q      <= 1'b0;
-          wbuf_cnt_q        <= 4'd0;
-          coeff_cnt_q       <= 9'd0;
-          rb_cap_ge_q       <= 4'b1111;
-          wr_word_idx_q     <= 5'd0;
-          req_vld_q         <= 1'b0;
-          req_slice_vld_q   <= 4'd0;
-          wr_fin_q          <= 1'b0;
-          for (int i = 0; i < 12; i++) begin
-            wbuf_q[i] <= 4'd0;
-          end
+          sp_start_q      <= 1'b1;
+          rd_wr_ptr_q     <= 2'd0;
+          rd_rd_ptr_q     <= 2'd0;
+          rd_fifo_cnt_q   <= 3'd0;
+          rd_inflight_q   <= 3'd0;
+          rd_req_cnt_q    <= 9'd0;
+          rd_sent_cnt_q   <= 9'd0;
+          w1_req_poly_q   <= 4'd0;
+          w1_req_word_q   <= 5'd0;
+          t1_hi_beat_q    <= 1'b0;
+          byte_cnt_q      <= 5'd0;
+          rb_byte_cnt_q   <= 5'd0;
+          rb_has_ge2_q    <= 1'b0;
+          rb_has_ge1_q    <= 1'b0;
+          wbuf_cnt_q      <= 4'd0;
+          coeff_cnt_q     <= 9'd0;
+          rb_cap_ge_q     <= 4'b1111;
+          wr_word_idx_q   <= 5'd0;
+          req_vld_q       <= 1'b0;
+          req_slice_vld_q <= 4'd0;
+          wr_fin_q        <= 1'b0;
 
           if (op_q == K1_OP_SAMPLE_IN_BALL) begin
             ball_got_signs_q  <= 1'b0;
@@ -868,14 +787,14 @@ module hash_keccak1 #(
             state_q <= K1_BALL_CLR;
           end else begin
             rd_more_req_q <= 1'b1;
-            state_q <= K1_ABS_A;
+            state_q       <= K1_ABS_A;
           end
         end
 
         K1_BALL_CLR: begin
           if (ball_clr_idx_q == 5'd31) begin
             rd_more_req_q <= 1'b1;
-            state_q <= K1_ABS_A;
+            state_q       <= K1_ABS_A;
           end else begin
             ball_clr_idx_q <= ball_clr_idx_q + 5'd1;
           end
@@ -886,10 +805,7 @@ module hash_keccak1 #(
             req_vld_q       <= 1'b1;
             req_slice_vld_q <= k1_bank_slice4(src_a_bank_q);
             req_we_q        <= 1'b0;
-            req_bank_q   <= src_a_bank_q;
-            req_poly_q   <= src_a_poly_q;
-            req_word_q   <= rd_req_cnt_q[4:0];
-            rd_req_cnt_q <= rd_req_cnt_q + 9'd1;
+            rd_req_cnt_q    <= rd_req_cnt_q + 9'd1;
             if (rd_req_cnt_q == {5'd0, a_words_m1_q}) begin
               rd_more_req_q <= 1'b0;
             end
@@ -898,8 +814,7 @@ module hash_keccak1 #(
                            (rd_req_ack ? 3'd1 : 3'd0) -
                            (rd_push    ? 3'd1 : 3'd0);
           if (rd_push) begin
-            rd_fifo[rd_wr_ptr_q] <= {16'd0, mem_rdata[63:0]};
-            rd_wr_ptr_q          <= rd_wr_ptr_q + 2'd1;
+            rd_wr_ptr_q <= rd_wr_ptr_q + 2'd1;
           end
           if (rd_pop) begin
             rd_rd_ptr_q   <= rd_rd_ptr_q + 2'd1;
@@ -919,7 +834,6 @@ module hash_keccak1 #(
               rd_sent_cnt_q <= 9'd0;
               rd_more_req_q <= 1'b1;
               w1_req_poly_q <= 4'd0;
-              cur_w1_poly_q <= src_b_poly_q;
               w1_req_word_q <= 5'd0;
               state_q       <= K1_ABS_W1;
             end else if (op_q == K1_OP_HASH_TR) begin
@@ -931,7 +845,6 @@ module hash_keccak1 #(
               rd_sent_cnt_q <= 9'd0;
               rd_more_req_q <= 1'b1;
               w1_req_poly_q <= 4'd0;
-              cur_w1_poly_q <= src_b_poly_q;
               w1_req_word_q <= 5'd0;
               t1_hi_beat_q  <= 1'b0;
               state_q       <= K1_ABS_T1;
@@ -970,16 +883,12 @@ module hash_keccak1 #(
             req_vld_q       <= 1'b1;
             req_slice_vld_q <= k1_bank_slice4(src_b_bank_q);
             req_we_q        <= 1'b0;
-            req_bank_q   <= src_b_bank_q;
-            req_poly_q   <= cur_w1_poly_q;
-            req_word_q   <= w1_req_word_q;
-            rd_req_cnt_q <= rd_req_cnt_q + 9'd1;
+            rd_req_cnt_q    <= rd_req_cnt_q + 9'd1;
             if (rd_req_cnt_q == w1_words_m1_q) begin
               rd_more_req_q <= 1'b0;
             end
             if (w1_req_word_q == 5'd31) begin
               w1_req_word_q <= 5'd0;
-              cur_w1_poly_q <= cur_w1_poly_q + 6'd1;
               if (w1_req_poly_q < k_target_q) begin
                 w1_req_poly_q <= w1_req_poly_q + 4'd1;
               end
@@ -991,8 +900,7 @@ module hash_keccak1 #(
                            (rd_req_ack ? 3'd1 : 3'd0) -
                            (rd_push    ? 3'd1 : 3'd0);
           if (rd_push) begin
-            rd_fifo[rd_wr_ptr_q] <= {16'd0, w1_packed_rdata};
-            rd_wr_ptr_q          <= rd_wr_ptr_q + 2'd1;
+            rd_wr_ptr_q <= rd_wr_ptr_q + 2'd1;
           end
           if (rd_pop) begin
             rd_rd_ptr_q   <= rd_rd_ptr_q + 2'd1;
@@ -1013,16 +921,12 @@ module hash_keccak1 #(
             req_vld_q       <= 1'b1;
             req_slice_vld_q <= k1_bank_slice4(src_b_bank_q);
             req_we_q        <= 1'b0;
-            req_bank_q   <= src_b_bank_q;
-            req_poly_q   <= cur_w1_poly_q;
-            req_word_q   <= w1_req_word_q;
-            rd_req_cnt_q <= rd_req_cnt_q + 9'd1;
+            rd_req_cnt_q    <= rd_req_cnt_q + 9'd1;
             if (rd_req_cnt_q == w1_words_m1_q) begin
               rd_more_req_q <= 1'b0;
             end
             if (w1_req_word_q == 5'd31) begin
               w1_req_word_q <= 5'd0;
-              cur_w1_poly_q <= cur_w1_poly_q + 6'd1;
               if (w1_req_poly_q < k_target_q) begin
                 w1_req_poly_q <= w1_req_poly_q + 4'd1;
               end
@@ -1034,8 +938,7 @@ module hash_keccak1 #(
                            (rd_req_ack ? 3'd1 : 3'd0) -
                            (rd_push    ? 3'd1 : 3'd0);
           if (rd_push) begin
-            rd_fifo[rd_wr_ptr_q] <= t1_packed_rdata;
-            rd_wr_ptr_q          <= rd_wr_ptr_q + 2'd1;
+            rd_wr_ptr_q <= rd_wr_ptr_q + 2'd1;
           end
           if ((rd_fifo_cnt_q != 3'd0) && sp_in_ready) begin
             t1_hi_beat_q <= ~t1_hi_beat_q;
@@ -1059,10 +962,7 @@ module hash_keccak1 #(
             req_vld_q       <= 1'b1;
             req_slice_vld_q <= 4'b1000;
             req_we_q        <= 1'b0;
-            req_bank_q   <= BANK_META;
-            req_poly_q   <= 6'd7;
-            req_word_q   <= rd_req_cnt_q[4:0];
-            rd_req_cnt_q <= rd_req_cnt_q + 9'd1;
+            rd_req_cnt_q    <= rd_req_cnt_q + 9'd1;
             if (rd_req_cnt_q == 9'd3) begin
               rd_more_req_q <= 1'b0;
             end
@@ -1071,8 +971,7 @@ module hash_keccak1 #(
                            (rd_req_ack ? 3'd1 : 3'd0) -
                            (rd_push    ? 3'd1 : 3'd0);
           if (rd_push) begin
-            rd_fifo[rd_wr_ptr_q] <= {16'd0, mem_rdata[63:0]};
-            rd_wr_ptr_q          <= rd_wr_ptr_q + 2'd1;
+            rd_wr_ptr_q <= rd_wr_ptr_q + 2'd1;
           end
           if (rd_pop) begin
             rd_rd_ptr_q   <= rd_rd_ptr_q + 2'd1;
@@ -1099,10 +998,7 @@ module hash_keccak1 #(
             req_vld_q       <= 1'b1;
             req_slice_vld_q <= k1_bank_slice4(src_b_bank_q);
             req_we_q        <= 1'b0;
-            req_bank_q   <= src_b_bank_q;
-            req_poly_q   <= src_b_poly_q;
-            req_word_q   <= rd_req_cnt_q[4:0];
-            rd_req_cnt_q <= rd_req_cnt_q + 9'd1;
+            rd_req_cnt_q    <= rd_req_cnt_q + 9'd1;
             if (rd_req_cnt_q == 9'd7) begin
               rd_more_req_q <= 1'b0;
             end
@@ -1111,8 +1007,7 @@ module hash_keccak1 #(
                            (rd_req_ack ? 3'd1 : 3'd0) -
                            (rd_push    ? 3'd1 : 3'd0);
           if (rd_push) begin
-            rd_fifo[rd_wr_ptr_q] <= {16'd0, mem_rdata[63:0]};
-            rd_wr_ptr_q          <= rd_wr_ptr_q + 2'd1;
+            rd_wr_ptr_q <= rd_wr_ptr_q + 2'd1;
           end
           if (rd_pop) begin
             rd_rd_ptr_q   <= rd_rd_ptr_q + 2'd1;
@@ -1133,23 +1028,6 @@ module hash_keccak1 #(
             req_vld_q       <= 1'b1;
             req_slice_vld_q <= k1_bank_slice4(dst_bank_q);
             req_we_q        <= 1'b1;
-            req_bank_q    <= dst_bank_q;
-            wr_buf_data_q <= {{(WORD_W-64){1'b0}}, sp_out_data};
-            if (op_q == K1_OP_SEED_EXPAND) begin
-              if (wr_word_idx_q < 5'd4) begin
-                req_poly_q <= dst_poly_q;
-                req_word_q <= wr_word_idx_q;
-              end else if (wr_word_idx_q < 5'd12) begin
-                req_poly_q <= 6'd1; // META_RHOP_POLY
-                req_word_q <= wr_word_idx_q - 5'd4;
-              end else begin
-                req_poly_q <= 6'd4; // META_K_POLY
-                req_word_q <= wr_word_idx_q - 5'd12;
-              end
-            end else begin
-              req_poly_q <= dst_poly_q;
-              req_word_q <= wr_word_idx_q;
-            end
             if (wr_word_idx_q == meta_squeeze_last_word) begin
               wr_fin_q <= 1'b1;
             end else begin
@@ -1158,34 +1036,18 @@ module hash_keccak1 #(
           end
 
           if (wr_fin_q && !req_vld_q) begin
-            wr_fin_q      <= 1'b0;
-            done_valid_q  <= 1'b1;
-            done_ctx_id_q <= ctx_id_q;
-            state_q       <= K1_IDLE;
+            wr_fin_q     <= 1'b0;
+            done_valid_q <= 1'b1;
+            state_q      <= K1_IDLE;
           end
         end
 
         K1_REJ_BOUNDED: begin
-          bit_buf_q     <= {80'd0, rb_buf_next};
           byte_cnt_q    <= rb_cnt_next;
           rb_byte_cnt_q <= rb_cnt_next;
           rb_has_ge2_q  <= |rb_cnt_next[4:1];
           rb_has_ge1_q  <= |rb_cnt_next;
 
-          for (int j = 0; j < 12; j++) begin
-            logic       take_cand_j;
-            logic [1:0] wr_sel_j;
-            take_cand_j = (rb_wbuf_cnt_post_pop == j[3:0]) && rb_cand_ge[1];
-            if (j >= 1) take_cand_j = take_cand_j || ((rb_wbuf_cnt_post_pop == (j[3:0] - 4'd1)) && rb_cand_ge[2]);
-            if (j >= 2) take_cand_j = take_cand_j || ((rb_wbuf_cnt_post_pop == (j[3:0] - 4'd2)) && rb_cand_ge[3]);
-            if (j >= 3) take_cand_j = take_cand_j || ((rb_wbuf_cnt_post_pop == (j[3:0] - 4'd3)) && rb_cand_ge[4]);
-            wr_sel_j = j[1:0] - wbuf_cnt_q[1:0];
-            if (take_cand_j) begin
-              wbuf_q[j] <= rb_cand[wr_sel_j];
-            end else begin
-              wbuf_q[j] <= rb_wbuf_post_pop[j];
-            end
-          end
           wbuf_cnt_q  <= rb_cand_ge[4] ? wb_p4 :
                          rb_cand_ge[3] ? wb_p3 :
                          rb_cand_ge[2] ? wb_p2 :
@@ -1218,15 +1080,9 @@ module hash_keccak1 #(
           end
 
           if (rb_mem_wr_ack) begin
-            for (int ln = 0; ln < 8; ln++) begin
-              wr_buf_data_q[ln*23 +: 23] <= bounded_code_to_coeff(wbuf_q[ln]);
-            end
             req_vld_q       <= 1'b1;
             req_slice_vld_q <= k1_bank_slice4(dst_bank_q);
             req_we_q        <= 1'b1;
-            req_bank_q      <= dst_bank_q;
-            req_poly_q      <= dst_poly_q;
-            req_word_q      <= wr_word_idx_q;
             if (wr_word_idx_q == 5'd31) begin
               wr_fin_q <= 1'b1;
             end else begin
@@ -1235,35 +1091,20 @@ module hash_keccak1 #(
           end
 
           if (wr_fin_q && !req_vld_q) begin
-            wr_fin_q      <= 1'b0;
-            done_valid_q  <= 1'b1;
-            done_ctx_id_q <= ctx_id_q;
-            state_q       <= K1_IDLE;
+            wr_fin_q     <= 1'b0;
+            done_valid_q <= 1'b1;
+            state_q      <= K1_IDLE;
           end
         end
 
         K1_EXPAND_MASK: begin
           if (sp_out_valid && sp_out_ready) begin
-            // byte_cnt_q in K1_EXPAND_MASK is always even (0,2,...,16)
-            for (int ch = 0; ch < 12; ch++) begin
-              if ((ch[3:0] >= byte_cnt_q[4:1]) && (ch[3:0] < (byte_cnt_q[4:1] + 4'd4))) begin
-                logic [1:0] sp_ch_sel;
-                sp_ch_sel = ch[1:0] - byte_cnt_q[2:1];
-                bit_buf_q[ch*16 +: 16] <= sp_out_data[sp_ch_sel*16 +: 16];
-              end
-            end
             byte_cnt_q <= byte_cnt_q + 5'd8;
           end else if ((byte_cnt_q >= mask_word_bytes_q) && !req_vld_q && !wr_fin_q) begin
-            bit_buf_q       <= is_lvl44_q ? {144'd0, bit_buf_q[191:144]}
-                                          : {160'd0, bit_buf_q[191:160]};
             byte_cnt_q      <= byte_cnt_q - mask_word_bytes_q;
             req_vld_q       <= 1'b1;
             req_slice_vld_q <= k1_bank_slice4(dst_bank_q);
             req_we_q        <= 1'b1;
-            req_bank_q    <= dst_bank_q;
-            wr_buf_data_q <= mask_wdata;
-            req_poly_q    <= dst_poly_q;
-            req_word_q    <= wr_word_idx_q;
             if (wr_word_idx_q == 5'd31) begin
               wr_fin_q <= 1'b1;
             end else begin
@@ -1272,33 +1113,26 @@ module hash_keccak1 #(
           end
 
           if (wr_fin_q && !req_vld_q) begin
-            wr_fin_q      <= 1'b0;
-            done_valid_q  <= 1'b1;
-            done_ctx_id_q <= ctx_id_q;
-            state_q       <= K1_IDLE;
+            wr_fin_q     <= 1'b0;
+            done_valid_q <= 1'b1;
+            state_q      <= K1_IDLE;
           end
         end
 
         K1_BALL_SQUEEZE: begin
           if (!ball_got_signs_q) begin
             if (sp_out_valid) begin
-              ball_signs_q     <= sp_out_data;
               ball_got_signs_q <= 1'b1;
             end
           end else if (!ball_word_valid_q) begin
             if (sp_out_valid) begin
-              ball_word_q       <= sp_out_data;
               ball_byte_idx_q   <= 3'd0;
               ball_word_valid_q <= 1'b1;
             end
           end else if (ball_swap_phase_q == 2'd0) begin
             if (ball_j_comb < ball_i_q) begin
-              ball_saved_val_q  <= ball_j_rdata;
-              ball_swap_j_q     <= ball_j_comb;
               ball_swap_phase_q <= 2'd1;
             end else if (ball_j_comb == ball_i_q) begin
-              // ball_ram[ball_j_comb] <= {1, sign} happens via combinational ball_ram_we
-              ball_signs_q <= {1'b0, ball_signs_q[63:1]};
               if (ball_i_q == 8'd255) begin
                 ball_word_valid_q <= 1'b0;
                 wr_word_idx_q     <= 5'd0;
@@ -1309,7 +1143,6 @@ module hash_keccak1 #(
                   ball_word_valid_q <= 1'b0;
                 end else begin
                   ball_byte_idx_q <= ball_byte_idx_q + 3'd1;
-                  ball_word_q     <= {8'd0, ball_word_q[63:8]};
                 end
               end
             end else begin
@@ -1317,15 +1150,12 @@ module hash_keccak1 #(
                 ball_word_valid_q <= 1'b0;
               end else begin
                 ball_byte_idx_q <= ball_byte_idx_q + 3'd1;
-                ball_word_q     <= {8'd0, ball_word_q[63:8]};
               end
             end
           end else if (ball_swap_phase_q == 2'd1) begin
             ball_swap_phase_q <= 2'd2;
           end else begin
-            // ball_swap_phase_q == 2'd2: finished writing {1, sign} to ball_swap_j_q
             ball_swap_phase_q <= 2'd0;
-            ball_signs_q      <= {1'b0, ball_signs_q[63:1]};
             if (ball_i_q == 8'd255) begin
               ball_word_valid_q <= 1'b0;
               wr_word_idx_q     <= 5'd0;
@@ -1336,7 +1166,6 @@ module hash_keccak1 #(
                 ball_word_valid_q <= 1'b0;
               end else begin
                 ball_byte_idx_q <= ball_byte_idx_q + 3'd1;
-                ball_word_q     <= {8'd0, ball_word_q[63:8]};
               end
             end
           end
@@ -1347,10 +1176,6 @@ module hash_keccak1 #(
             req_vld_q       <= 1'b1;
             req_slice_vld_q <= k1_bank_slice4(dst_bank_q);
             req_we_q        <= 1'b1;
-            req_bank_q    <= dst_bank_q;
-            wr_buf_data_q <= ball_wdata;
-            req_poly_q    <= dst_poly_q;
-            req_word_q    <= wr_word_idx_q;
             if (wr_word_idx_q == 5'd31) begin
               wr_fin_q <= 1'b1;
             end else begin
@@ -1359,10 +1184,9 @@ module hash_keccak1 #(
           end
 
           if (wr_fin_q && !req_vld_q) begin
-            wr_fin_q      <= 1'b0;
-            done_valid_q  <= 1'b1;
-            done_ctx_id_q <= ctx_id_q;
-            state_q       <= K1_IDLE;
+            wr_fin_q     <= 1'b0;
+            done_valid_q <= 1'b1;
+            state_q      <= K1_IDLE;
           end
         end
 
@@ -1371,6 +1195,254 @@ module hash_keccak1 #(
         end
       endcase
     end
+  end
+
+  // Datapath buffers, descriptors & BRAM/bus address/data registers (unreset)
+  always_ff @(posedge clk_sys) begin
+    case (state_q)
+      K1_IDLE: begin
+        ctx_id_q          <= cmd_ctx_id;
+        op_q              <= cmd_engine_op;
+        sec_lvl_q         <= cmd_sec_lvl;
+        is_lvl44_q        <= (cmd_sec_lvl == LVL_44);
+        is_eta4_q         <= (cmd_sec_lvl == LVL_65);
+        mask_word_bytes_q <= (cmd_sec_lvl == LVL_44) ? 5'd18 : 5'd20;
+        src_a_bank_q      <= cmd_src_a_bank;
+        src_a_poly_q      <= cmd_src_a_poly;
+        src_b_bank_q      <= cmd_src_b_bank;
+        src_b_poly_q      <= cmd_src_b_poly;
+        dst_bank_q        <= cmd_dst_bank;
+        dst_poly_q        <= cmd_dst_poly;
+        nonce_q           <= cmd_nonce;
+        case (cmd_sec_lvl)
+          LVL_44: begin
+            k_target_q    <= 4'd4;
+            l_target_q    <= 4'd4;
+            w1_words_m1_q <= 9'd127;
+          end
+          LVL_65: begin
+            k_target_q    <= 4'd6;
+            l_target_q    <= 4'd5;
+            w1_words_m1_q <= 9'd191;
+          end
+          default: begin
+            k_target_q    <= 4'd8;
+            l_target_q    <= 4'd7;
+            w1_words_m1_q <= 9'd255;
+          end
+        endcase
+        if (cmd_engine_op == K1_OP_SAMPLE_IN_BALL) begin
+          case (cmd_sec_lvl)
+            LVL_44:  a_words_m1_q <= 4'd3;
+            LVL_65:  a_words_m1_q <= 4'd5;
+            default: a_words_m1_q <= 4'd7;
+          endcase
+        end else if ((cmd_engine_op == K1_OP_SEED_EXPAND) ||
+                     (cmd_engine_op == K1_OP_HASH_TR)     ||
+                     (cmd_engine_op == K1_OP_RHO_PP)) begin
+          a_words_m1_q <= 4'd3;
+        end else begin
+          a_words_m1_q <= 4'd7;
+        end
+      end
+
+      K1_DISPATCH: begin
+        bit_buf_q <= 192'd0;
+        for (int i = 0; i < 12; i++) begin
+          wbuf_q[i] <= 4'd0;
+        end
+      end
+
+      K1_ABS_A: begin
+        if (rd_req_ack) begin
+          req_bank_q <= src_a_bank_q;
+          req_poly_q <= src_a_poly_q;
+          req_word_q <= rd_req_cnt_q[4:0];
+        end
+        if (rd_push) begin
+          rd_fifo[rd_wr_ptr_q] <= {16'd0, mem_rdata[63:0]};
+        end
+        if (rd_pop && (rd_sent_cnt_q == {5'd0, a_words_m1_q}) &&
+            ((op_q == K1_OP_C_TILDE) || (op_q == K1_OP_HASH_TR))) begin
+          cur_w1_poly_q <= src_b_poly_q;
+        end
+      end
+
+      K1_ABS_W1: begin
+        if (rd_req_ack) begin
+          req_bank_q <= src_b_bank_q;
+          req_poly_q <= cur_w1_poly_q;
+          req_word_q <= w1_req_word_q;
+          if (w1_req_word_q == 5'd31) begin
+            cur_w1_poly_q <= cur_w1_poly_q + 6'd1;
+          end
+        end
+        if (rd_push) begin
+          rd_fifo[rd_wr_ptr_q] <= {16'd0, w1_packed_rdata};
+        end
+      end
+
+      K1_ABS_T1: begin
+        if (rd_req_ack) begin
+          req_bank_q <= src_b_bank_q;
+          req_poly_q <= cur_w1_poly_q;
+          req_word_q <= w1_req_word_q;
+          if (w1_req_word_q == 5'd31) begin
+            cur_w1_poly_q <= cur_w1_poly_q + 6'd1;
+          end
+        end
+        if (rd_push) begin
+          rd_fifo[rd_wr_ptr_q] <= t1_packed_rdata;
+        end
+      end
+
+      K1_ABS_RND: begin
+        if (rd_req_ack) begin
+          req_bank_q <= BANK_META;
+          req_poly_q <= 6'd7;
+          req_word_q <= rd_req_cnt_q[4:0];
+        end
+        if (rd_push) begin
+          rd_fifo[rd_wr_ptr_q] <= {16'd0, mem_rdata[63:0]};
+        end
+      end
+
+      K1_ABS_MU: begin
+        if (rd_req_ack) begin
+          req_bank_q <= src_b_bank_q;
+          req_poly_q <= src_b_poly_q;
+          req_word_q <= rd_req_cnt_q[4:0];
+        end
+        if (rd_push) begin
+          rd_fifo[rd_wr_ptr_q] <= {16'd0, mem_rdata[63:0]};
+        end
+      end
+
+      K1_C_TILDE_SQUEEZE: begin
+        if (sp_out_valid && sp_out_ready) begin
+          req_bank_q    <= dst_bank_q;
+          wr_buf_data_q <= {{(WORD_W-64){1'b0}}, sp_out_data};
+          if (op_q == K1_OP_SEED_EXPAND) begin
+            if (wr_word_idx_q < 5'd4) begin
+              req_poly_q <= dst_poly_q;
+              req_word_q <= wr_word_idx_q;
+            end else if (wr_word_idx_q < 5'd12) begin
+              req_poly_q <= 6'd1; // META_RHOP_POLY
+              req_word_q <= wr_word_idx_q - 5'd4;
+            end else begin
+              req_poly_q <= 6'd4; // META_K_POLY
+              req_word_q <= wr_word_idx_q - 5'd12;
+            end
+          end else begin
+            req_poly_q <= dst_poly_q;
+            req_word_q <= wr_word_idx_q;
+          end
+        end
+        if (wr_fin_q && !req_vld_q) begin
+          done_ctx_id_q <= ctx_id_q;
+        end
+      end
+
+      K1_REJ_BOUNDED: begin
+        bit_buf_q <= {80'd0, rb_buf_next};
+        for (int j = 0; j < 12; j++) begin
+          logic       take_cand_j;
+          logic [1:0] wr_sel_j;
+          take_cand_j = (rb_wbuf_cnt_post_pop == j[3:0]) && rb_cand_ge[1];
+          if (j >= 1) take_cand_j = take_cand_j || ((rb_wbuf_cnt_post_pop == (j[3:0] - 4'd1)) && rb_cand_ge[2]);
+          if (j >= 2) take_cand_j = take_cand_j || ((rb_wbuf_cnt_post_pop == (j[3:0] - 4'd2)) && rb_cand_ge[3]);
+          if (j >= 3) take_cand_j = take_cand_j || ((rb_wbuf_cnt_post_pop == (j[3:0] - 4'd3)) && rb_cand_ge[4]);
+          wr_sel_j = j[1:0] - wbuf_cnt_q[1:0];
+          if (take_cand_j) begin
+            wbuf_q[j] <= rb_cand[wr_sel_j];
+          end else begin
+            wbuf_q[j] <= rb_wbuf_post_pop[j];
+          end
+        end
+
+        if (rb_mem_wr_ack) begin
+          for (int ln = 0; ln < 8; ln++) begin
+            wr_buf_data_q[ln*23 +: 23] <= bounded_code_to_coeff(wbuf_q[ln]);
+          end
+          req_bank_q <= dst_bank_q;
+          req_poly_q <= dst_poly_q;
+          req_word_q <= wr_word_idx_q;
+        end
+
+        if (wr_fin_q && !req_vld_q) begin
+          done_ctx_id_q <= ctx_id_q;
+        end
+      end
+
+      K1_EXPAND_MASK: begin
+        if (sp_out_valid && sp_out_ready) begin
+          for (int ch = 0; ch < 12; ch++) begin
+            if ((ch[3:0] >= byte_cnt_q[4:1]) && (ch[3:0] < (byte_cnt_q[4:1] + 4'd4))) begin
+              logic [1:0] sp_ch_sel;
+              sp_ch_sel = ch[1:0] - byte_cnt_q[2:1];
+              bit_buf_q[ch*16 +: 16] <= sp_out_data[sp_ch_sel*16 +: 16];
+            end
+          end
+        end else if ((byte_cnt_q >= mask_word_bytes_q) && !req_vld_q && !wr_fin_q) begin
+          bit_buf_q     <= is_lvl44_q ? {144'd0, bit_buf_q[191:144]}
+                                      : {160'd0, bit_buf_q[191:160]};
+          req_bank_q    <= dst_bank_q;
+          wr_buf_data_q <= mask_wdata;
+          req_poly_q    <= dst_poly_q;
+          req_word_q    <= wr_word_idx_q;
+        end
+
+        if (wr_fin_q && !req_vld_q) begin
+          done_ctx_id_q <= ctx_id_q;
+        end
+      end
+
+      K1_BALL_SQUEEZE: begin
+        if (!ball_got_signs_q) begin
+          if (sp_out_valid) begin
+            ball_signs_q <= sp_out_data;
+          end
+        end else if (!ball_word_valid_q) begin
+          if (sp_out_valid) begin
+            ball_word_q <= sp_out_data;
+          end
+        end else if (ball_swap_phase_q == 2'd0) begin
+          if (ball_j_comb < ball_i_q) begin
+            ball_saved_val_q <= ball_j_rdata;
+            ball_swap_j_q    <= ball_j_comb;
+          end else if (ball_j_comb == ball_i_q) begin
+            ball_signs_q <= {1'b0, ball_signs_q[63:1]};
+            if ((ball_i_q != 8'd255) && (ball_byte_idx_q != 3'd7)) begin
+              ball_word_q <= {8'd0, ball_word_q[63:8]};
+            end
+          end else begin
+            if (ball_byte_idx_q != 3'd7) begin
+              ball_word_q <= {8'd0, ball_word_q[63:8]};
+            end
+          end
+        end else if (ball_swap_phase_q != 2'd1) begin
+          ball_signs_q <= {1'b0, ball_signs_q[63:1]};
+          if ((ball_i_q != 8'd255) && (ball_byte_idx_q != 3'd7)) begin
+            ball_word_q <= {8'd0, ball_word_q[63:8]};
+          end
+        end
+      end
+
+      K1_BALL_WRITE: begin
+        if (!req_vld_q && !wr_fin_q) begin
+          req_bank_q    <= dst_bank_q;
+          wr_buf_data_q <= ball_wdata;
+          req_poly_q    <= dst_poly_q;
+          req_word_q    <= wr_word_idx_q;
+        end
+        if (wr_fin_q && !req_vld_q) begin
+          done_ctx_id_q <= ctx_id_q;
+        end
+      end
+
+      default: begin
+      end
+    endcase
   end
 
 endmodule : hash_keccak1

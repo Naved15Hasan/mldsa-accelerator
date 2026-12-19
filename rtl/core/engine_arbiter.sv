@@ -20,6 +20,7 @@ module engine_arbiter #(
 ) (
   input  logic                          clk_sys,
   input  logic                          rst_n,
+  input  logic [NUM_CTX-1:0]            soft_reset,
 
   // Upstream Context Sequencer Command/Done Ports (NUM_CTX contexts)
   input  logic [NUM_CTX-1:0]            ctx_cmd_valid,
@@ -85,6 +86,8 @@ module engine_arbiter #(
       logic pt_inflight_q;
       always_ff @(posedge clk_sys or negedge rst_n) begin
         if (!rst_n) begin
+          pt_inflight_q <= 1'b0;
+        end else if (soft_reset[0]) begin
           pt_inflight_q <= 1'b0;
         end else begin
           if (ctx_cmd_valid[0] && ctx_cmd_ready[0] && !eng_done_valid[0]) begin
@@ -219,7 +222,9 @@ module engine_arbiter #(
               logic inc_c, dec_c;
               inc_c = cmd_fire && (int'(win_ctx_idx) == c);
               dec_c = ctx_done_valid[c];
-              if (inc_c && !dec_c) begin
+              if (soft_reset[c]) begin
+                inflight_cnt_q[c] <= {CNT_W{1'b0}};
+              end else if (inc_c && !dec_c) begin
                 inflight_cnt_q[c] <= inflight_cnt_q[c] + {{(CNT_W-1){1'b0}}, 1'b1};
               end else if (!inc_c && dec_c) begin
                 inflight_cnt_q[c] <= inflight_cnt_q[c] - {{(CNT_W-1){1'b0}}, 1'b1};
@@ -291,42 +296,48 @@ module engine_arbiter #(
               int   new_cnt;
               logic [DONE_Q_DEP-1:0] next_fail_q;
 
-              inc_c = cmd_fire && (int'(win_ctx_idx) == c);
-              dec_c = ctx_done_valid[c];
-              if (inc_c && !dec_c) begin
-                inflight_cnt_q[c] <= inflight_cnt_q[c] + {{(CNT_W-1){1'b0}}, 1'b1};
-              end else if (!inc_c && dec_c) begin
-                inflight_cnt_q[c] <= inflight_cnt_q[c] - {{(CNT_W-1){1'b0}}, 1'b1};
-              end
-
-              next_fail_q = {DONE_Q_DEP{1'b0}};
-              if (done_q_cnt_q[c] != {CNT_W{1'b0}}) begin
-                // Pop index 0 (delivered this cycle) and shift remaining entries down
-                for (int q = 0; q < DONE_Q_DEP - 1; q++) begin
-                  if (q < (int'(done_q_cnt_q[c]) - 1)) begin
-                    next_fail_q[q] = done_q_fail_q[c][q + 1];
-                  end
-                end
-                q_base     = int'(done_q_cnt_q[c]) - 1;
-                push_start = 0;
+              if (soft_reset[c]) begin
+                inflight_cnt_q[c] <= {CNT_W{1'b0}};
+                done_q_cnt_q[c]   <= {CNT_W{1'b0}};
+                done_q_fail_q[c]  <= {DONE_Q_DEP{1'b0}};
               end else begin
-                // Index 0 of c_hit_fails was delivered via bypass if hit_cnt >= 1
-                q_base     = 0;
-                push_start = 1;
-              end
+                inc_c = cmd_fire && (int'(win_ctx_idx) == c);
+                dec_c = ctx_done_valid[c];
+                if (inc_c && !dec_c) begin
+                  inflight_cnt_q[c] <= inflight_cnt_q[c] + {{(CNT_W-1){1'b0}}, 1'b1};
+                end else if (!inc_c && dec_c) begin
+                  inflight_cnt_q[c] <= inflight_cnt_q[c] - {{(CNT_W-1){1'b0}}, 1'b1};
+                end
 
-              new_cnt = q_base;
-              for (int k = 0; k < NUM_ENG; k++) begin
-                if ((k >= push_start) && (k < int'(c_hit_cnt[c]))) begin
-                  if (new_cnt < DONE_Q_DEP) begin
-                    next_fail_q[new_cnt] = c_hit_fails[c][k];
-                    new_cnt              = new_cnt + 1;
+                next_fail_q = {DONE_Q_DEP{1'b0}};
+                if (done_q_cnt_q[c] != {CNT_W{1'b0}}) begin
+                  // Pop index 0 (delivered this cycle) and shift remaining entries down
+                  for (int q = 0; q < DONE_Q_DEP - 1; q++) begin
+                    if (q < (int'(done_q_cnt_q[c]) - 1)) begin
+                      next_fail_q[q] = done_q_fail_q[c][q + 1];
+                    end
+                  end
+                  q_base     = int'(done_q_cnt_q[c]) - 1;
+                  push_start = 0;
+                end else begin
+                  // Index 0 of c_hit_fails was delivered via bypass if hit_cnt >= 1
+                  q_base     = 0;
+                  push_start = 1;
+                end
+
+                new_cnt = q_base;
+                for (int k = 0; k < NUM_ENG; k++) begin
+                  if ((k >= push_start) && (k < int'(c_hit_cnt[c]))) begin
+                    if (new_cnt < DONE_Q_DEP) begin
+                      next_fail_q[new_cnt] = c_hit_fails[c][k];
+                      new_cnt              = new_cnt + 1;
+                    end
                   end
                 end
-              end
 
-              done_q_fail_q[c] <= next_fail_q;
-              done_q_cnt_q[c]  <= new_cnt[CNT_W-1:0];
+                done_q_fail_q[c] <= next_fail_q;
+                done_q_cnt_q[c]  <= new_cnt[CNT_W-1:0];
+              end
             end
           end
         end

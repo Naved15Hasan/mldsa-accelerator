@@ -63,6 +63,7 @@ module mu_gen_standalone #(
   keccak_sponge u_sponge (
     .clk_sys       (clk_sys),
     .rst_n         (rst_n),
+    .soft_reset    (1'b0),
     .start         (sp_start),
     .mode_shake256 (sp_mode_shake256),
     .in_valid      (sp_in_valid),
@@ -84,6 +85,7 @@ module mu_gen_standalone #(
   ) u_mu_gen (
     .clk_sys            (clk_sys),
     .rst_n              (rst_n),
+    .soft_reset         (1'b0),
     .s_axis_tdata       (s_axis_tdata),
     .s_axis_tkeep       (s_axis_tkeep),
     .s_axis_tvalid      (s_axis_tvalid),

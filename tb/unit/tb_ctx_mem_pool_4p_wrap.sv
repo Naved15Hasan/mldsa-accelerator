@@ -66,6 +66,7 @@ module tb_ctx_mem_pool_4p_wrap #(
   ) u_dut (
     .clk_sys           (clk_sys),
     .rst_n             (rst_n),
+    .soft_reset        ({NUM_CTX{1'b0}}),
     .mem_req_valid     (mem_req_valid),
     .mem_req_ready     (mem_req_ready),
     .mem_we            (mem_we),

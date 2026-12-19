@@ -51,3 +51,4 @@
 - [2026-12-18T20:16:33Z] PASS T15_VIVADO_SYNTH_TIMING (gate `make gate_t15_vivado_150mhz`, agy_rc=0)
 - [2026-12-18T20:25:53Z] PASS T16_BITSTREAM_AND_DEMO_PKG (gate `make gate_t16_release`, agy_rc=0)
 - [2026-12-19T17:46:05Z] PASS S2_01_P1_KECCAK_TIMING (gate `make gate_s2_01_p1_timing`, agy_rc=0)
+- [2026-12-19T18:13:19Z] PASS S2_02_P1_RESET_HARDENING (gate `make gate_s2_02_p1_reset`, agy_rc=0)

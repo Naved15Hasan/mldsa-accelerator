@@ -42,6 +42,7 @@ module aux_poly_units #(
 ) (
   input  logic                clk_sys,
   input  logic                rst_n,
+  input  logic                soft_reset,
 
   // Compute Command / Done Bus (exec_cmd_if-compatible)
   input  logic                cmd_valid,
@@ -359,10 +360,8 @@ module aux_poly_units #(
       assign rz_sub   = rz_csa_s + {rz_csa_c, 1'b0};
       assign rz_mod_c = rz_sub[23] ? sum_rz_c : rz_sub[22:0];
 
-      always_ff @(posedge clk_sys or negedge rst_n) begin
-        if (!rst_n) begin
-          s0_x <= 23'd0;
-        end else if (pipe_in_vld) begin
+      always_ff @(posedge clk_sys) begin
+        if (pipe_in_vld) begin
           s0_x <= pipe_in_mkh_pass2 ? rz_mod_c : rx_in;
         end
       end
@@ -416,18 +415,8 @@ module aux_poly_units #(
       logic [3:0]  s1_d65_a4;
       logic [10:0] s1_d65_s11;
 
-      always_ff @(posedge clk_sys or negedge rst_n) begin
-        if (!rst_n) begin
-          s1_p2r_r1     <= 10'd0;
-          s1_p2r_r0     <= 23'd0;
-          s1_d44_lo     <= 11'd0;
-          s1_d44_hi     <= 12'd0;
-          s1_d44_term_a <= 24'd0;
-          s1_d44_term_b <= 14'd0;
-          s1_d65_lo     <= 9'd0;
-          s1_d65_a4     <= 4'd0;
-          s1_d65_s11    <= 11'd0;
-        end else if (s0_vld) begin
+      always_ff @(posedge clk_sys) begin
+        if (s0_vld) begin
           s1_p2r_r1     <= p2r_r1_c;
           s1_p2r_r0     <= p2r_r0_c;
           s1_d44_lo     <= d44_lo;
@@ -464,16 +453,8 @@ module aux_poly_units #(
       logic [5:0]  s1b_d65_q1;
       logic [18:0] s1b_d65_rem;
 
-      always_ff @(posedge clk_sys or negedge rst_n) begin
-        if (!rst_n) begin
-          s1b_p2r_r1  <= 10'd0;
-          s1b_p2r_r0  <= 23'd0;
-          s1b_d44_q1  <= 6'd0;
-          s1b_d44_lo  <= 11'd0;
-          s1b_d44_hi  <= 12'd0;
-          s1b_d65_q1  <= 6'd0;
-          s1b_d65_rem <= 19'd0;
-        end else if (s1_vld) begin
+      always_ff @(posedge clk_sys) begin
+        if (s1_vld) begin
           s1b_p2r_r1  <= s1_p2r_r1;
           s1b_p2r_r0  <= s1_p2r_r0;
           s1b_d44_q1  <= d44_q1;
@@ -501,13 +482,8 @@ module aux_poly_units #(
       logic [5:0]  s2_q1;
       logic [18:0] s2_rem;
 
-      always_ff @(posedge clk_sys or negedge rst_n) begin
-        if (!rst_n) begin
-          s2_p2r_r1 <= 10'd0;
-          s2_p2r_r0 <= 23'd0;
-          s2_q1     <= 6'd0;
-          s2_rem    <= 19'd0;
-        end else if (s1b_vld) begin
+      always_ff @(posedge clk_sys) begin
+        if (s1b_vld) begin
           s2_p2r_r1 <= s1b_p2r_r1;
           s2_p2r_r0 <= s1b_p2r_r0;
           s2_q1     <= cfg_is_44_q ? s1b_d44_q1 : s1b_d65_q1;
@@ -544,16 +520,8 @@ module aux_poly_units #(
       logic [5:0]  s3_dec_r1;
       logic [18:0] s3_r0_mag;
 
-      always_ff @(posedge clk_sys or negedge rst_n) begin
-        if (!rst_n) begin
-          s3_p2r_r1    <= 10'd0;
-          s3_p2r_r0    <= 23'd0;
-          s3_rem_gt_g2 <= 1'b0;
-          s3_at_q_m1   <= 1'b0;
-          s3_rem_nz    <= 1'b0;
-          s3_dec_r1    <= 6'd0;
-          s3_r0_mag    <= 19'd0;
-        end else if (s2_vld) begin
+      always_ff @(posedge clk_sys) begin
+        if (s2_vld) begin
           s3_p2r_r1    <= s2_p2r_r1;
           s3_p2r_r0    <= s2_p2r_r0;
           s3_rem_gt_g2 <= rem_gt_g2;
@@ -615,51 +583,39 @@ module aux_poly_units #(
     end
   endgenerate
 
-  // Pipeline control registers S0, S1, S1B, S2 & S3
-  always_ff @(posedge clk_sys or negedge rst_n) begin
-    if (!rst_n) begin
-      s0_vld        <= 1'b0;
-      s0_hi_half    <= 1'b0;
-      s0_mkh_pass2  <= 1'b0;
-      s0_h_vec      <= 4'd0;
-      s1_vld        <= 1'b0;
-      s1_hi_half    <= 1'b0;
-      s1_mkh_pass2  <= 1'b0;
-      s1_h_vec      <= 4'd0;
-      s1b_vld       <= 1'b0;
-      s1b_hi_half   <= 1'b0;
-      s1b_mkh_pass2 <= 1'b0;
-      s1b_h_vec     <= 4'd0;
-      s2_vld        <= 1'b0;
-      s2_hi_half    <= 1'b0;
-      s2_mkh_pass2  <= 1'b0;
-      s2_h_vec      <= 4'd0;
-      s3_vld        <= 1'b0;
-      s3_hi_half    <= 1'b0;
-      s3_mkh_pass2  <= 1'b0;
-      s3_h_vec      <= 4'd0;
+  // Pipeline valid flags (synchronous reset) & sideband pipeline (unreset)
+  always_ff @(posedge clk_sys) begin
+    if (!rst_n || soft_reset) begin
+      s0_vld  <= 1'b0;
+      s1_vld  <= 1'b0;
+      s1b_vld <= 1'b0;
+      s2_vld  <= 1'b0;
+      s3_vld  <= 1'b0;
     end else begin
-      s0_vld        <= pipe_in_vld;
-      s0_hi_half    <= pipe_in_hi_half;
-      s0_mkh_pass2  <= pipe_in_mkh_pass2;
-      s0_h_vec      <= pipe_in_h_vec;
-      s1_vld        <= s0_vld;
-      s1_hi_half    <= s0_hi_half;
-      s1_mkh_pass2  <= s0_mkh_pass2;
-      s1_h_vec      <= s0_h_vec;
-      s1b_vld       <= s1_vld;
-      s1b_hi_half   <= s1_hi_half;
-      s1b_mkh_pass2 <= s1_mkh_pass2;
-      s1b_h_vec     <= s1_h_vec;
-      s2_vld        <= s1b_vld;
-      s2_hi_half    <= s1b_hi_half;
-      s2_mkh_pass2  <= s1b_mkh_pass2;
-      s2_h_vec      <= s1b_h_vec;
-      s3_vld        <= s2_vld;
-      s3_hi_half    <= s2_hi_half;
-      s3_mkh_pass2  <= s2_mkh_pass2;
-      s3_h_vec      <= s2_h_vec;
+      s0_vld  <= pipe_in_vld;
+      s1_vld  <= s0_vld;
+      s1b_vld <= s1_vld;
+      s2_vld  <= s1b_vld;
+      s3_vld  <= s2_vld;
     end
+  end
+
+  always_ff @(posedge clk_sys) begin
+    s0_hi_half    <= pipe_in_hi_half;
+    s0_mkh_pass2  <= pipe_in_mkh_pass2;
+    s0_h_vec      <= pipe_in_h_vec;
+    s1_hi_half    <= s0_hi_half;
+    s1_mkh_pass2  <= s0_mkh_pass2;
+    s1_h_vec      <= s0_h_vec;
+    s1b_hi_half   <= s1_hi_half;
+    s1b_mkh_pass2 <= s1_mkh_pass2;
+    s1b_h_vec     <= s1_h_vec;
+    s2_hi_half    <= s1b_hi_half;
+    s2_mkh_pass2  <= s1b_mkh_pass2;
+    s2_h_vec      <= s1b_h_vec;
+    s3_hi_half    <= s2_hi_half;
+    s3_mkh_pass2  <= s2_mkh_pass2;
+    s3_h_vec      <= s2_h_vec;
   end
 
   // ---------------------------------------------------------------------------
@@ -962,112 +918,50 @@ module aux_poly_units #(
                         (comp_word_idx < 6'd32) &&
                         buf_a_v && (!op_need_src_b || buf_b_v);
 
-  always_ff @(posedge clk_sys or negedge rst_n) begin
-    if (!rst_n) begin
+  // Control FSM, valid flags & pointers (synchronous reset only)
+  always_ff @(posedge clk_sys) begin
+    if (!rst_n || soft_reset) begin
       state               <= ST_IDLE;
-      ctx_id_q            <= '0;
-      op_need_src_b       <= 1'b0;
-      op_need_wr2         <= 1'b0;
-      op_is_p2r           <= 1'b0;
-      op_is_makehint      <= 1'b0;
-      op_is_usehint       <= 1'b0;
-      op_use_b_for_r      <= 1'b0;
-      op_is_lowbits       <= 1'b0;
-      op_is_lowbits_chk   <= 1'b0;
-      op_is_poly_add      <= 1'b0;
-      op_is_poly_neg      <= 1'b0;
-      op_is_vec_arith     <= 1'b0;
       s3_lowbits_fail_q   <= 1'b0;
       usehint_bad_h_q     <= 1'b0;
-      cfg_is_44_q         <= 1'b0;
-      cfg_k_q             <= 4'd6;
-      cfg_omega_q         <= 7'd55;
-      cfg_hint_beats_q    <= 4'd8;
-      cfg_r0_bound_q      <= 19'd261692;
-      cfg_r0_bound_m1_q   <= 19'd261691;
-      cfg_norm_bound_q    <= 23'd261692;
-      cfg_norm_hi_bound_q <= Q_MOD - 23'd261692;
-      cfg_g2_q            <= 19'd261888;
-      cfg_two_g2_q        <= 19'd523776;
-      cfg_m_q             <= 6'd16;
-      cfg_m_m1_q          <= 6'd15;
-      src_a_bank_q        <= 4'd0;
-      src_a_poly_q        <= 6'd0;
-      src_b_bank_q        <= 4'd0;
-      src_b_poly_q        <= 6'd0;
-      dst_bank_q          <= 4'd0;
-      dst_poly_q          <= 6'd0;
-      cur_src_a_poly_q    <= 6'd0;
-      cur_dst_poly_q      <= 6'd0;
       rd_word_idx         <= 6'd0;
       chk_word_cnt        <= 6'd0;
       rd_inflight         <= 1'b0;
       rd_target           <= 1'b0;
-      buf_a               <= '0;
       buf_a_v             <= 1'b0;
-      buf_b               <= '0;
       buf_b_v             <= 1'b0;
-      comp_a              <= '0;
-      comp_b              <= '0;
       comp_word_idx       <= 6'd0;
       comp_active         <= 1'b0;
       comp_step           <= 4'd0;
-      for (int lane = 0; lane < 4; lane = lane + 1) begin
-        va_raw_q[lane]   <= 24'd0;
-        va_csa_s_q[lane] <= 24'd0;
-        va_csa_c_q[lane] <= 23'd0;
-      end
-      wr1_buf             <= '0;
-      wr2_buf             <= '0;
       wr1_pending         <= 1'b0;
       wr2_pending         <= 1'b0;
       wr_word_idx         <= 5'd0;
       req_vld_q           <= 1'b0;
       req_slice_vld_q     <= 4'd0;
       req_we_q            <= 1'b0;
-      req_bank_q          <= 4'd0;
-      req_poly_q          <= 6'd0;
-      req_word_q          <= 5'd0;
-      req_wdata_q         <= '0;
       fail_accum          <= 1'b0;
       hint_fail_q         <= 1'b0;
       hint_weight_cnt     <= 9'd0;
-      mkh_pass_wt_q       <= 3'd0;
       mkh_wt_vld_q        <= 1'b0;
-      hint_weight         <= 9'd0;
-      norm_word_s1        <= '0;
       norm_vld_s1         <= 1'b0;
-      norm_fail_vec_s2    <= 8'd0;
       norm_vld_s2         <= 1'b0;
-      mkh_r1_saved        <= 48'd0;
-      h_bitmap            <= 256'd0;
       hint_beat_cnt       <= 4'd0;
       hint_poly_i         <= 4'd0;
       hint_idx            <= 7'd0;
       hint_idx_p1_q       <= 7'd1;
       hint_rem_q          <= 7'd80;
-      cfg_omega_p1_q      <= 7'd81;
       hint_lt_omega_q     <= 1'b1;
       hint_p1_lt_omega_q  <= 1'b1;
-      hint_cur_limit      <= 8'd0;
-      hint_prev_pos       <= 8'd0;
       hint_first_in_poly  <= 1'b1;
       hint_pad_idx        <= 7'd0;
       hint_clr_to_hpk     <= 1'b0;
-      y_byte_q            <= 8'd0;
-      y_byte_raddr_q      <= 7'd0;
       hunp_rd_vld_q       <= 1'b0;
       hunp_scan_more_q    <= 1'b0;
-      hunp_lim_raddr_q    <= 7'd55;
-      hpk_bits_q          <= 8'd0;
-      hpk_gt1_q           <= 8'd0;
       hpk_pair_idx        <= 2'd0;
       hpk_have_word       <= 1'b0;
       out_tvalid_q        <= 1'b0;
-      out_tdata_q         <= 64'd0;
       out_tlast_q         <= 1'b0;
       done_valid          <= 1'b0;
-      done_ctx_id         <= '0;
       poly_fail_flag      <= 1'b0;
     end else begin
       done_valid <= 1'b0;
@@ -1079,10 +973,6 @@ module aux_poly_units #(
         req_vld_q       <= 1'b1;
         req_slice_vld_q <= int_slice_hit;
         req_we_q        <= int_we;
-        req_bank_q  <= int_bank_id;
-        req_poly_q  <= int_poly_idx;
-        req_word_q  <= int_word_idx;
-        req_wdata_q <= int_wdata;
       end
 
       if (out_tvalid_q && out_tready) begin
@@ -1096,51 +986,9 @@ module aux_poly_units #(
           norm_vld_s2         <= 1'b0;
           s3_lowbits_fail_q   <= 1'b0;
           usehint_bad_h_q     <= 1'b0;
-          mkh_pass_wt_q       <= 3'd0;
           mkh_wt_vld_q        <= 1'b0;
-          // Unconditional idle capture keeps cmd_valid off address/config CE pins
-          ctx_id_q            <= cmd_ctx_id;
-          op_is_poly_add      <= (cmd_engine_op == AUX_OP_POLY_ADD);
-          op_is_poly_neg      <= (cmd_engine_op == AUX_OP_POLY_NEG);
-          op_is_vec_arith     <= (cmd_engine_op == AUX_OP_POLY_ADD) ||
-                                 (cmd_engine_op == AUX_OP_POLY_SUB) ||
-                                 (cmd_engine_op == AUX_OP_POLY_NEG);
-          op_need_src_b       <= (cmd_engine_op == AUX_OP_MAKEHINT) ||
-                                 (cmd_engine_op == AUX_OP_USEHINT)  ||
-                                 (cmd_engine_op == AUX_OP_POLY_ADD) ||
-                                 (cmd_engine_op == AUX_OP_POLY_SUB);
-          op_need_wr2         <= (cmd_engine_op == AUX_OP_POWER2ROUND) ||
-                                 (cmd_engine_op == AUX_OP_DECOMPOSE);
-          op_is_p2r           <= (cmd_engine_op == AUX_OP_POWER2ROUND);
-          op_is_makehint      <= (cmd_engine_op == AUX_OP_MAKEHINT);
-          op_is_usehint       <= (cmd_engine_op == AUX_OP_USEHINT);
-          op_use_b_for_r      <= (cmd_engine_op == AUX_OP_MAKEHINT) ||
-                                 (cmd_engine_op == AUX_OP_USEHINT);
-          op_is_lowbits       <= (cmd_engine_op == AUX_OP_LOWBITS) ||
-                                 (cmd_engine_op == AUX_OP_LOWBITS_CHK);
-          op_is_lowbits_chk   <= (cmd_engine_op == AUX_OP_LOWBITS_CHK);
-          cfg_is_44_q         <= cfg_is_44_c;
-          cfg_k_q             <= cfg_k_c;
-          cfg_omega_q         <= cfg_omega_c;
-          cfg_omega_p1_q      <= cfg_omega_c + 7'd1;
-          cfg_hint_beats_q    <= cfg_hint_beats_c;
-          cfg_r0_bound_q      <= cfg_r0_bound_c[18:0];
-          cfg_norm_bound_q    <= cfg_norm_bound_c;
-          cfg_g2_q            <= cfg_is_44_c ? 19'd95232  : 19'd261888;
-          cfg_two_g2_q        <= cfg_is_44_c ? 19'd190464 : 19'd523776;
-          cfg_m_q             <= cfg_is_44_c ? 6'd44      : 6'd16;
-          cfg_m_m1_q          <= cfg_is_44_c ? 6'd43      : 6'd15;
-          hunp_lim_raddr_q    <= cfg_omega_c;
           hunp_rd_vld_q       <= 1'b0;
           hunp_scan_more_q    <= 1'b0;
-          src_a_bank_q        <= cmd_src_a_bank;
-          src_a_poly_q        <= cmd_src_a_poly;
-          src_b_bank_q        <= cmd_src_b_bank;
-          src_b_poly_q        <= cmd_src_b_poly;
-          dst_bank_q          <= cmd_dst_bank;
-          dst_poly_q          <= cmd_dst_poly;
-          cur_src_a_poly_q    <= cmd_src_a_poly;
-          cur_dst_poly_q      <= cmd_dst_poly;
           rd_word_idx         <= 6'd0;
           chk_word_cnt        <= 6'd0;
           rd_inflight         <= 1'b0;
@@ -1166,10 +1014,9 @@ module aux_poly_units #(
           hint_first_in_poly  <= 1'b1;
           hint_pad_idx        <= 7'd0;
           hpk_have_word       <= 1'b0;
-          hpk_gt1_q           <= 8'd0;
           hpk_pair_idx        <= 2'd0;
           if (cmd_valid) begin
-            poly_fail_flag      <= 1'b0;
+            poly_fail_flag <= 1'b0;
 
             if ((cmd_engine_op == AUX_OP_NORM_Z) ||
                 (cmd_engine_op == AUX_OP_NORM_R0) ||
@@ -1187,26 +1034,13 @@ module aux_poly_units #(
           end
         end
 
-        // ---------------------------------------------------------------------
-        // Fast 8-Lane Streaming Norm Checker (post-coeff-255 poly_fail_flag)
-        // ---------------------------------------------------------------------
         ST_NORM_RUN: begin
-          // Precompute upper norm bound one cycle later from registered cfg_norm_bound_q
-          // (breaks seq -> CARRY4 subtractor critical path; ready 2 cycles before norm_vld_s1)
-          cfg_norm_hi_bound_q <= Q_MOD - cfg_norm_bound_q;
           if (norm_issue_rd && !req_vld_q) begin
             rd_word_idx <= rd_word_idx + 6'd1;
           end
 
           norm_vld_s1 <= mem_rvalid;
-          if (mem_rvalid) begin
-            norm_word_s1 <= mem_rdata;
-          end
-
           norm_vld_s2 <= norm_vld_s1;
-          if (norm_vld_s1) begin
-            norm_fail_vec_s2 <= norm_fail_vec;
-          end
 
           if (norm_vld_s2) begin
             fail_accum   <= fail_accum | (|norm_fail_vec_s2);
@@ -1217,22 +1051,16 @@ module aux_poly_units #(
           end
         end
 
-        // ---------------------------------------------------------------------
-        // Decoupled Word-Pipelined Poly Compute (P2R, Decompose, Hints)
-        // ---------------------------------------------------------------------
         ST_POLY_RUN: begin
-          cfg_r0_bound_m1_q <= cfg_r0_bound_q - 19'd1;
-          // 1. Write completion tracking (accepted into registered output stage)
           if (wr1_pending && !req_vld_q) begin
             wr1_pending <= 1'b0;
           end else if (!wr1_pending && wr2_pending && !req_vld_q) begin
             wr2_pending <= 1'b0;
           end
 
-          // 2. Read request issue & 2-cycle read capture
           if (poly_issue_rd && !req_vld_q) begin
             rd_inflight <= 1'b1;
-            rd_target   <= buf_a_v; // 0 -> buf_a, 1 -> buf_b
+            rd_target   <= buf_a_v;
             if (!op_need_src_b || buf_a_v) begin
               rd_word_idx <= rd_word_idx + 6'd1;
             end
@@ -1241,42 +1069,19 @@ module aux_poly_units #(
           if (mem_rvalid) begin
             rd_inflight <= 1'b0;
             if (!rd_target) begin
-              buf_a   <= mem_rdata;
               buf_a_v <= 1'b1;
             end else begin
-              buf_b   <= mem_rdata;
               buf_b_v <= 1'b1;
             end
           end
 
-          // 3. Pop next word into compute when ready
           if (poly_can_pop) begin
-            comp_a      <= buf_a;
-            comp_b      <= buf_b;
             buf_a_v     <= 1'b0;
             buf_b_v     <= 1'b0;
             comp_active <= 1'b1;
             comp_step   <= 4'd0;
             wr_word_idx <= comp_word_idx[4:0];
           end else if (comp_active) begin
-            if (op_is_vec_arith) begin
-              if (!comp_step[1]) begin
-                for (int lane = 0; lane < 4; lane = lane + 1) begin
-                  va_raw_q[lane]   <= va_raw_c[lane];
-                  va_csa_s_q[lane] <= va_csa_s_c[lane];
-                  va_csa_c_q[lane] <= va_csa_c_c[lane];
-                end
-                if (!comp_step[0]) begin
-                  comp_a[91:0] <= comp_a[183:92];
-                  comp_b[91:0] <= comp_b[183:92];
-                end
-              end
-              if (comp_step == 4'd1) begin
-                wr1_buf[91:0] <= vec_arith_half;
-              end else if (comp_step == 4'd2) begin
-                wr1_buf[183:92] <= vec_arith_half;
-              end
-            end
             comp_step <= comp_step + 4'd1;
             if ((op_is_makehint  && (comp_step == 4'd8)) ||
                 (op_is_vec_arith && (comp_step == 4'd2)) ||
@@ -1293,54 +1098,17 @@ module aux_poly_units #(
             fail_accum <= 1'b1;
           end
 
-          // 4. Capture Stage-3 results into write word buffers
           mkh_wt_vld_q <= s3_vld && op_is_makehint && s3_mkh_pass2;
-          if (s3_vld) begin
-            if (op_is_makehint) begin
-              if (!s3_mkh_pass2) begin
-                if (!s3_hi_half) begin
-                  mkh_r1_saved[23:0] <= s3_r1_raw_vec;
-                end else begin
-                  mkh_r1_saved[47:24] <= s3_r1_raw_vec;
-                end
-              end else begin
-                logic [2:0] pass_wt;
-                pass_wt = 3'd0;
-                for (int lane = 0; lane < 4; lane = lane + 1) begin
-                  logic [5:0] prev_r1;
-                  logic       h_bit;
-                  int         dst_idx;
-                  dst_idx = (s3_hi_half ? 4 : 0) + lane;
-                  prev_r1 = mkh_r1_saved[dst_idx*6 +: 6];
-                  h_bit   = (prev_r1 != s3_r1_raw_vec[lane*6 +: 6]);
-                  wr1_buf[dst_idx*23 +: 23] <= {22'd0, h_bit};
-                  pass_wt = pass_wt + {2'd0, h_bit};
-                end
-                mkh_pass_wt_q <= pass_wt;
-              end
-            end else begin
-              if (!s3_hi_half) begin
-                wr1_buf[91:0] <= s3_out1_vec;
-                wr2_buf[91:0] <= s3_out2_vec;
-              end else begin
-                wr1_buf[183:92] <= s3_out1_vec;
-                wr2_buf[183:92] <= s3_out2_vec;
-              end
-            end
-          end
 
-          // Pipelined MakeHint weight accumulation
           if (mkh_wt_vld_q) begin
             hint_weight_cnt <= hint_weight_cnt + {6'd0, mkh_pass_wt_q};
           end
 
-          // Pipelined LowBitsChk norm check -> fail_accum (breaks 11-level compare+OR)
           s3_lowbits_fail_q <= s3_vld && !op_is_makehint && op_is_lowbits_chk && (|s3_r0_fail_vec);
           if (s3_lowbits_fail_q) begin
             fail_accum <= 1'b1;
           end
 
-          // 5. All 32 words written & output buffer drained -> DONE
           if ((comp_word_idx == 6'd32) && !comp_active && !wr1_pending && !wr2_pending && !req_vld_q && !s3_lowbits_fail_q && !usehint_bad_h_q && !mkh_wt_vld_q) begin
             if (op_is_makehint && (hint_weight_cnt > {2'd0, cfg_omega_q})) begin
               fail_accum <= 1'b1;
@@ -1349,9 +1117,6 @@ module aux_poly_units #(
           end
         end
 
-        // ---------------------------------------------------------------------
-        // Hint Buffer Zero-Clear (11 cycles across 8 x 16x8 LUTRAMs)
-        // ---------------------------------------------------------------------
         ST_HINT_CLR: begin
           if (hint_beat_cnt == 4'd10) begin
             hint_beat_cnt <= 4'd0;
@@ -1361,9 +1126,6 @@ module aux_poly_units #(
           end
         end
 
-        // ---------------------------------------------------------------------
-        // HintBitUnpack (FIPS 204 Alg 21 + Wycheproof Malformed-Hint Rejection)
-        // ---------------------------------------------------------------------
         ST_HUNP_RECV: begin
           if (in_tvalid) begin
             if (hint_beat_cnt == (cfg_hint_beats_q - 4'd1)) begin
@@ -1374,10 +1136,8 @@ module aux_poly_units #(
               hint_lt_omega_q    <= 1'b1;
               hint_p1_lt_omega_q <= 1'b1;
               hunp_rd_vld_q      <= 1'b0;
-              y_byte_raddr_q     <= cfg_omega_q;
               state              <= ST_HUNP_INIT_POLY;
             end else if (in_tlast) begin
-              // Truncated hint stream -> reject deterministically after draining
               hint_fail_q        <= 1'b1;
               hint_poly_i        <= 4'd0;
               hint_idx           <= 7'd0;
@@ -1386,7 +1146,6 @@ module aux_poly_units #(
               hint_lt_omega_q    <= 1'b1;
               hint_p1_lt_omega_q <= 1'b1;
               hunp_rd_vld_q      <= 1'b0;
-              y_byte_raddr_q     <= cfg_omega_q;
               state              <= ST_HUNP_INIT_POLY;
             end else begin
               hint_beat_cnt <= hint_beat_cnt + 4'd1;
@@ -1396,37 +1155,29 @@ module aux_poly_units #(
 
         ST_HUNP_INIT_POLY: begin
           if (!hunp_rd_vld_q) begin
-            y_byte_q      <= y_byte_rdata;
             hunp_rd_vld_q <= 1'b1;
           end else begin
             hunp_rd_vld_q      <= 1'b0;
-            h_bitmap           <= 256'd0;
             hint_first_in_poly <= 1'b1;
             if ((y_byte_q < {1'b0, hint_idx}) || (y_byte_q > {1'b0, cfg_omega_q})) begin
               hint_fail_q      <= 1'b1;
-              hint_cur_limit   <= {1'b0, hint_idx};
               hunp_scan_more_q <= 1'b0;
             end else begin
-              hint_cur_limit   <= y_byte_q;
               hunp_scan_more_q <= ({1'b0, hint_idx} < y_byte_q);
             end
-            y_byte_raddr_q <= hint_idx;
-            state          <= ST_HUNP_SCAN;
+            state <= ST_HUNP_SCAN;
           end
         end
 
         ST_HUNP_SCAN: begin
           if (hunp_scan_more_q) begin
             if (!hunp_rd_vld_q) begin
-              y_byte_q      <= y_byte_rdata;
               hunp_rd_vld_q <= 1'b1;
             end else begin
               hunp_rd_vld_q <= 1'b0;
               if (!hint_first_in_poly && (y_byte_q <= hint_prev_pos)) begin
                 hint_fail_q <= 1'b1;
               end
-              h_bitmap[y_byte_q] <= 1'b1;
-              hint_prev_pos      <= y_byte_q;
               hint_first_in_poly <= 1'b0;
               hint_idx           <= hint_idx + 7'd1;
               hint_idx_p1_q      <= hint_idx + 7'd2;
@@ -1434,7 +1185,6 @@ module aux_poly_units #(
               hint_lt_omega_q    <= (hint_rem_q > 7'd1);
               hint_p1_lt_omega_q <= (hint_rem_q > 7'd2);
               hunp_scan_more_q   <= (({1'b0, hint_idx} + 8'd1) < hint_cur_limit);
-              y_byte_raddr_q     <= hint_idx + 7'd1;
             end
           end else begin
             hunp_rd_vld_q    <= 1'b0;
@@ -1449,15 +1199,11 @@ module aux_poly_units #(
             if (wr_word_idx == 5'd31) begin
               hunp_rd_vld_q <= 1'b0;
               if (hint_poly_i == (cfg_k_q - 4'd1)) begin
-                hint_pad_idx   <= hint_idx;
-                y_byte_raddr_q <= hint_idx;
-                state          <= ST_HUNP_PAD;
+                hint_pad_idx <= hint_idx;
+                state        <= ST_HUNP_PAD;
               end else begin
-                hint_poly_i      <= hint_poly_i + 4'd1;
-                hunp_lim_raddr_q <= hunp_lim_raddr_q + 7'd1;
-                y_byte_raddr_q   <= hunp_lim_raddr_q + 7'd1;
-                cur_dst_poly_q   <= cur_dst_poly_q + 6'd1;
-                state            <= ST_HUNP_INIT_POLY;
+                hint_poly_i <= hint_poly_i + 4'd1;
+                state       <= ST_HUNP_INIT_POLY;
               end
             end else begin
               wr_word_idx <= wr_word_idx + 5'd1;
@@ -1468,43 +1214,26 @@ module aux_poly_units #(
         ST_HUNP_PAD: begin
           if (hint_pad_idx < cfg_omega_q) begin
             if (!hunp_rd_vld_q) begin
-              y_byte_q      <= y_byte_rdata;
               hunp_rd_vld_q <= 1'b1;
             end else begin
               hunp_rd_vld_q <= 1'b0;
               if (y_byte_q != 8'd0) begin
                 hint_fail_q <= 1'b1;
               end
-              hint_pad_idx   <= hint_pad_idx + 7'd1;
-              y_byte_raddr_q <= hint_pad_idx + 7'd1;
+              hint_pad_idx <= hint_pad_idx + 7'd1;
             end
           end else if (!req_vld_q) begin
             state <= ST_DONE;
           end
         end
 
-        // ---------------------------------------------------------------------
-        // HintBitPack (FIPS 204 Alg 20, 2 lanes/cycle)
-        // ---------------------------------------------------------------------
         ST_HPK_READ: begin
           if (hpk_issue_rd && !req_vld_q) begin
             rd_inflight <= 1'b1;
             rd_word_idx <= rd_word_idx + 6'd1;
           end
           if (mem_rvalid) begin
-            logic [7:0] bits_c;
-            logic [7:0] gt1_c;
-            for (int ln = 0; ln < 8; ln = ln + 1) begin
-              logic [22:0] c_ln;
-              logic        ln_gt1;
-              c_ln       = mem_rdata[ln*23 +: 23];
-              ln_gt1     = |c_ln[22:1];
-              gt1_c[ln]  = ln_gt1;
-              bits_c[ln] = c_ln[0] && !ln_gt1;
-            end
             rd_inflight   <= 1'b0;
-            hpk_bits_q    <= bits_c;
-            hpk_gt1_q     <= gt1_c;
             hpk_have_word <= 1'b1;
             hpk_pair_idx  <= 2'd0;
             state         <= ST_HPK_SCAN;
@@ -1564,7 +1293,6 @@ module aux_poly_units #(
           hint_rem_q         <= nxt_hint_rem;
           hint_lt_omega_q    <= (|nxt_hint_rem);
           hint_p1_lt_omega_q <= (|nxt_hint_rem[6:1]);
-          hpk_bits_q         <= {2'b00, hpk_bits_q[7:2]};
 
           if (hpk_pair_idx == 2'd3) begin
             hpk_have_word <= 1'b0;
@@ -1583,44 +1311,267 @@ module aux_poly_units #(
           wr_word_idx <= 5'd0;
           rd_word_idx <= 6'd0;
           if (hint_poly_i == (cfg_k_q - 4'd1)) begin
-            hint_beat_cnt  <= 4'd0;
-            y_byte_raddr_q <= 7'd0;
-            state          <= ST_HPK_SEND;
+            hint_beat_cnt <= 4'd0;
+            state         <= ST_HPK_SEND;
           end else begin
-            hint_poly_i      <= hint_poly_i + 4'd1;
-            cur_src_a_poly_q <= cur_src_a_poly_q + 6'd1;
-            state            <= ST_HPK_READ;
+            hint_poly_i <= hint_poly_i + 4'd1;
+            state       <= ST_HPK_READ;
           end
         end
 
         ST_HPK_SEND: begin
           if (!out_tvalid_q || out_tready) begin
             if (hint_beat_cnt < cfg_hint_beats_q) begin
-              out_tvalid_q   <= 1'b1;
-              out_tdata_q    <= hpk_beat_data;
-              out_tlast_q    <= (hint_beat_cnt == (cfg_hint_beats_q - 4'd1));
-              hint_beat_cnt  <= hint_beat_cnt + 4'd1;
-              y_byte_raddr_q <= {hint_beat_cnt + 4'd1, 3'd0};
+              out_tvalid_q  <= 1'b1;
+              out_tlast_q   <= (hint_beat_cnt == (cfg_hint_beats_q - 4'd1));
+              hint_beat_cnt <= hint_beat_cnt + 4'd1;
             end else if (!out_tvalid_q) begin
               state <= ST_DONE;
             end
           end
         end
 
-        // ---------------------------------------------------------------------
-        // Single-Cycle Completion Pulse (with post-coeff-255 poly_fail_flag)
-        // ---------------------------------------------------------------------
         ST_DONE: begin
           done_valid     <= 1'b1;
-          done_ctx_id    <= ctx_id_q;
           poly_fail_flag <= fail_accum | hint_fail_q;
-          hint_weight    <= hint_weight_cnt;
           state          <= ST_IDLE;
         end
 
         default: state <= ST_IDLE;
       endcase
     end
+  end
+
+  // Datapath buffers, descriptors & BRAM/bus address/data registers (unreset)
+  always_ff @(posedge clk_sys) begin
+    if (!req_vld_q && int_req_valid) begin
+      req_bank_q  <= int_bank_id;
+      req_poly_q  <= int_poly_idx;
+      req_word_q  <= int_word_idx;
+      req_wdata_q <= int_wdata;
+    end
+
+    case (state)
+      ST_IDLE: begin
+        mkh_pass_wt_q     <= 3'd0;
+        ctx_id_q          <= cmd_ctx_id;
+        op_is_poly_add    <= (cmd_engine_op == AUX_OP_POLY_ADD);
+        op_is_poly_neg    <= (cmd_engine_op == AUX_OP_POLY_NEG);
+        op_is_vec_arith   <= (cmd_engine_op == AUX_OP_POLY_ADD) ||
+                             (cmd_engine_op == AUX_OP_POLY_SUB) ||
+                             (cmd_engine_op == AUX_OP_POLY_NEG);
+        op_need_src_b     <= (cmd_engine_op == AUX_OP_MAKEHINT) ||
+                             (cmd_engine_op == AUX_OP_USEHINT)  ||
+                             (cmd_engine_op == AUX_OP_POLY_ADD) ||
+                             (cmd_engine_op == AUX_OP_POLY_SUB);
+        op_need_wr2       <= (cmd_engine_op == AUX_OP_POWER2ROUND) ||
+                             (cmd_engine_op == AUX_OP_DECOMPOSE);
+        op_is_p2r         <= (cmd_engine_op == AUX_OP_POWER2ROUND);
+        op_is_makehint    <= (cmd_engine_op == AUX_OP_MAKEHINT);
+        op_is_usehint     <= (cmd_engine_op == AUX_OP_USEHINT);
+        op_use_b_for_r    <= (cmd_engine_op == AUX_OP_MAKEHINT) ||
+                             (cmd_engine_op == AUX_OP_USEHINT);
+        op_is_lowbits     <= (cmd_engine_op == AUX_OP_LOWBITS) ||
+                             (cmd_engine_op == AUX_OP_LOWBITS_CHK);
+        op_is_lowbits_chk <= (cmd_engine_op == AUX_OP_LOWBITS_CHK);
+        cfg_is_44_q       <= cfg_is_44_c;
+        cfg_k_q           <= cfg_k_c;
+        cfg_omega_q       <= cfg_omega_c;
+        cfg_omega_p1_q    <= cfg_omega_c + 7'd1;
+        cfg_hint_beats_q  <= cfg_hint_beats_c;
+        cfg_r0_bound_q    <= cfg_r0_bound_c[18:0];
+        cfg_norm_bound_q  <= cfg_norm_bound_c;
+        cfg_g2_q          <= cfg_is_44_c ? 19'd95232  : 19'd261888;
+        cfg_two_g2_q      <= cfg_is_44_c ? 19'd190464 : 19'd523776;
+        cfg_m_q           <= cfg_is_44_c ? 6'd44      : 6'd16;
+        cfg_m_m1_q        <= cfg_is_44_c ? 6'd43      : 6'd15;
+        hunp_lim_raddr_q  <= cfg_omega_c;
+        src_a_bank_q      <= cmd_src_a_bank;
+        src_a_poly_q      <= cmd_src_a_poly;
+        src_b_bank_q      <= cmd_src_b_bank;
+        src_b_poly_q      <= cmd_src_b_poly;
+        dst_bank_q        <= cmd_dst_bank;
+        dst_poly_q        <= cmd_dst_poly;
+        cur_src_a_poly_q  <= cmd_src_a_poly;
+        cur_dst_poly_q    <= cmd_dst_poly;
+        hpk_gt1_q         <= 8'd0;
+      end
+
+      ST_NORM_RUN: begin
+        cfg_norm_hi_bound_q <= Q_MOD - cfg_norm_bound_q;
+        if (mem_rvalid) begin
+          norm_word_s1 <= mem_rdata;
+        end
+        if (norm_vld_s1) begin
+          norm_fail_vec_s2 <= norm_fail_vec;
+        end
+      end
+
+      ST_POLY_RUN: begin
+        cfg_r0_bound_m1_q <= cfg_r0_bound_q - 19'd1;
+        if (mem_rvalid) begin
+          if (!rd_target) begin
+            buf_a <= mem_rdata;
+          end else begin
+            buf_b <= mem_rdata;
+          end
+        end
+
+        if (poly_can_pop) begin
+          comp_a <= buf_a;
+          comp_b <= buf_b;
+        end else if (comp_active && op_is_vec_arith) begin
+          if (!comp_step[1]) begin
+            for (int lane = 0; lane < 4; lane = lane + 1) begin
+              va_raw_q[lane]   <= va_raw_c[lane];
+              va_csa_s_q[lane] <= va_csa_s_c[lane];
+              va_csa_c_q[lane] <= va_csa_c_c[lane];
+            end
+            if (!comp_step[0]) begin
+              comp_a[91:0] <= comp_a[183:92];
+              comp_b[91:0] <= comp_b[183:92];
+            end
+          end
+          if (comp_step == 4'd1) begin
+            wr1_buf[91:0] <= vec_arith_half;
+          end else if (comp_step == 4'd2) begin
+            wr1_buf[183:92] <= vec_arith_half;
+          end
+        end
+
+        if (s3_vld) begin
+          if (op_is_makehint) begin
+            if (!s3_mkh_pass2) begin
+              if (!s3_hi_half) begin
+                mkh_r1_saved[23:0] <= s3_r1_raw_vec;
+              end else begin
+                mkh_r1_saved[47:24] <= s3_r1_raw_vec;
+              end
+            end else begin
+              logic [2:0] pass_wt;
+              pass_wt = 3'd0;
+              for (int lane = 0; lane < 4; lane = lane + 1) begin
+                logic [5:0] prev_r1;
+                logic       h_bit;
+                int         dst_idx;
+                dst_idx = (s3_hi_half ? 4 : 0) + lane;
+                prev_r1 = mkh_r1_saved[dst_idx*6 +: 6];
+                h_bit   = (prev_r1 != s3_r1_raw_vec[lane*6 +: 6]);
+                wr1_buf[dst_idx*23 +: 23] <= {22'd0, h_bit};
+                pass_wt = pass_wt + {2'd0, h_bit};
+              end
+              mkh_pass_wt_q <= pass_wt;
+            end
+          end else begin
+            if (!s3_hi_half) begin
+              wr1_buf[91:0] <= s3_out1_vec;
+              wr2_buf[91:0] <= s3_out2_vec;
+            end else begin
+              wr1_buf[183:92] <= s3_out1_vec;
+              wr2_buf[183:92] <= s3_out2_vec;
+            end
+          end
+        end
+      end
+
+      ST_HUNP_RECV: begin
+        if (in_tvalid && ((hint_beat_cnt == (cfg_hint_beats_q - 4'd1)) || in_tlast)) begin
+          y_byte_raddr_q <= cfg_omega_q;
+        end
+      end
+
+      ST_HUNP_INIT_POLY: begin
+        if (!hunp_rd_vld_q) begin
+          y_byte_q <= y_byte_rdata;
+        end else begin
+          h_bitmap <= 256'd0;
+          if ((y_byte_q < {1'b0, hint_idx}) || (y_byte_q > {1'b0, cfg_omega_q})) begin
+            hint_cur_limit <= {1'b0, hint_idx};
+          end else begin
+            hint_cur_limit <= y_byte_q;
+          end
+          y_byte_raddr_q <= hint_idx;
+        end
+      end
+
+      ST_HUNP_SCAN: begin
+        if (hunp_scan_more_q) begin
+          if (!hunp_rd_vld_q) begin
+            y_byte_q <= y_byte_rdata;
+          end else begin
+            h_bitmap[y_byte_q] <= 1'b1;
+            hint_prev_pos      <= y_byte_q;
+            y_byte_raddr_q     <= hint_idx + 7'd1;
+          end
+        end
+      end
+
+      ST_HUNP_WRITE: begin
+        if (!req_vld_q && (wr_word_idx == 5'd31)) begin
+          if (hint_poly_i == (cfg_k_q - 4'd1)) begin
+            y_byte_raddr_q <= hint_idx;
+          end else begin
+            hunp_lim_raddr_q <= hunp_lim_raddr_q + 7'd1;
+            y_byte_raddr_q   <= hunp_lim_raddr_q + 7'd1;
+            cur_dst_poly_q   <= cur_dst_poly_q + 6'd1;
+          end
+        end
+      end
+
+      ST_HUNP_PAD: begin
+        if (hint_pad_idx < cfg_omega_q) begin
+          if (!hunp_rd_vld_q) begin
+            y_byte_q <= y_byte_rdata;
+          end else begin
+            y_byte_raddr_q <= hint_pad_idx + 7'd1;
+          end
+        end
+      end
+
+      ST_HPK_READ: begin
+        if (mem_rvalid) begin
+          logic [7:0] bits_c;
+          logic [7:0] gt1_c;
+          for (int ln = 0; ln < 8; ln = ln + 1) begin
+            logic [22:0] c_ln;
+            logic        ln_gt1;
+            c_ln       = mem_rdata[ln*23 +: 23];
+            ln_gt1     = |c_ln[22:1];
+            gt1_c[ln]  = ln_gt1;
+            bits_c[ln] = c_ln[0] && !ln_gt1;
+          end
+          hpk_bits_q <= bits_c;
+          hpk_gt1_q  <= gt1_c;
+        end
+      end
+
+      ST_HPK_SCAN: begin
+        hpk_bits_q <= {2'b00, hpk_bits_q[7:2]};
+      end
+
+      ST_HPK_WR_LIM: begin
+        if (hint_poly_i == (cfg_k_q - 4'd1)) begin
+          y_byte_raddr_q <= 7'd0;
+        end else begin
+          cur_src_a_poly_q <= cur_src_a_poly_q + 6'd1;
+        end
+      end
+
+      ST_HPK_SEND: begin
+        if ((!out_tvalid_q || out_tready) && (hint_beat_cnt < cfg_hint_beats_q)) begin
+          out_tdata_q    <= hpk_beat_data;
+          y_byte_raddr_q <= {hint_beat_cnt + 4'd1, 3'd0};
+        end
+      end
+
+      ST_DONE: begin
+        done_ctx_id <= ctx_id_q;
+        hint_weight <= hint_weight_cnt;
+      end
+
+      default: begin
+      end
+    endcase
   end
 
 endmodule : aux_poly_units

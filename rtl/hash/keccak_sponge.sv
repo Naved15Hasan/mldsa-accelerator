@@ -18,6 +18,7 @@ module keccak_sponge #(
 ) (
   input  logic        clk_sys,
   input  logic        rst_n,
+  input  logic        soft_reset,
 
   // Session control (start resets sponge and starts a new absorb phase)
   input  logic        start,
@@ -112,6 +113,7 @@ module keccak_sponge #(
   ) u_keccak_f1600 (
     .clk_sys      (clk_sys),
     .rst_n        (rst_n),
+    .soft_reset   (soft_reset),
     .init         (k_init),
     .start_perm   (k_start_perm),
     .perm_busy    (k_perm_busy),
@@ -209,21 +211,17 @@ module keccak_sponge #(
   end
 
   // ---------------------------------------------------------------------------
-  // Sequential Sponge FSM
+  // Sequential Sponge FSM (sync reset on control/valid/pointers; unreset data)
   // ---------------------------------------------------------------------------
-  always_ff @(posedge clk_sys or negedge rst_n) begin
-    if (!rst_n) begin
+  always_ff @(posedge clk_sys) begin
+    if (!rst_n || soft_reset) begin
       state_q         <= SP_IDLE;
       mode_256_q      <= 1'b0;
-      acc_q           <= 128'd0;
       acc_len_q       <= 4'd0;
       lane_idx_q      <= 5'd0;
       lane_idx_rd_q   <= 40'd0;
-      out_data_q      <= 64'd0;
       last_seen_q     <= 1'b0;
       pend_vld_q      <= 1'b0;
-      pend_data_q     <= 64'd0;
-      pend_cnt_q      <= 4'd0;
       pend_last_q     <= 1'b0;
       k_xor_lane_oh_q <= 25'd0;
       k_pad16_q       <= 1'b0;
@@ -231,15 +229,11 @@ module keccak_sponge #(
     end else if (start) begin
       state_q         <= SP_ABSORB;
       mode_256_q      <= mode_shake256;
-      acc_q           <= 128'd0;
       acc_len_q       <= 4'd0;
       lane_idx_q      <= 5'd0;
       lane_idx_rd_q   <= 40'd0;
-      out_data_q      <= 64'd0;
       last_seen_q     <= 1'b0;
       pend_vld_q      <= 1'b0;
-      pend_data_q     <= 64'd0;
-      pend_cnt_q      <= 4'd0;
       pend_last_q     <= 1'b0;
       k_xor_lane_oh_q <= 25'd0;
       k_pad16_q       <= 1'b0;
@@ -267,7 +261,6 @@ module keccak_sponge #(
 
         SP_ABSORB: begin
           if (acc_busy) begin
-            acc_q       <= {64'd0, acc_q[127:64]};
             nxt_acc_len = acc_len_q - 4'd8;
             acc_len_q   <= nxt_acc_len;
             if (lane_idx_q == rate_last_lane) begin
@@ -284,12 +277,9 @@ module keccak_sponge #(
             if (in_valid && in_ready) begin
               nxt_pend_vld = 1'b1;
               pend_vld_q   <= 1'b1;
-              pend_data_q  <= comp_data;
-              pend_cnt_q   <= comp_cnt;
               pend_last_q  <= in_last;
             end
           end else if (!pend_vld_q && last_seen_q) begin
-            acc_q         <= 128'd0;
             nxt_acc_len   = 4'd0;
             nxt_lane_idx  = 5'd0;
             nxt_state     = SP_SQUEEZE_PERM;
@@ -299,7 +289,6 @@ module keccak_sponge #(
             state_q       <= SP_SQUEEZE_PERM;
           end else begin
             if (pend_vld_q) begin
-              acc_q         <= acc_q | ({64'd0, pend_data_q} << {acc_len_q[2:0], 3'b000});
               nxt_acc_len   = acc_len_q + pend_cnt_q;
               nxt_last_seen = pend_last_q;
               acc_len_q     <= nxt_acc_len;
@@ -308,8 +297,6 @@ module keccak_sponge #(
             if (in_valid && in_ready) begin
               nxt_pend_vld = 1'b1;
               pend_vld_q   <= 1'b1;
-              pend_data_q  <= comp_data;
-              pend_cnt_q   <= comp_cnt;
               pend_last_q  <= in_last;
             end else begin
               nxt_pend_vld = 1'b0;
@@ -330,7 +317,6 @@ module keccak_sponge #(
           if (k_perm_done) begin
             nxt_lane_idx  = 5'd0;
             nxt_state     = SP_SQUEEZE;
-            out_data_q    <= k_rd_data;
             lane_idx_q    <= 5'd0;
             lane_idx_rd_q <= {8{5'd1}};
             state_q       <= SP_SQUEEZE;
@@ -347,7 +333,6 @@ module keccak_sponge #(
               state_q       <= SP_SQUEEZE_PERM;
             end else begin
               nxt_lane_idx  = lane_idx_q + 5'd1;
-              out_data_q    <= k_rd_data;
               lane_idx_q    <= nxt_lane_idx;
               lane_idx_rd_q <= (lane_idx_q == (rate_last_lane - 5'd1))
                                ? 40'd0 : {8{lane_idx_q + 5'd2}};
@@ -372,6 +357,49 @@ module keccak_sponge #(
       end
       k_pad16_q <= nxt_xor_pad && nxt_mode_256;
       k_pad20_q <= nxt_xor_pad && !nxt_mode_256;
+    end
+  end
+
+  always_ff @(posedge clk_sys) begin
+    if (start) begin
+      acc_q <= 128'd0;
+    end else begin
+      case (state_q)
+        SP_ABSORB: begin
+          if (acc_busy) begin
+            acc_q <= {64'd0, acc_q[127:64]};
+            if (in_valid && in_ready) begin
+              pend_data_q <= comp_data;
+              pend_cnt_q  <= comp_cnt;
+            end
+          end else if (!pend_vld_q && last_seen_q) begin
+            acc_q <= 128'd0;
+          end else begin
+            if (pend_vld_q) begin
+              acc_q <= acc_q | ({64'd0, pend_data_q} << {acc_len_q[2:0], 3'b000});
+            end
+            if (in_valid && in_ready) begin
+              pend_data_q <= comp_data;
+              pend_cnt_q  <= comp_cnt;
+            end
+          end
+        end
+
+        SP_SQUEEZE_PERM: begin
+          if (k_perm_done) begin
+            out_data_q <= k_rd_data;
+          end
+        end
+
+        SP_SQUEEZE: begin
+          if (out_ready && (lane_idx_q != rate_last_lane)) begin
+            out_data_q <= k_rd_data;
+          end
+        end
+
+        default: begin
+        end
+      endcase
     end
   end
 

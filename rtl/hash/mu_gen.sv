@@ -23,6 +23,7 @@ module mu_gen #(
 ) (
   input  logic                clk_sys,
   input  logic                rst_n,
+  input  logic                soft_reset,
 
   // 64-bit AXI-Stream Message Front-End (axi4s_msg_if-compatible)
   input  logic [63:0]         s_axis_tdata,
@@ -258,26 +259,16 @@ module mu_gen #(
   end
 
   // ---------------------------------------------------------------------------
-  // Sequential FSM
+  // Sequential FSM (sync reset on control/valid/pointers; unreset data/addrs)
   // ---------------------------------------------------------------------------
-  always_ff @(posedge clk_sys or negedge rst_n) begin
-    if (!rst_n) begin
+  always_ff @(posedge clk_sys) begin
+    if (!rst_n || soft_reset) begin
       state_q         <= MG_IDLE;
-      ctx_id_q        <= {CTX_W{1'b0}};
-      ctx_len_q       <= 8'd0;
-      first_data_q    <= 64'd0;
-      first_keep_q    <= 8'd0;
-      first_last_q    <= 1'b0;
       mu_done_q       <= 1'b0;
-      done_ctx_id_q   <= {CTX_W{1'b0}};
       ext_buf_valid_q <= 1'b0;
-      ext_buf_data_q  <= 64'd0;
       ext_wr_idx_q    <= 3'd0;
       ext_last_seen_q <= 1'b0;
       ext_wr_done_q   <= 1'b0;
-      for (int i = 0; i < 4; i++) begin
-        tr_fifo[i] <= 64'd0;
-      end
       tr_wr_ptr_q     <= 2'd0;
       tr_rd_ptr_q     <= 2'd0;
       tr_fifo_cnt_q   <= 3'd0;
@@ -289,12 +280,8 @@ module mu_gen #(
       req_vld_q       <= 1'b0;
       mu_buf_vld_q    <= 1'b0;
       mu_buf_we_q     <= 1'b0;
-      mu_buf_word_q   <= 5'd0;
-      mu_buf_data_q   <= 64'd0;
       mu_fin_q        <= 1'b0;
       strm_buf_vld_q  <= 1'b0;
-      strm_buf_data_q <= 64'd0;
-      strm_buf_keep_q <= 8'd0;
       strm_buf_last_q <= 1'b0;
     end else begin
       mu_done_q  <= 1'b0;
@@ -306,29 +293,22 @@ module mu_gen #(
       case (state_q)
         MG_IDLE: begin
           if (s_axis_tvalid) begin
-            ctx_id_q     <= s_axis_ctx_id;
-            ctx_len_q    <= s_axis_ctx_len;
-            first_data_q <= s_axis_tdata;
-            first_keep_q <= s_axis_tkeep;
-            first_last_q <= s_axis_tlast;
-
             if (s_axis_ext_mu_mode) begin
               ext_buf_valid_q <= 1'b1;
-              ext_buf_data_q  <= masked_axis_data;
               ext_wr_idx_q    <= 3'd0;
               ext_last_seen_q <= s_axis_tlast;
               ext_wr_done_q   <= 1'b0;
               state_q         <= MG_EXT_MU;
             end else begin
-              sp_start_q    <= 1'b1;
-              tr_wr_ptr_q   <= 2'd0;
-              tr_rd_ptr_q   <= 2'd0;
-              tr_fifo_cnt_q <= 3'd0;
-              tr_inflight_q <= 3'd0;
-              tr_req_idx_q  <= 4'd0;
-              tr_sent_cnt_q <= 4'd0;
-              mu_wr_idx_q   <= 3'd0;
-              mu_buf_vld_q  <= 1'b0;
+              sp_start_q      <= 1'b1;
+              tr_wr_ptr_q     <= 2'd0;
+              tr_rd_ptr_q     <= 2'd0;
+              tr_fifo_cnt_q   <= 3'd0;
+              tr_inflight_q   <= 3'd0;
+              tr_req_idx_q    <= 4'd0;
+              tr_sent_cnt_q   <= 4'd0;
+              mu_wr_idx_q     <= 3'd0;
+              mu_buf_vld_q    <= 1'b0;
               mu_buf_we_q     <= 1'b0;
               mu_fin_q        <= 1'b0;
               strm_buf_vld_q  <= 1'b0;
@@ -345,14 +325,12 @@ module mu_gen #(
               ext_wr_idx_q    <= ext_wr_idx_q + 3'd1;
             end
           end else if (ext_last_seen_q) begin
-            mu_done_q     <= 1'b1;
-            done_ctx_id_q <= ctx_id_q;
-            state_q       <= MG_IDLE;
+            mu_done_q <= 1'b1;
+            state_q   <= MG_IDLE;
           end else if (ext_wr_done_q) begin
             state_q <= MG_EXT_DRAIN;
           end else if (s_axis_tvalid) begin
             ext_buf_valid_q <= 1'b1;
-            ext_buf_data_q  <= masked_axis_data;
             ext_last_seen_q <= s_axis_tlast;
             ext_wr_done_q   <= (ext_wr_idx_q == 3'd7);
           end
@@ -360,9 +338,8 @@ module mu_gen #(
 
         MG_EXT_DRAIN: begin
           if (s_axis_tvalid && s_axis_tlast) begin
-            mu_done_q     <= 1'b1;
-            done_ctx_id_q <= ctx_id_q;
-            state_q       <= MG_IDLE;
+            mu_done_q <= 1'b1;
+            state_q   <= MG_IDLE;
           end
         end
 
@@ -370,17 +347,15 @@ module mu_gen #(
           if (mu_buf_vld_q && mem_req_ready) begin
             mu_buf_vld_q <= 1'b0;
           end else if (tr_req_ack) begin
-            mu_buf_vld_q  <= 1'b1;
-            mu_buf_we_q   <= 1'b0;
-            mu_buf_word_q <= {2'b00, tr_req_idx_q[2:0]};
-            tr_req_idx_q  <= tr_req_idx_q + 4'd1;
+            mu_buf_vld_q <= 1'b1;
+            mu_buf_we_q  <= 1'b0;
+            tr_req_idx_q <= tr_req_idx_q + 4'd1;
           end
           tr_inflight_q <= tr_inflight_q +
                            (tr_req_ack ? 3'd1 : 3'd0) -
                            (tr_push    ? 3'd1 : 3'd0);
           if (tr_push) begin
-            tr_fifo[tr_wr_ptr_q] <= mem_rdata[63:0];
-            tr_wr_ptr_q          <= tr_wr_ptr_q + 2'd1;
+            tr_wr_ptr_q <= tr_wr_ptr_q + 2'd1;
           end
           if (tr_pop) begin
             tr_rd_ptr_q   <= tr_rd_ptr_q + 2'd1;
@@ -420,8 +395,6 @@ module mu_gen #(
             end
           end else if (!strm_buf_vld_q && s_axis_tvalid) begin
             strm_buf_vld_q  <= 1'b1;
-            strm_buf_data_q <= s_axis_tdata;
-            strm_buf_keep_q <= s_axis_tkeep;
             strm_buf_last_q <= s_axis_tlast;
           end
         end
@@ -433,14 +406,11 @@ module mu_gen #(
               mu_wr_idx_q <= mu_wr_idx_q + 3'd1;
             end
           end else if (mu_fin_q && !mu_buf_vld_q) begin
-            mu_done_q     <= 1'b1;
-            done_ctx_id_q <= ctx_id_q;
-            state_q       <= MG_IDLE;
+            mu_done_q <= 1'b1;
+            state_q   <= MG_IDLE;
           end else if (sp_out_valid && sp_out_ready) begin
-            mu_buf_vld_q  <= 1'b1;
-            mu_buf_we_q   <= 1'b1;
-            mu_buf_word_q <= {2'b00, mu_wr_idx_q};
-            mu_buf_data_q <= sp_out_data;
+            mu_buf_vld_q <= 1'b1;
+            mu_buf_we_q  <= 1'b1;
             if (mu_wr_idx_q == 3'd7) begin
               mu_fin_q <= 1'b1;
             end
@@ -452,6 +422,66 @@ module mu_gen #(
         end
       endcase
     end
+  end
+
+  always_ff @(posedge clk_sys) begin
+    case (state_q)
+      MG_IDLE: begin
+        if (s_axis_tvalid) begin
+          ctx_id_q     <= s_axis_ctx_id;
+          ctx_len_q    <= s_axis_ctx_len;
+          first_data_q <= s_axis_tdata;
+          first_keep_q <= s_axis_tkeep;
+          first_last_q <= s_axis_tlast;
+          if (s_axis_ext_mu_mode) begin
+            ext_buf_data_q <= masked_axis_data;
+          end
+        end
+      end
+
+      MG_EXT_MU: begin
+        if (!ext_buf_valid_q && ext_last_seen_q) begin
+          done_ctx_id_q <= ctx_id_q;
+        end else if (!ext_buf_valid_q && !ext_wr_done_q && s_axis_tvalid) begin
+          ext_buf_data_q <= masked_axis_data;
+        end
+      end
+
+      MG_EXT_DRAIN: begin
+        if (s_axis_tvalid && s_axis_tlast) begin
+          done_ctx_id_q <= ctx_id_q;
+        end
+      end
+
+      MG_READ_TR: begin
+        if (!(mu_buf_vld_q && mem_req_ready) && tr_req_ack) begin
+          mu_buf_word_q <= {2'b00, tr_req_idx_q[2:0]};
+        end
+        if (tr_push) begin
+          tr_fifo[tr_wr_ptr_q] <= mem_rdata[63:0];
+        end
+      end
+
+      MG_STREAM_MSG: begin
+        if (!strm_buf_vld_q && s_axis_tvalid) begin
+          strm_buf_data_q <= s_axis_tdata;
+          strm_buf_keep_q <= s_axis_tkeep;
+        end
+      end
+
+      MG_WAIT_MU: begin
+        if (!(mu_buf_vld_q && mem_req_ready) && (mu_fin_q && !mu_buf_vld_q)) begin
+          done_ctx_id_q <= ctx_id_q;
+        end else if (!(mu_buf_vld_q && mem_req_ready) && !(mu_fin_q && !mu_buf_vld_q) &&
+                     sp_out_valid && sp_out_ready) begin
+          mu_buf_word_q <= {2'b00, mu_wr_idx_q};
+          mu_buf_data_q <= sp_out_data;
+        end
+      end
+
+      default: begin
+      end
+    endcase
   end
 
 endmodule : mu_gen

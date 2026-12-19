@@ -17,6 +17,7 @@ module hash_keccak0 #(
 ) (
   input  logic                clk_sys,
   input  logic                rst_n,
+  input  logic                soft_reset,
 
   // 64-bit AXI-Stream Message Front-End for Mu-Gen (axi4s_msg_if-compatible)
   input  logic [63:0]         s_axis_tdata,
@@ -175,8 +176,8 @@ module hash_keccak0 #(
 `endif
   logic [3:0] mem_slice_vld_q;
 
-  always_ff @(posedge clk_sys or negedge rst_n) begin
-    if (!rst_n) begin
+  always_ff @(posedge clk_sys) begin
+    if (!rst_n || soft_reset) begin
       mu_sel_ctrl_q   <= 1'b0;
       mu_sel_bank_q   <= 1'b0;
       mu_sel_wlo_q    <= 1'b0;
@@ -220,6 +221,7 @@ module hash_keccak0 #(
   ) u_k0_sponge (
     .clk_sys       (clk_sys),
     .rst_n         (rst_n),
+    .soft_reset    (soft_reset),
     .start         (sp_start),
     .mode_shake256 (sp_mode_shake256),
     .in_valid      (sp_in_valid),
@@ -241,6 +243,7 @@ module hash_keccak0 #(
   ) u_mu_gen (
     .clk_sys            (clk_sys),
     .rst_n              (rst_n),
+    .soft_reset         (soft_reset),
     .s_axis_tdata       (s_axis_tdata),
     .s_axis_tkeep       (s_axis_tkeep),
     .s_axis_tvalid      (mu_axis_tvalid),
@@ -281,6 +284,7 @@ module hash_keccak0 #(
   ) u_rej_ntt_poly (
     .clk_sys          (clk_sys),
     .rst_n            (rst_n),
+    .soft_reset       (soft_reset),
     .cmd_valid        (rej_cmd_valid),
     .cmd_ready        (rej_cmd_ready),
     .cmd_ctx_id       (cmd_ctx_id),

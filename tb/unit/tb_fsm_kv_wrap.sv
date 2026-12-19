@@ -18,7 +18,9 @@ module tb_fsm_kv_wrap #(
   parameter int CACHE_MAT_A = 1
 ) (
   input  logic                clk_sys,
+  /* verilator lint_off SYNCASYNCNET */
   input  logic                rst_n,
+  /* verilator lint_on SYNCASYNCNET */
   input  logic                soft_reset,
 
   // Job Control & Telemetry
@@ -291,6 +293,7 @@ module tb_fsm_kv_wrap #(
   ) u_mem_pool (
     .clk_sys           (clk_sys),
     .rst_n             (rst_n),
+    .soft_reset        ({NUM_CTX{1'b0}}),
     .mem_req_valid     (mem_req_valid),
     .mem_req_ready     (mem_req_ready),
     .mem_we            (mem_we),
@@ -425,6 +428,7 @@ module tb_fsm_kv_wrap #(
   engine_arbiter #(.NUM_CTX(NUM_CTX), .CTX_W(CTX_W), .NUM_ENG(1), .SIDEBAND_W(16)) u_arb_ntt (
     .clk_sys            (clk_sys),
     .rst_n              (rst_n),
+    .soft_reset         ({NUM_CTX{1'b0}}),
     .ctx_cmd_valid      (seq_ntt_cmd_valid),
     .ctx_cmd_ready      (seq_ntt_cmd_ready),
     .ctx_cmd_engine_op  (seq_ntt_cmd_op),
@@ -459,6 +463,7 @@ module tb_fsm_kv_wrap #(
   engine_arbiter #(.NUM_CTX(NUM_CTX), .CTX_W(CTX_W), .NUM_ENG(1), .SIDEBAND_W(16)) u_arb_pwm (
     .clk_sys            (clk_sys),
     .rst_n              (rst_n),
+    .soft_reset         ({NUM_CTX{1'b0}}),
     .ctx_cmd_valid      (seq_pwm_cmd_valid),
     .ctx_cmd_ready      (seq_pwm_cmd_ready),
     .ctx_cmd_engine_op  (seq_pwm_cmd_op),
@@ -493,6 +498,7 @@ module tb_fsm_kv_wrap #(
   engine_arbiter #(.NUM_CTX(NUM_CTX), .CTX_W(CTX_W), .NUM_ENG(1), .SIDEBAND_W(16)) u_arb_k0 (
     .clk_sys            (clk_sys),
     .rst_n              (rst_n),
+    .soft_reset         ({NUM_CTX{1'b0}}),
     .ctx_cmd_valid      (seq_k0_cmd_valid),
     .ctx_cmd_ready      (seq_k0_cmd_ready),
     .ctx_cmd_engine_op  (seq_k0_cmd_op),
@@ -527,6 +533,7 @@ module tb_fsm_kv_wrap #(
   engine_arbiter #(.NUM_CTX(NUM_CTX), .CTX_W(CTX_W), .NUM_ENG(1), .SIDEBAND_W(16)) u_arb_k1 (
     .clk_sys            (clk_sys),
     .rst_n              (rst_n),
+    .soft_reset         ({NUM_CTX{1'b0}}),
     .ctx_cmd_valid      (seq_k1_cmd_valid),
     .ctx_cmd_ready      (seq_k1_cmd_ready),
     .ctx_cmd_engine_op  (seq_k1_cmd_op),
@@ -561,6 +568,7 @@ module tb_fsm_kv_wrap #(
   engine_arbiter #(.NUM_CTX(NUM_CTX), .CTX_W(CTX_W), .NUM_ENG(1), .SIDEBAND_W(16)) u_arb_aux (
     .clk_sys            (clk_sys),
     .rst_n              (rst_n),
+    .soft_reset         ({NUM_CTX{1'b0}}),
     .ctx_cmd_valid      (seq_aux_cmd_valid),
     .ctx_cmd_ready      (seq_aux_cmd_ready),
     .ctx_cmd_engine_op  (seq_aux_cmd_op),
