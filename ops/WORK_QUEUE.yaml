@@ -142,3 +142,142 @@ tasks:
     the Digilent USB-UART port at 3 Mbps), pass live Mode-1 NIST ACVP checks and Mode-2
     10,000-job hardware Burst Generator HPM telemetry on the board, and write final
     Sprint 1 showcase report.
+- id: S2_01_P1_KECCAK_TIMING
+  team: T2_HASH
+  effort: high
+  deps:
+  - T16_BITSTREAM_AND_DEMO_PKG
+  gate: make gate_s2_01_p1_timing
+  summary: 'Ranks 1.1 & 1.2: Remove equivalent_register_removal/max_fanout pragma
+    on sp_start_q in rtl/hash/hash_keccak1.sv (line 98) to drop u_k1_sponge to ~2,800
+    LUTs & total control sets < 500; break 4 150 MHz setup clusters via 1 pipeline
+    register slice between u_host_mmio (rtl/top/mcsa_host_mmio.sv) and u_core Port
+    0, registered core_idle for k1_sel_host in rtl/core/mcsa_core.sv, pre-decoded 1-bit
+    in_sample_state_q in rtl/hash/rej_ntt_poly.sv, and decoupled store_ptr update
+    from combinational mem_req_ready[P_NTT] in rtl/math/ntt_8bfu.sv. Exit: Verilator
+    lint + gate_t06_samplers + gate_t12_acvp_full 100% bit-exact.'
+- id: S2_02_P1_RESET_HARDENING
+  team: T4_CORE
+  effort: high
+  deps:
+  - S2_01_P1_KECCAK_TIMING
+  gate: make gate_s2_02_p1_reset
+  summary: 'Ranks 1.3 & 1.4: Strip or negedge rst_n from datapath pipelines, data
+    buffers, and BRAM address/enable registers in rtl/math/ntt_8bfu*.sv, rtl/math/pwm_8lane*.sv,
+    rtl/core/ctx_mem_pool.sv, rtl/aux/aux_poly_units.sv, and rtl/hash/*.sv (retain
+    sync reset on FSM states, valid flags, control pointers); route soft_reset (CTRL[1])
+    synchronously into all core engines and ctx_mem_pool read-pipeline valid flags in
+    rtl/core/mcsa_core.sv and rtl/top/mcsa_nexys_top.sv. Exit: mid-Sign/mid-Verify
+    soft_reset recovery unit test + gate_t12_acvp_full 100% bit-exact.'
+- id: S2_03_P1_VIVADO_HARDEN
+  team: T5_BOARD
+  effort: xhigh
+  prompt_mode: timing
+  deps:
+  - S2_02_P1_RESET_HARDENING
+  gate: make gate_s2_03_p1_vivado
+  summary: 'Priority 1 Vivado 150 MHz signoff on XC7A100T-1CSG324C: close WNS >= +0.400
+    ns, WHS >= +0.050 ns, TNS == 0.000 ns, total control sets < 500, 0 ULMTCS-1/REQP-1839/REQP-1840/RBOR-1
+    DRC warnings, **async_default** recovery slack >= +0.500 ns, u_k1_sponge LUTs
+    <= 3200, DSP48E1 <= 32, BRAM36 <= 44.'
+- id: S2_04_P2_BENCH_CI
+  team: T6_DV
+  effort: high
+  deps:
+  - S2_03_P1_VIVADO_HARDEN
+  gate: make gate_s2_04_p2_bench
+  summary: 'Ranks 2.1 & 2.2: Fix host/demo_cli.py & rtl/top/burst_gen.sv so Mode-2
+    Sign uses a 5-attempt reference vector (kappa=20) or hedged LFSR matching the
+    5.10-attempt ML-DSA-65 statistical mean, and Mode-2 Verify unpacks matching pk/sig
+    and asserts status.verify_valid == True across all 10,000 jobs; update tb/integration/test_1000_job_soak.py
+    to assert deterministic cycles/attempt; verify live on Nexys A7-100T and re-run
+    gate_t01..gate_t16 (16/16 green).'
+- id: S2_05_P3_AUX_PIPELINE
+  team: T3_AUX
+  effort: high
+  deps:
+  - S2_04_P2_BENCH_CI
+  gate: make gate_s2_05_p3_aux
+  summary: 'Rank 3.1: Stream-pipeline rtl/aux/aux_poly_units.sv across all 32 words
+    by overlapping rd_word_idx reads, S0-S3 compute, and wr_word_idx writes continuously
+    (~75-110 cyc/poly), and overlap hint memory reads with ST_HPK_SCAN. Exit: gate_t08_aux
+    + gate_t12_acvp_full 100% bit-exact with ~3.5x-4x aux_busy reduction.'
+- id: S2_06_P3_PWM_MULTIPORT
+  team: T1_MATH
+  effort: xhigh
+  deps:
+  - S2_05_P3_AUX_PIPELINE
+  gate: make gate_s2_06_p3_pwm
+  summary: 'Rank 3.2: Enable NUM_MEM_PORTS=4 on rtl/math/pwm_8lane.sv in rtl/core/mcsa_core.sv
+    and rtl/core/ctx_mem_pool.sv connecting directly to parallel slice ports for A,
+    B, and D, and accumulate each row w[i] locally in buf_dst across j=0..l-1 before
+    writing W once per row. Exit: gate_t04_pwm + gate_t12_acvp_full 100% bit-exact
+    and ML-DSA-65 MATMUL <= ~1,150 cycles.'
+- id: S2_07_P3_NTT_2SLOT_CACHE
+  team: T4_CORE
+  effort: xhigh
+  deps:
+  - S2_06_P3_PWM_MULTIPORT
+  gate: make gate_s2_07_p3_ntt
+  summary: 'Rank 3.3: In rtl/core/ctx_sequencer.sv, track 2-deep issue/done counts
+    on vector NTT/INTT loops (NTT_S1, INTT_AS1, NTT_Z, NTT_T1, INTT_W, S0_NTT_Y, S0_INTT_W)
+    for 129 cyc/poly rate; preserve time-domain y to delete S1_INTT_Y and cache NTT-domain
+    s1/s2 in unused BANK_KEYS slots during warm-key Sign bursts to eliminate S1_NTT_S2
+    and ST_SG_RESTORE_S1. Exit: gate_t10_fsm_kv + gate_t11_fsm_sign + gate_t12_acvp_full
+    bit-exact.'
+- id: S2_08_P3_KV_OVERLAP
+  team: T4_CORE
+  effort: high
+  deps:
+  - S2_07_P3_NTT_2SLOT_CACHE
+  gate: make gate_s2_08_p3_kv
+  summary: 'Rank 3.4: In rtl/core/ctx_sequencer.sv, overlap Cold KeyGen ST_KG_EXPAND_S
+    (K1) & ST_KG_NTT_S1 (NTT) concurrently with ST_KV_EXPAND_A (K0) (~3,100 cyc saved),
+    and overlap Verify ST_VF_SAMPLE_C (K1) -> ST_VF_NTT_C (NTT) -> ST_VF_NTT_T1 (NTT)
+    concurrently with ST_VF_MATMUL (PWM) (~1,800 cyc saved). Exit: gate_t10_fsm_kv
+    + gate_t12_acvp_full bit-exact.'
+- id: S2_09_P3_SOAK_SCORECARD
+  team: T6_DV
+  effort: high
+  deps:
+  - S2_08_P3_KV_OVERLAP
+  gate: make gate_s2_09_p3_soak
+  summary: 'Priority 3 1,000-job soak scorecard gate (tb/integration/test_1000_job_soak.py):
+    assert 100% bit-exactness and Priority 3 ML-DSA-65 @ 150 MHz latency targets:
+    Warm-A Sign 140-200 us (5.10-att mean), Warm-A Verify <= 35 us (~30 us), Cold-A
+    KeyGen <= 85 us (~77 us), Warm-A KeyGen <= 45 us (~38 us), with 32 DSPs & <= 44
+    BRAM36.'
+- id: S2_10_P3_VIVADO_SILICON
+  team: T5_BOARD
+  effort: xhigh
+  prompt_mode: timing
+  deps:
+  - S2_09_P3_SOAK_SCORECARD
+  gate: make gate_s2_10_p3_silicon
+  summary: 'Priority 3 Vivado 150 MHz signoff (WNS >= +0.200 ns, WHS >= +0.050 ns,
+    TNS == 0, control sets < 500, 0 forbidden DRCs, DSP48E1 <= 32, BRAM36 <= 44),
+    flash Nexys A7-100T via vivado/program_nexys.tcl, and verify live Mode-1 NIST
+    ACVP + Mode-2 10,000-job hardware HPM scorecard via host/demo_cli.py --live-board
+    --auto-port.'
+- id: S2_11_P4_NUMCTX2_CORE
+  team: T4_CORE
+  effort: xhigh
+  deps:
+  - S2_10_P3_VIVADO_SILICON
+  gate: make gate_s2_11_ctx2_core
+  summary: 'Ranks 4.1 & 4.2: Fix gen_rho_multi directory contention in rtl/core/mcsa_core.sv
+    (lines 221-249) and rtl/core/ctx_mem_pool.sv with parallel per-context rho_chk/rho_upd
+    vectors; wire ctx_sequencer[c] directly as a slice-local port on slice c so every
+    slice stays permanently at 8 ports and remove gen_wide_arb; add Cocotb dual-context
+    concurrent Sign + Verify/Mu-Gen interleaving TB in tb/integration/.'
+- id: S2_12_P4_NUMCTX2_SILICON
+  team: T5_BOARD
+  effort: xhigh
+  prompt_mode: timing
+  deps:
+  - S2_11_P4_NUMCTX2_CORE
+  gate: make gate_s2_12_ctx2_silicon
+  summary: 'Rank 4.3: Expose ctx_id selection in rtl/top/mcsa_host_mmio.sv and rtl/top/mcsa_nexys_top.sv
+    (NUM_CTX=2), close 150 MHz on XC7A100T (WNS >= 0.000 ns, TNS == 0, BRAM36 <= 60,
+    LUTs <= 45000, DSP48E1 <= 32), flash Nexys A7-100T via vivado/program_nexys.tcl,
+    and verify concurrent dual-context Sign + Verify/Mu-Gen live on silicon.'

@@ -30,6 +30,7 @@ LOGS_DIR = REPO_ROOT / "logs"
 
 PROTECTED_FILES = [
     REPO_ROOT / "docs/mcsa_sprint_1_ssot_nexys_a7_100t_poc.md",
+    REPO_ROOT / "docs/mcsa_lite_v2_0_ranked_nexys_a7_100t_action_plan.md",
     REPO_ROOT / ".agents/rules/00-mcsa-ssot-laws.md",
     WORK_QUEUE_PATH,
     CONTROL_PATH,

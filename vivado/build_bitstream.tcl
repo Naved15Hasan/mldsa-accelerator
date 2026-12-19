@@ -44,6 +44,10 @@ write_checkpoint -force vivado/build/post_route.dcp
 # Signoff Reports
 report_timing_summary -delay_type min_max -report_unconstrained -check_timing_verbose -max_paths 10 -file logs/post_route_timing.rpt
 report_utilization -file logs/post_route_util.rpt
+report_control_sets -verbose -file logs/post_route_control_sets.rpt
+report_drc -file logs/post_route_drc.rpt
+report_utilization -hierarchical -file logs/post_route_util_hier.rpt
+report_timing_summary -delay_type min_max -max_paths 10 -file logs/post_route_async_timing.rpt
 
 # Bitstream
 write_bitstream -force vivado/output/mcsa_lite_v2_nexys_a7_100t.bit
