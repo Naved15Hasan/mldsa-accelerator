@@ -18,6 +18,7 @@ module rej_ntt_poly #(
 ) (
   input  logic                clk_sys,
   input  logic                rst_n,
+  input  logic                soft_reset,
 
   // Compute Command / Done Bus (exec_cmd_if-compatible + 16-bit nonce)
   input  logic                cmd_valid,
@@ -331,48 +332,31 @@ module rej_ntt_poly #(
     end
   end
 
-  always_ff @(posedge clk_sys or negedge rst_n) begin
-    if (!rst_n) begin
+  // Control FSM, valid flags & pointers (synchronous reset only)
+  always_ff @(posedge clk_sys) begin
+    if (!rst_n || soft_reset) begin
       state_q           <= RN_IDLE;
       in_sample_state_q <= 1'b0;
-      ctx_id_q      <= {CTX_W{1'b0}};
-      src_bank_q    <= 4'd0;
-      src_poly_q    <= 6'd0;
-      dst_bank_q    <= 4'd0;
-      dst_poly_q    <= 6'd0;
-      nonce_q       <= 16'd0;
-      done_valid_q  <= 1'b0;
-      done_ctx_id_q <= {CTX_W{1'b0}};
-      sp_start_q    <= 1'b0;
-      for (int i = 0; i < 4; i++) begin
-        rd_fifo[i] <= 64'd0;
-      end
-      rd_wr_ptr_q   <= 2'd0;
-      rd_rd_ptr_q   <= 2'd0;
-      rd_fifo_cnt_q <= 3'd0;
-      rd_inflight_q <= 3'd0;
-      rd_req_idx_q  <= 3'd0;
-      rd_sent_cnt_q <= 3'd0;
-      sbuf_q        <= 104'd0;
-      sbuf_bytes_q    <= 4'd0;
-      rn_ge3_q        <= 1'b0;
-      rn_ge6_q        <= 1'b0;
-      rn_need_one_q   <= 1'b0;
-      rn_coeff_done_q <= 1'b0;
-      for (int i = 0; i < 10; i++) begin
-        wbuf_q[i] <= 23'd0;
-      end
-      wbuf_cnt_q    <= 4'd0;
-      coeff_cnt_q   <= 9'd0;
-      wr_word_idx_q <= 5'd0;
-      req_vld_q       <= 1'b0;
-      req_slice_vld_q <= 4'd0;
-      req_we_q        <= 1'b0;
-      req_bank_q    <= 4'd0;
-      req_poly_q    <= 6'd0;
-      req_word_q    <= 5'd0;
-      wr_buf_data_q <= {WORD_W{1'b0}};
-      wr_fin_q      <= 1'b0;
+      done_valid_q      <= 1'b0;
+      sp_start_q        <= 1'b0;
+      rd_wr_ptr_q       <= 2'd0;
+      rd_rd_ptr_q       <= 2'd0;
+      rd_fifo_cnt_q     <= 3'd0;
+      rd_inflight_q     <= 3'd0;
+      rd_req_idx_q      <= 3'd0;
+      rd_sent_cnt_q     <= 3'd0;
+      sbuf_bytes_q      <= 4'd0;
+      rn_ge3_q          <= 1'b0;
+      rn_ge6_q          <= 1'b0;
+      rn_need_one_q     <= 1'b0;
+      rn_coeff_done_q   <= 1'b0;
+      wbuf_cnt_q        <= 4'd0;
+      coeff_cnt_q       <= 9'd0;
+      wr_word_idx_q     <= 5'd0;
+      req_vld_q         <= 1'b0;
+      req_slice_vld_q   <= 4'd0;
+      req_we_q          <= 1'b0;
+      wr_fin_q          <= 1'b0;
     end else begin
       done_valid_q    <= 1'b0;
       sp_start_q      <= 1'b0;
@@ -384,12 +368,6 @@ module rej_ntt_poly #(
       case (state_q)
         RN_IDLE: begin
           if (cmd_valid) begin
-            ctx_id_q      <= cmd_ctx_id;
-            src_bank_q    <= cmd_src_a_bank;
-            src_poly_q    <= cmd_src_a_poly;
-            dst_bank_q    <= cmd_dst_bank;
-            dst_poly_q    <= cmd_dst_poly;
-            nonce_q       <= cmd_nonce;
             sp_start_q    <= 1'b1;
             rd_wr_ptr_q   <= 2'd0;
             rd_rd_ptr_q   <= 2'd0;
@@ -403,18 +381,14 @@ module rej_ntt_poly #(
 
         RN_ABS_RHO: begin
           if (rd_req_ack) begin
-            req_we_q        <= 1'b0;
-            req_bank_q   <= src_bank_q;
-            req_poly_q   <= src_poly_q;
-            req_word_q   <= {3'b000, rd_req_idx_q[1:0]};
+            req_we_q     <= 1'b0;
             rd_req_idx_q <= rd_req_idx_q + 3'd1;
           end
           rd_inflight_q <= rd_inflight_q +
                            (rd_req_ack ? 3'd1 : 3'd0) -
                            (rd_push    ? 3'd1 : 3'd0);
           if (rd_push) begin
-            rd_fifo[rd_wr_ptr_q] <= mem_rdata[63:0];
-            rd_wr_ptr_q          <= rd_wr_ptr_q + 2'd1;
+            rd_wr_ptr_q <= rd_wr_ptr_q + 2'd1;
           end
           if (rd_pop) begin
             rd_rd_ptr_q   <= rd_rd_ptr_q + 2'd1;
@@ -430,18 +404,14 @@ module rej_ntt_poly #(
 
         RN_ABS_NONCE: begin
           if (sp_in_ready) begin
-            sbuf_q        <= 104'd0;
-            sbuf_bytes_q  <= 4'd0;
-            rn_ge3_q        <= 1'b0;
-            rn_ge6_q        <= 1'b0;
-            rn_need_one_q   <= 1'b0;
-            rn_coeff_done_q <= 1'b0;
-            wbuf_cnt_q      <= 4'd0;
-            coeff_cnt_q     <= 9'd0;
-            wr_word_idx_q   <= 5'd0;
-            for (int i = 0; i < 10; i++) begin
-              wbuf_q[i] <= 23'd0;
-            end
+            sbuf_bytes_q      <= 4'd0;
+            rn_ge3_q          <= 1'b0;
+            rn_ge6_q          <= 1'b0;
+            rn_need_one_q     <= 1'b0;
+            rn_coeff_done_q   <= 1'b0;
+            wbuf_cnt_q        <= 4'd0;
+            coeff_cnt_q       <= 9'd0;
+            wr_word_idx_q     <= 5'd0;
             wr_fin_q          <= 1'b0;
             in_sample_state_q <= 1'b1;
             state_q           <= RN_SAMPLE;
@@ -451,35 +421,16 @@ module rej_ntt_poly #(
         RN_SAMPLE: begin
           logic [8:0] nxt_coeff_cnt;
           nxt_coeff_cnt   = coeff_cnt_q + {7'd0, accept_n};
-          sbuf_q          <= sbuf_next;
           sbuf_bytes_q    <= sbuf_bytes_next;
           rn_ge3_q        <= (sbuf_bytes_next >= 4'd3);
           rn_ge6_q        <= (sbuf_bytes_next >= 4'd6);
           rn_need_one_q   <= (nxt_coeff_cnt == 9'd255);
           rn_coeff_done_q <= nxt_coeff_cnt[8];
-
-          for (int i = 0; i < 10; i++) begin
-            wbuf_q[i] <= wbuf_post_pop[i];
-          end
-          if (accept0 && accept1) begin
-            wbuf_q[{1'b0, wbuf_cnt_post_pop[2:0]}]        <= cand0;
-            wbuf_q[{1'b0, wbuf_cnt_post_pop[2:0]} + 4'd1] <= cand1;
-          end else if (accept0) begin
-            wbuf_q[{1'b0, wbuf_cnt_post_pop[2:0]}]        <= cand0;
-          end else if (accept1) begin
-            wbuf_q[{1'b0, wbuf_cnt_post_pop[2:0]}]        <= cand1;
-          end
-          wbuf_cnt_q  <= wbuf_cnt_post_pop + {2'd0, accept_n};
-          coeff_cnt_q <= nxt_coeff_cnt;
+          wbuf_cnt_q      <= wbuf_cnt_post_pop + {2'd0, accept_n};
+          coeff_cnt_q     <= nxt_coeff_cnt;
 
           if (mem_wr_ack) begin
-            for (int ln = 0; ln < 8; ln++) begin
-              wr_buf_data_q[ln*23 +: 23] <= wbuf_q[ln];
-            end
-            req_we_q        <= 1'b1;
-            req_bank_q    <= dst_bank_q;
-            req_poly_q    <= dst_poly_q;
-            req_word_q    <= wr_word_idx_q;
+            req_we_q <= 1'b1;
             if (wr_word_idx_q == 5'd31) begin
               wr_fin_q <= 1'b1;
             end else begin
@@ -490,7 +441,6 @@ module rej_ntt_poly #(
           if (wr_fin_q && !req_vld_q) begin
             wr_fin_q          <= 1'b0;
             done_valid_q      <= 1'b1;
-            done_ctx_id_q     <= ctx_id_q;
             in_sample_state_q <= 1'b0;
             state_q           <= RN_IDLE;
           end
@@ -502,6 +452,73 @@ module rej_ntt_poly #(
         end
       endcase
     end
+  end
+
+  // Datapath buffers, descriptors & BRAM/bus address/data registers (unreset)
+  always_ff @(posedge clk_sys) begin
+    case (state_q)
+      RN_IDLE: begin
+        if (cmd_valid) begin
+          ctx_id_q   <= cmd_ctx_id;
+          src_bank_q <= cmd_src_a_bank;
+          src_poly_q <= cmd_src_a_poly;
+          dst_bank_q <= cmd_dst_bank;
+          dst_poly_q <= cmd_dst_poly;
+          nonce_q    <= cmd_nonce;
+        end
+      end
+
+      RN_ABS_RHO: begin
+        if (rd_req_ack) begin
+          req_bank_q <= src_bank_q;
+          req_poly_q <= src_poly_q;
+          req_word_q <= {3'b000, rd_req_idx_q[1:0]};
+        end
+        if (rd_push) begin
+          rd_fifo[rd_wr_ptr_q] <= mem_rdata[63:0];
+        end
+      end
+
+      RN_ABS_NONCE: begin
+        if (sp_in_ready) begin
+          sbuf_q <= 104'd0;
+          for (int i = 0; i < 10; i++) begin
+            wbuf_q[i] <= 23'd0;
+          end
+        end
+      end
+
+      RN_SAMPLE: begin
+        sbuf_q <= sbuf_next;
+        for (int i = 0; i < 10; i++) begin
+          wbuf_q[i] <= wbuf_post_pop[i];
+        end
+        if (accept0 && accept1) begin
+          wbuf_q[{1'b0, wbuf_cnt_post_pop[2:0]}]        <= cand0;
+          wbuf_q[{1'b0, wbuf_cnt_post_pop[2:0]} + 4'd1] <= cand1;
+        end else if (accept0) begin
+          wbuf_q[{1'b0, wbuf_cnt_post_pop[2:0]}]        <= cand0;
+        end else if (accept1) begin
+          wbuf_q[{1'b0, wbuf_cnt_post_pop[2:0]}]        <= cand1;
+        end
+
+        if (mem_wr_ack) begin
+          for (int ln = 0; ln < 8; ln++) begin
+            wr_buf_data_q[ln*23 +: 23] <= wbuf_q[ln];
+          end
+          req_bank_q <= dst_bank_q;
+          req_poly_q <= dst_poly_q;
+          req_word_q <= wr_word_idx_q;
+        end
+
+        if (wr_fin_q && !req_vld_q) begin
+          done_ctx_id_q <= ctx_id_q;
+        end
+      end
+
+      default: begin
+      end
+    endcase
   end
 
 endmodule : rej_ntt_poly

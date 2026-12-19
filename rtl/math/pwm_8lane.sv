@@ -17,6 +17,7 @@ module pwm_8lane #(
 ) (
   input  logic                               clk_sys,
   input  logic                               rst_n,
+  input  logic                               soft_reset,
 
   // Compute Command / Done Bus (exec_cmd_if-compatible)
   input  logic                               cmd_valid,
@@ -288,39 +289,28 @@ module pwm_8lane #(
 `endif
   logic [WORD_W-1:0] final_pack_q;
 
-  always_ff @(posedge clk_sys or negedge rst_n) begin
-    if (!rst_n) begin
-      for (int lane = 0; lane < 8; lane++) begin
-        prod_q_r[lane]    <= 23'd0;
-        sh_pos_s7_r[lane] <= 11'd0;
-        sh_neg_s7_r[lane] <= 14'd0;
-        prod_s8_r[lane]   <= 23'd0;
-        dst_s7_r[lane]    <= 23'd0;
-        dst_s8_r[lane]    <= 23'd0;
+  always_ff @(posedge clk_sys) begin
+    for (int lane = 0; lane < 8; lane++) begin
+      logic [22:0] prod_q_d;
+      logic [14:0] sum_hl;
+      logic [23:0] sh_term_d;
+      logic [23:0] mul_u;
+
+      mul_u          = mul_res[lane];
+      prod_q_d       = canon_2q_to_q(mul_u);
+      prod_q_r[lane] <= prod_q_d;
+      dst_s7_r[lane] <= acc_en_q ? buf_dst_rdata[23*lane +: 23] : 23'd0;
+
+      if (sh13_en_q) begin
+        // Compute (mul_u * 2^13) mod q directly from u in [0, 2q) in parallel with canon_2q_to_q
+        sum_hl            = {5'b0, mul_u[9:0]} + {1'b0, mul_u[23:10]};
+        sh_pos_s7_r[lane] <= {1'b0, sum_hl[9:0]} + {6'b0, sum_hl[14:10]};
+        sh_neg_s7_r[lane] <= {9'b0, sum_hl[14:10]} + mul_u[23:10];
       end
-    end else begin
-      for (int lane = 0; lane < 8; lane++) begin
-        logic [22:0] prod_q_d;
-        logic [14:0] sum_hl;
-        logic [23:0] sh_term_d;
-        logic [23:0] mul_u;
 
-        mul_u          = mul_res[lane];
-        prod_q_d       = canon_2q_to_q(mul_u);
-        prod_q_r[lane] <= prod_q_d;
-        dst_s7_r[lane] <= acc_en_q ? buf_dst_rdata[23*lane +: 23] : 23'd0;
-
-        if (sh13_en_q) begin
-          // Compute (mul_u * 2^13) mod q directly from u in [0, 2q) in parallel with canon_2q_to_q
-          sum_hl            = {5'b0, mul_u[9:0]} + {1'b0, mul_u[23:10]};
-          sh_pos_s7_r[lane] <= {1'b0, sum_hl[9:0]} + {6'b0, sum_hl[14:10]};
-          sh_neg_s7_r[lane] <= {9'b0, sum_hl[14:10]} + mul_u[23:10];
-        end
-
-        sh_term_d       = {sh_pos_s7_r[lane], 13'b0} - {10'b0, sh_neg_s7_r[lane]};
-        prod_s8_r[lane] <= sh13_en_q ? canon_2q_to_q(sh_term_d) : prod_q_r[lane];
-        dst_s8_r[lane]  <= dst_s7_r[lane];
-      end
+      sh_term_d       = {sh_pos_s7_r[lane], 13'b0} - {10'b0, sh_neg_s7_r[lane]};
+      prod_s8_r[lane] <= sh13_en_q ? canon_2q_to_q(sh_term_d) : prod_q_r[lane];
+      dst_s8_r[lane]  <= dst_s7_r[lane];
     end
   end
 
@@ -379,24 +369,14 @@ module pwm_8lane #(
     end
   endgenerate
 
-  always_ff @(posedge clk_sys or negedge rst_n) begin
-    if (!rst_n) begin
+  // Control FSM, valid flags & pointers (synchronous reset only)
+  always_ff @(posedge clk_sys) begin
+    if (!rst_n || soft_reset) begin
       state          <= ST_IDLE;
       req_phase      <= REQ_A;
       rsp_phase      <= RSP_A;
-      ctx_id_q       <= '0;
-      acc_en_q       <= 1'b0;
-      sub_en_q       <= 1'b0;
-      sh13_en_q      <= 1'b0;
-      src_a_bank_q   <= 4'd0;
-      src_a_poly_q   <= 6'd0;
-      src_b_bank_q   <= 4'd0;
-      src_b_poly_q   <= 6'd0;
-      dst_bank_q     <= 4'd0;
-      dst_poly_q     <= 6'd0;
       req_cnt        <= 5'd0;
       rsp_cnt        <= 5'd0;
-      b_in_reg       <= {WORD_W{1'b0}};
       mp_a_req       <= 6'd0;
       mp_b_req       <= 6'd0;
       mp_d_req       <= 6'd0;
@@ -409,103 +389,58 @@ module pwm_8lane #(
       mp_have_d      <= 32'd0;
       mp_comp_idx    <= 6'd0;
       pipe_v         <= 10'd0;
-      for (int i = 0; i < 6; i++) begin
-        pipe_w[i] <= 5'd0;
-      end
       fifo_wptr      <= 5'd0;
       fifo_rptr      <= 5'd0;
       fifo_cnt       <= 6'd0;
       sp_req_rd_q    <= 1'b0;
       sp_req_wr_q    <= 1'b0;
-      sp_mem_vld_q     <= 1'b0;
-      sp_slice_vld_q   <= 4'd0;
-      sp_src_b_slice_q <= 4'd0;
-      sp_dst_slice_q   <= 4'd0;
+      sp_mem_vld_q   <= 1'b0;
+      sp_slice_vld_q <= 4'd0;
       sp_mem_we_q    <= 1'b0;
-      sp_mem_word_q  <= 5'd0;
       fifo_nempty_q  <= 1'b0;
-      sp_req_bank_q  <= 4'd0;
-      sp_req_poly_q  <= 6'd0;
       done_valid     <= 1'b0;
-      done_ctx_id    <= '0;
       poly_fail_flag <= 1'b0;
     end else begin
       done_valid     <= 1'b0;
       poly_fail_flag <= 1'b0;
 
-      // Advance compute valid & word-index pipeline
+      // Advance compute valid pipeline
       if (NUM_MEM_PORTS == 1) begin
         pipe_v[0] <= (state == ST_ACTIVE) && mem_rvalid[0] && (rsp_phase == RSP_B);
-        pipe_w[0] <= rsp_cnt;
       end else begin
         pipe_v[0] <= mp_comp_fire;
-        pipe_w[0] <= mp_comp_idx[4:0];
       end
       for (int i = 1; i < 10; i++) begin
         pipe_v[i] <= pipe_v[i-1];
       end
-      for (int i = 1; i < 6; i++) begin
-        pipe_w[i] <= pipe_w[i-1];
-      end
-
-      if ((NUM_MEM_PORTS == 1) && (state == ST_ACTIVE) && mem_rvalid[0] && (rsp_phase == RSP_B)) begin
-        b_in_reg <= mem_rdata[0*WORD_W +: WORD_W];
-      end
 
       case (state)
         ST_IDLE: begin
-          // Unconditional idle capture keeps cmd_valid off descriptor/counter CE pins
-          logic cmd_acc_en;
-          logic cmd_sub_en;
-          logic cmd_sh13_en;
-          cmd_acc_en  = (cmd_engine_op[2:0] == PWM_OP_MAC)       ||
-                        (cmd_engine_op[2:0] == PWM_OP_MSUB)      ||
-                        (cmd_engine_op[2:0] == PWM_OP_MSUB_SH13);
-          cmd_sub_en  = (cmd_engine_op[2:0] == PWM_OP_MSUB)      ||
-                        (cmd_engine_op[2:0] == PWM_OP_MSUB_SH13);
-          cmd_sh13_en = (cmd_engine_op[2:0] == PWM_OP_MSUB_SH13) ||
-                        (cmd_engine_op[2:0] == PWM_OP_MUL_SH13);
-
-          ctx_id_q      <= cmd_ctx_id;
-          acc_en_q      <= cmd_acc_en;
-          sub_en_q      <= cmd_sub_en;
-          sh13_en_q     <= cmd_sh13_en;
-          src_a_bank_q  <= cmd_src_a_bank;
-          src_a_poly_q  <= cmd_src_a_poly;
-          src_b_bank_q  <= cmd_src_b_bank;
-          src_b_poly_q  <= cmd_src_b_poly;
-          dst_bank_q    <= cmd_dst_bank;
-          dst_poly_q    <= cmd_dst_poly;
-          req_phase     <= REQ_A;
-          rsp_phase     <= RSP_A;
-          req_cnt       <= 5'd0;
-          sp_req_rd_q      <= (NUM_MEM_PORTS == 1) && cmd_valid;
-          sp_req_wr_q      <= 1'b0;
-          sp_mem_vld_q     <= (NUM_MEM_PORTS == 1) && cmd_valid;
-          sp_slice_vld_q   <= ((NUM_MEM_PORTS == 1) && cmd_valid) ? pwm_bank_slice4(cmd_src_a_bank) : 4'd0;
-          sp_src_b_slice_q <= pwm_bank_slice4(cmd_src_b_bank);
-          sp_dst_slice_q   <= pwm_bank_slice4(cmd_dst_bank);
-          sp_mem_we_q      <= 1'b0;
-          sp_mem_word_q    <= 5'd0;
-          fifo_nempty_q <= 1'b0;
-          sp_req_bank_q <= cmd_src_a_bank;
-          sp_req_poly_q <= cmd_src_a_poly;
-          rsp_cnt       <= 5'd0;
-          mp_a_req      <= 6'd0;
-          mp_b_req      <= 6'd0;
-          mp_d_req      <= 6'd0;
-          mp_w_req      <= 6'd0;
-          mp_a_rsp      <= 5'd0;
-          mp_b_rsp      <= 5'd0;
-          mp_d_rsp      <= 5'd0;
-          mp_have_a     <= 32'd0;
-          mp_have_b     <= 32'd0;
-          mp_have_d     <= 32'd0;
-          mp_comp_idx   <= 6'd0;
-          pipe_v        <= 10'd0;
-          fifo_wptr     <= 5'd0;
-          fifo_rptr     <= 5'd0;
-          fifo_cnt      <= 6'd0;
+          req_phase      <= REQ_A;
+          rsp_phase      <= RSP_A;
+          req_cnt        <= 5'd0;
+          sp_req_rd_q    <= (NUM_MEM_PORTS == 1) && cmd_valid;
+          sp_req_wr_q    <= 1'b0;
+          sp_mem_vld_q   <= (NUM_MEM_PORTS == 1) && cmd_valid;
+          sp_slice_vld_q <= ((NUM_MEM_PORTS == 1) && cmd_valid) ? pwm_bank_slice4(cmd_src_a_bank) : 4'd0;
+          sp_mem_we_q    <= 1'b0;
+          fifo_nempty_q  <= 1'b0;
+          rsp_cnt        <= 5'd0;
+          mp_a_req       <= 6'd0;
+          mp_b_req       <= 6'd0;
+          mp_d_req       <= 6'd0;
+          mp_w_req       <= 6'd0;
+          mp_a_rsp       <= 5'd0;
+          mp_b_rsp       <= 5'd0;
+          mp_d_rsp       <= 5'd0;
+          mp_have_a      <= 32'd0;
+          mp_have_b      <= 32'd0;
+          mp_have_d      <= 32'd0;
+          mp_comp_idx    <= 6'd0;
+          pipe_v         <= 10'd0;
+          fifo_wptr      <= 5'd0;
+          fifo_rptr      <= 5'd0;
+          fifo_cnt       <= 6'd0;
           if (cmd_valid) begin
             state <= ST_ACTIVE;
           end
@@ -513,8 +448,6 @@ module pwm_8lane #(
 
         ST_ACTIVE: begin
           if (NUM_MEM_PORTS == 1) begin : blk_sp_active
-            // 1. Single-port sequential Request Channel Progression
-            // Decouple mem_req_ready[0] cleanly into (!sp_mem_vld_q || mem_req_ready[0])
             if (do_fifo_push) begin
               fifo_nempty_q <= 1'b1;
             end
@@ -525,53 +458,34 @@ module pwm_8lane #(
               end
             end else if (mem_req_ready[0]) begin
               logic       nxt_sp_rd, nxt_sp_wr, nxt_sp_done, nxt_fnempty, nxt_vld;
-              logic [4:0] nxt_req_cnt;
-              logic [3:0] nxt_bank, nxt_slice;
-              logic [5:0] nxt_poly;
+              logic [3:0] nxt_slice;
 
               nxt_sp_rd   = sp_req_rd_q;
               nxt_sp_wr   = sp_req_wr_q;
               nxt_sp_done = 1'b0;
-              nxt_req_cnt = req_cnt;
-              nxt_bank    = sp_req_bank_q;
-              nxt_poly    = sp_req_poly_q;
               nxt_slice   = sp_slice_vld_q;
 
               if (req_cnt == 5'd31) begin
-                nxt_req_cnt = 5'd0;
                 req_cnt <= 5'd0;
                 case (req_phase)
                   REQ_A: begin
                     req_phase <= acc_en_q ? REQ_D : REQ_B;
-                    nxt_bank   = acc_en_q ? dst_bank_q     : src_b_bank_q;
-                    nxt_poly   = acc_en_q ? dst_poly_q     : src_b_poly_q;
                     nxt_slice  = acc_en_q ? sp_dst_slice_q : sp_src_b_slice_q;
-                    sp_req_bank_q <= nxt_bank;
-                    sp_req_poly_q <= nxt_poly;
                   end
                   REQ_D: begin
                     req_phase <= REQ_B;
-                    nxt_bank   = src_b_bank_q;
-                    nxt_poly   = src_b_poly_q;
                     nxt_slice  = sp_src_b_slice_q;
-                    sp_req_bank_q <= nxt_bank;
-                    sp_req_poly_q <= nxt_poly;
                   end
                   REQ_B: begin
-                    req_phase <= REQ_WRITE;
-                    nxt_sp_rd  = 1'b0;
-                    nxt_sp_wr  = 1'b1;
-                    nxt_bank   = dst_bank_q;
-                    nxt_poly   = dst_poly_q;
-                    nxt_slice  = sp_dst_slice_q;
-                    sp_req_rd_q   <= 1'b0;
-                    sp_req_wr_q   <= 1'b1;
-                    sp_req_bank_q <= nxt_bank;
-                    sp_req_poly_q <= nxt_poly;
+                    req_phase   <= REQ_WRITE;
+                    nxt_sp_rd    = 1'b0;
+                    nxt_sp_wr    = 1'b1;
+                    nxt_slice    = sp_dst_slice_q;
+                    sp_req_rd_q <= 1'b0;
+                    sp_req_wr_q <= 1'b1;
                   end
                   REQ_WRITE: begin
                     done_valid    <= 1'b1;
-                    done_ctx_id   <= ctx_id_q;
                     nxt_sp_rd      = 1'b0;
                     nxt_sp_wr      = 1'b0;
                     nxt_sp_done    = 1'b1;
@@ -583,8 +497,7 @@ module pwm_8lane #(
                   end
                 endcase
               end else begin
-                nxt_req_cnt = req_cnt + 5'd1;
-                req_cnt <= nxt_req_cnt;
+                req_cnt <= req_cnt + 5'd1;
               end
 
               if (!nxt_sp_done) begin
@@ -601,10 +514,8 @@ module pwm_8lane #(
               sp_mem_vld_q   <= nxt_vld;
               sp_slice_vld_q <= nxt_vld ? nxt_slice : 4'd0;
               sp_mem_we_q    <= nxt_sp_wr;
-              sp_mem_word_q  <= nxt_req_cnt;
             end
 
-            // 2. Single-port Read Response Channel Progression
             if (mem_rvalid[0] && (rsp_phase != RSP_DONE)) begin
               if (rsp_cnt == 5'd31) begin
                 rsp_cnt <= 5'd0;
@@ -619,7 +530,6 @@ module pwm_8lane #(
               end
             end
           end else begin
-            // Parallel 4-port Request / Response / Compute Progression
             if (mem_req_valid[0] && mem_req_ready[0]) mp_a_req <= mp_a_req + 6'd1;
             if (mem_req_valid[P1] && mem_req_ready[P1]) mp_b_req <= mp_b_req + 6'd1;
             if (mem_req_valid[P2] && mem_req_ready[P2]) mp_d_req <= mp_d_req + 6'd1;
@@ -644,14 +554,12 @@ module pwm_8lane #(
             if (do_fifo_pop) begin
               mp_w_req <= mp_w_req + 6'd1;
               if (mp_w_req == 6'd31) begin
-                done_valid  <= 1'b1;
-                done_ctx_id <= ctx_id_q;
-                state       <= ST_IDLE;
+                done_valid <= 1'b1;
+                state      <= ST_IDLE;
               end
             end
           end
 
-          // 3. Output FIFO Push & Pop
           if (do_fifo_push) begin
             fifo_wptr <= fifo_wptr + 5'd1;
           end
@@ -672,6 +580,83 @@ module pwm_8lane #(
         end
       endcase
     end
+  end
+
+  // Descriptors, data buffers & BRAM address registers (unreset)
+  always_ff @(posedge clk_sys) begin
+    pipe_w[0] <= (NUM_MEM_PORTS == 1) ? rsp_cnt : mp_comp_idx[4:0];
+    for (int i = 1; i < 6; i++) begin
+      pipe_w[i] <= pipe_w[i-1];
+    end
+
+    if ((NUM_MEM_PORTS == 1) && (state == ST_ACTIVE) && mem_rvalid[0] && (rsp_phase == RSP_B)) begin
+      b_in_reg <= mem_rdata[0*WORD_W +: WORD_W];
+    end
+
+    case (state)
+      ST_IDLE: begin
+        logic cmd_acc_en;
+        logic cmd_sub_en;
+        logic cmd_sh13_en;
+        cmd_acc_en  = (cmd_engine_op[2:0] == PWM_OP_MAC)       ||
+                      (cmd_engine_op[2:0] == PWM_OP_MSUB)      ||
+                      (cmd_engine_op[2:0] == PWM_OP_MSUB_SH13);
+        cmd_sub_en  = (cmd_engine_op[2:0] == PWM_OP_MSUB)      ||
+                      (cmd_engine_op[2:0] == PWM_OP_MSUB_SH13);
+        cmd_sh13_en = (cmd_engine_op[2:0] == PWM_OP_MSUB_SH13) ||
+                      (cmd_engine_op[2:0] == PWM_OP_MUL_SH13);
+
+        ctx_id_q         <= cmd_ctx_id;
+        acc_en_q         <= cmd_acc_en;
+        sub_en_q         <= cmd_sub_en;
+        sh13_en_q        <= cmd_sh13_en;
+        src_a_bank_q     <= cmd_src_a_bank;
+        src_a_poly_q     <= cmd_src_a_poly;
+        src_b_bank_q     <= cmd_src_b_bank;
+        src_b_poly_q     <= cmd_src_b_poly;
+        dst_bank_q       <= cmd_dst_bank;
+        dst_poly_q       <= cmd_dst_poly;
+        sp_src_b_slice_q <= pwm_bank_slice4(cmd_src_b_bank);
+        sp_dst_slice_q   <= pwm_bank_slice4(cmd_dst_bank);
+        sp_mem_word_q    <= 5'd0;
+        sp_req_bank_q    <= cmd_src_a_bank;
+        sp_req_poly_q    <= cmd_src_a_poly;
+      end
+
+      ST_ACTIVE: begin
+        if (NUM_MEM_PORTS == 1) begin : blk_sp_addr
+          if (sp_mem_vld_q && mem_req_ready[0]) begin
+            if (req_cnt == 5'd31) begin
+              sp_mem_word_q <= 5'd0;
+              case (req_phase)
+                REQ_A: begin
+                  sp_req_bank_q <= acc_en_q ? dst_bank_q : src_b_bank_q;
+                  sp_req_poly_q <= acc_en_q ? dst_poly_q : src_b_poly_q;
+                end
+                REQ_D: begin
+                  sp_req_bank_q <= src_b_bank_q;
+                  sp_req_poly_q <= src_b_poly_q;
+                end
+                REQ_B: begin
+                  sp_req_bank_q <= dst_bank_q;
+                  sp_req_poly_q <= dst_poly_q;
+                end
+                REQ_WRITE: begin
+                  done_ctx_id <= ctx_id_q;
+                end
+              endcase
+            end else begin
+              sp_mem_word_q <= req_cnt + 5'd1;
+            end
+          end
+        end else if (do_fifo_pop && (mp_w_req == 6'd31)) begin
+          done_ctx_id <= ctx_id_q;
+        end
+      end
+
+      default: begin
+      end
+    endcase
   end
 
   // Distributed RAM write port without async reset so Vivado infers LUTRAM (not FFs)

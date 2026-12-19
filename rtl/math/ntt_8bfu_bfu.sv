@@ -55,20 +55,12 @@ module ntt_8bfu_bfu #(
     end
   endgenerate
 
-  always_ff @(posedge clk_sys or negedge rst_n) begin
-    if (!rst_n) begin
-      u_2q_r     <= 24'b0;
-      v_2q_r     <= 24'b0;
-      zeta_r     <= 23'b0;
-      is_intt_r1 <= 1'b0;
-      scale_r1   <= 1'b0;
-    end else begin
-      u_2q_r     <= u_2q;
-      v_2q_r     <= v_2q;
-      zeta_r     <= zeta_in;
-      is_intt_r1 <= is_intt;
-      scale_r1   <= scale_mode;
-    end
+  always_ff @(posedge clk_sys) begin
+    u_2q_r     <= u_2q;
+    v_2q_r     <= v_2q;
+    zeta_r     <= zeta_in;
+    is_intt_r1 <= is_intt;
+    scale_r1   <= scale_mode;
   end
 
   // ---------------------------------------------------------------------------
@@ -120,30 +112,18 @@ module ntt_8bfu_bfu #(
                           ? u_pipe0_r[23:0]
                           : u_pipe0_sub_2q[23:0];
 
-  always_ff @(posedge clk_sys or negedge rst_n) begin
-    if (!rst_n) begin
-      u_pipe0_r <= 25'b0;
-      for (int i = 1; i < 6; i++) begin
-        u_pipe2q[i] <= 24'b0;
-      end
-      for (int i = 0; i < 6; i++) begin
-        is_intt_pipe[i] <= 1'b0;
-      end
-      u_plus_2q_r  <= 25'b0;
-      u_minus_2q_r <= 26'b0;
-    end else begin
-      u_pipe0_r       <= u_pipe_in;
-      u_pipe2q[1]     <= u_pipe0_2q;
-      is_intt_pipe[0] <= is_intt_r1;
-      is_intt_pipe[1] <= is_intt_pipe[0];
-      for (int i = 2; i < 6; i++) begin
-        u_pipe2q[i]     <= u_pipe2q[i-1];
-        is_intt_pipe[i] <= is_intt_pipe[i-1];
-      end
-      // Pre-compute u +/- 2q during cycle 6 to keep cycle 7 -> 8 to one CARRY4 level
-      u_plus_2q_r  <= {1'b0, u_pipe2q[4]} + {1'b0, TWO_Q_24};
-      u_minus_2q_r <= {2'b0, u_pipe2q[4]} - {2'b0, TWO_Q_24};
+  always_ff @(posedge clk_sys) begin
+    u_pipe0_r       <= u_pipe_in;
+    u_pipe2q[1]     <= u_pipe0_2q;
+    is_intt_pipe[0] <= is_intt_r1;
+    is_intt_pipe[1] <= is_intt_pipe[0];
+    for (int i = 2; i < 6; i++) begin
+      u_pipe2q[i]     <= u_pipe2q[i-1];
+      is_intt_pipe[i] <= is_intt_pipe[i-1];
     end
+    // Pre-compute u +/- 2q during cycle 6 to keep cycle 7 -> 8 to one CARRY4 level
+    u_plus_2q_r  <= {1'b0, u_pipe2q[4]} + {1'b0, TWO_Q_24};
+    u_minus_2q_r <= {2'b0, u_pipe2q[4]} - {2'b0, TWO_Q_24};
   end
 
   // ---------------------------------------------------------------------------
@@ -165,16 +145,10 @@ module ntt_8bfu_bfu #(
   assign ct_out1_add = u_plus_2q_r - {1'b0, mul_res};
   assign ct_out1_2q  = ct_out1_raw[24] ? ct_out1_add[23:0] : ct_out1_raw[23:0];
 
-  always_ff @(posedge clk_sys or negedge rst_n) begin
-    if (!rst_n) begin
-      u_out_r   <= 24'b0;
-      v_out_r   <= 24'b0;
-      mul_res_r <= 24'b0;
-    end else begin
-      u_out_r   <= is_intt_pipe[5] ? u_pipe2q[5] : ct_out0_2q;
-      v_out_r   <= is_intt_pipe[5] ? mul_res     : ct_out1_2q;
-      mul_res_r <= mul_res;
-    end
+  always_ff @(posedge clk_sys) begin
+    u_out_r   <= is_intt_pipe[5] ? u_pipe2q[5] : ct_out0_2q;
+    v_out_r   <= is_intt_pipe[5] ? mul_res     : ct_out1_2q;
+    mul_res_r <= mul_res;
   end
 
   assign u_out       = u_out_r;

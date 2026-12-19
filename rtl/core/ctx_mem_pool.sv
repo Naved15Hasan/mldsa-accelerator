@@ -28,6 +28,7 @@ module ctx_mem_pool #(
 ) (
   input  logic                          clk_sys,
   input  logic                          rst_n,
+  input  logic [NUM_CTX-1:0]            soft_reset,
 
   // Unified Polynomial Memory Bus Ports (NUM_PORTS x poly_mem_if-compatible)
   input  logic [NUM_PORTS-1:0]          mem_req_valid,
@@ -472,7 +473,7 @@ module ctx_mem_pool #(
                 .r5(r5_act), .ptr3(rr_ptr_ahi_hi3_q), .g5(g5_ahih)
               );
 
-              always_ff @(posedge clk_sys or negedge rst_n) begin
+              always_ff @(posedge clk_sys) begin
                 if (!rst_n) begin
                   rr_ptr_ctrl_q    <= 3'd0;
                   rr_ptr_addr_lo_q <= 3'd0;
@@ -561,7 +562,7 @@ module ctx_mem_pool #(
               assign win_id_hi_addr  = win_id_hi_addr_w;
               assign win_sel_hi_addr = win_sel_hi_addr_w;
 
-              always_ff @(posedge clk_sys or negedge rst_n) begin
+              always_ff @(posedge clk_sys) begin
                 if (!rst_n) begin
                   rr_ptr_ctrl_q    <= 3'd0;
                   rr_ptr_addr_id_q <= 3'd0;
@@ -784,7 +785,7 @@ module ctx_mem_pool #(
                 .win_sel_hi (win_sel_hi_ksmlob)
               );
 
-              always_ff @(posedge clk_sys or negedge rst_n) begin
+              always_ff @(posedge clk_sys) begin
                 if (!rst_n) begin
                   rr_ptr_ksmlob_q <= 3'd0;
                 end else if (cs_hit[g_c][g_s]) begin
@@ -852,7 +853,7 @@ module ctx_mem_pool #(
                 .win_sel_hi (win_sel_hi_ksmhi)
               );
 
-              always_ff @(posedge clk_sys or negedge rst_n) begin
+              always_ff @(posedge clk_sys) begin
                 if (!rst_n) begin
                   rr_ptr_ksmhi_q <= 3'd0;
                 end else if (cs_hit[g_c][g_s]) begin
@@ -920,7 +921,7 @@ module ctx_mem_pool #(
                 .win_sel_hi (win_sel_hi_ksmhib)
               );
 
-              always_ff @(posedge clk_sys or negedge rst_n) begin
+              always_ff @(posedge clk_sys) begin
                 if (!rst_n) begin
                   rr_ptr_ksmhib_q <= 3'd0;
                 end else if (cs_hit[g_c][g_s]) begin
@@ -980,7 +981,7 @@ module ctx_mem_pool #(
                   logic pref4_wq_q;
                   logic sel_p4;
 
-                  always_ff @(posedge clk_sys or negedge rst_n) begin
+                  always_ff @(posedge clk_sys) begin
                     if (!rst_n) begin
                       pref4_wq_q <= 1'b0;
                     end else if (cs_hit[g_c][g_s]) begin
@@ -1032,7 +1033,7 @@ module ctx_mem_pool #(
                   logic [7:0] g8_wq;
                   /* verilator lint_on UNUSED */
 
-                  always_ff @(posedge clk_sys or negedge rst_n) begin
+                  always_ff @(posedge clk_sys) begin
                     if (!rst_n) begin
                       rr_ptr_wq <= 3'd0;
                     end else if (cs_hit[g_c][g_s]) begin
@@ -1201,7 +1202,7 @@ module ctx_mem_pool #(
       end else begin : gen_wide_arb
         logic [NUM_PORTS-1:0] rr_mask_q [0:NUM_CTX-1][0:3];
 
-        always_ff @(posedge clk_sys or negedge rst_n) begin
+        always_ff @(posedge clk_sys) begin
           if (!rst_n) begin
             for (int c = 0; c < NUM_CTX; c++) begin
               for (int s = 0; s < 4; s++) begin
@@ -1356,27 +1357,31 @@ module ctx_mem_pool #(
     end
   end
 
-  always_ff @(posedge clk_sys or negedge rst_n) begin
+  always_ff @(posedge clk_sys) begin
     if (!rst_n) begin
       for (int p = 0; p < NUM_PORTS; p++) begin
         s1_valid_q[p]  <= 1'b0;
         s1_inv_rd_q[p] <= 1'b0;
         s2_rvalid_q[p] <= 1'b0;
-        for (int q = 0; q < 4; q++) begin
-          s1_ctx_q[p][q]   <= {CTX_W{1'b0}};
-          s1_slice_q[p][q] <= 2'd0;
-        end
       end
     end else begin
       for (int p = 0; p < NUM_PORTS; p++) begin
+        logic s1_soft_clr, s2_soft_clr;
+        if (NUM_CTX == 1) begin
+          s1_soft_clr = soft_reset[0];
+          s2_soft_clr = soft_reset[0];
+        end else begin
+          s1_soft_clr = p_ctx_ok[p] ? soft_reset[p_eff_ctx[p]] : (|soft_reset);
+          s2_soft_clr = s1_valid_q[p] ? soft_reset[s1_ctx_q[p][0]] : (s1_inv_rd_q[p] && (|soft_reset));
+        end
+
         // Stage 1 capture (aligned with BRAM synchronous read)
-        if (p_granted[p] && !mem_we[p]) begin
+        if (s1_soft_clr) begin
+          s1_valid_q[p]  <= 1'b0;
+          s1_inv_rd_q[p] <= 1'b0;
+        end else if (p_granted[p] && !mem_we[p]) begin
           s1_valid_q[p]  <= 1'b1;
           s1_inv_rd_q[p] <= 1'b0;
-          for (int q = 0; q < 4; q++) begin
-            s1_ctx_q[p][q]   <= p_eff_ctx[p];
-            s1_slice_q[p][q] <= p_slice_id[p];
-          end
         end else if (mem_req_valid[p] && !p_addr_ok[p] && !mem_we[p]) begin
           s1_valid_q[p]  <= 1'b0;
           s1_inv_rd_q[p] <= 1'b1;
@@ -1386,13 +1391,19 @@ module ctx_mem_pool #(
         end
 
         // Stage 2 valid
-        s2_rvalid_q[p] <= s1_valid_q[p] || s1_inv_rd_q[p];
+        s2_rvalid_q[p] <= s2_soft_clr ? 1'b0 : (s1_valid_q[p] || s1_inv_rd_q[p]);
       end
     end
   end
 
   always_ff @(posedge clk_sys) begin
     for (int p = 0; p < NUM_PORTS; p++) begin
+      if (p_granted[p] && !mem_we[p]) begin
+        for (int q = 0; q < 4; q++) begin
+          s1_ctx_q[p][q]   <= p_eff_ctx[p];
+          s1_slice_q[p][q] <= p_slice_id[p];
+        end
+      end
       if (!TRUSTED_PORT_MASK[p] && s1_inv_rd_q[p]) begin
         s2_rdata_q[p] <= {WORD_W{1'b0}};
       end else begin
@@ -1437,12 +1448,10 @@ module ctx_mem_pool #(
       logic [255:0] rho_tag_val_q   [0:NUM_CTX-1];
       logic [1:0]   rho_tag_lvl_q   [0:NUM_CTX-1];
 
-      always_ff @(posedge clk_sys or negedge rst_n) begin
+      always_ff @(posedge clk_sys) begin
         if (!rst_n) begin
           for (int c = 0; c < NUM_CTX; c++) begin
             rho_tag_valid_q[c] <= 1'b0;
-            rho_tag_val_q[c]   <= 256'd0;
-            rho_tag_lvl_q[c]   <= 2'd0;
           end
         end else begin
           for (int c = 0; c < NUM_CTX; c++) begin
@@ -1450,12 +1459,19 @@ module ctx_mem_pool #(
               rho_tag_valid_q[c] <= 1'b0;
             end else if (rho_upd_valid && (int'(rho_upd_ctx_id) == c)) begin
               rho_tag_valid_q[c] <= 1'b1;
-              rho_tag_val_q[c]   <= rho_upd_val;
-              rho_tag_lvl_q[c]   <= rho_upd_lvl;
             end else if (mata_wr_hit_ctx[c]) begin
               // Invalidate tag automatically if BANK_MAT_A is overwritten
               rho_tag_valid_q[c] <= 1'b0;
             end
+          end
+        end
+      end
+
+      always_ff @(posedge clk_sys) begin
+        for (int c = 0; c < NUM_CTX; c++) begin
+          if (rho_upd_valid && (int'(rho_upd_ctx_id) == c)) begin
+            rho_tag_val_q[c] <= rho_upd_val;
+            rho_tag_lvl_q[c] <= rho_upd_lvl;
           end
         end
       end

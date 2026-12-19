@@ -4,7 +4,7 @@
   "quota_window_start_ts": 1797701307.1603248,
   "quota_window_start_5h_pct": 97.69,
   "in_progress": null,
-  "last_updated": "2026-12-19T17:46:05Z",
+  "last_updated": "2026-12-19T18:13:19Z",
   "completed": [
     "T01_PKG_ICD",
     "T02_GOLDEN_MODEL",
@@ -22,9 +22,10 @@
     "T13_PERF_AND_SOAK",
     "T15_VIVADO_SYNTH_TIMING",
     "T16_BITSTREAM_AND_DEMO_PKG",
-    "S2_01_P1_KECCAK_TIMING"
+    "S2_01_P1_KECCAK_TIMING",
+    "S2_02_P1_RESET_HARDENING"
   ],
-  "total_turns": 35,
+  "total_turns": 36,
   "retries": {
     "T14_WRAPPER_UART_CSR_HPM": 2,
     "T15_VIVADO_SYNTH_TIMING": 1

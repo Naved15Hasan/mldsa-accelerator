@@ -22,7 +22,9 @@ module mcsa_core #(
   parameter bit PIPE_RST_FANOUT    = 1'b0
 ) (
   input  logic                       clk_sys,
+  /* verilator lint_off SYNCASYNCNET */
   input  logic                       rst_n,
+  /* verilator lint_on SYNCASYNCNET */
   input  logic [NUM_CTX-1:0]         soft_reset,
 
   // Job Control & Telemetry (per-context)
@@ -397,6 +399,7 @@ module mcsa_core #(
   ) u_mem_pool (
     .clk_sys           (clk_sys),
     .rst_n             (rst_mem_n),
+    .soft_reset        (soft_reset),
     .mem_req_valid     (mem_req_valid),
     .mem_req_ready     (mem_req_ready),
     .mem_we            (mem_we),
@@ -639,6 +642,7 @@ module mcsa_core #(
   engine_arbiter #(.NUM_CTX(NUM_CTX), .CTX_W(CTX_W), .NUM_ENG(1), .SIDEBAND_W(16)) u_arb_ntt (
     .clk_sys            (clk_sys),
     .rst_n              (rst_arb_n),
+    .soft_reset         (soft_reset),
     .ctx_cmd_valid      (seq_ntt_cmd_valid),
     .ctx_cmd_ready      (seq_ntt_cmd_ready),
     .ctx_cmd_engine_op  (seq_ntt_cmd_op),
@@ -673,6 +677,7 @@ module mcsa_core #(
   engine_arbiter #(.NUM_CTX(NUM_CTX), .CTX_W(CTX_W), .NUM_ENG(1), .SIDEBAND_W(16)) u_arb_pwm (
     .clk_sys            (clk_sys),
     .rst_n              (rst_arb_n),
+    .soft_reset         (soft_reset),
     .ctx_cmd_valid      (seq_pwm_cmd_valid),
     .ctx_cmd_ready      (seq_pwm_cmd_ready),
     .ctx_cmd_engine_op  (seq_pwm_cmd_op),
@@ -707,6 +712,7 @@ module mcsa_core #(
   engine_arbiter #(.NUM_CTX(NUM_CTX), .CTX_W(CTX_W), .NUM_ENG(1), .SIDEBAND_W(16)) u_arb_k0 (
     .clk_sys            (clk_sys),
     .rst_n              (rst_arb_n),
+    .soft_reset         (soft_reset),
     .ctx_cmd_valid      (seq_k0_cmd_valid),
     .ctx_cmd_ready      (seq_k0_cmd_ready),
     .ctx_cmd_engine_op  (seq_k0_cmd_op),
@@ -741,6 +747,7 @@ module mcsa_core #(
   engine_arbiter #(.NUM_CTX(NUM_CTX), .CTX_W(CTX_W), .NUM_ENG(1), .SIDEBAND_W(16)) u_arb_k1 (
     .clk_sys            (clk_sys),
     .rst_n              (rst_arb_n),
+    .soft_reset         (soft_reset),
     .ctx_cmd_valid      (seq_k1_cmd_valid),
     .ctx_cmd_ready      (seq_k1_cmd_ready),
     .ctx_cmd_engine_op  (seq_k1_cmd_op),
@@ -775,6 +782,7 @@ module mcsa_core #(
   engine_arbiter #(.NUM_CTX(NUM_CTX), .CTX_W(CTX_W), .NUM_ENG(1), .SIDEBAND_W(16)) u_arb_aux (
     .clk_sys            (clk_sys),
     .rst_n              (rst_arb_n),
+    .soft_reset         (soft_reset),
     .ctx_cmd_valid      (seq_aux_cmd_valid),
     .ctx_cmd_ready      (seq_aux_cmd_ready),
     .ctx_cmd_engine_op  (seq_aux_cmd_op),
@@ -883,6 +891,9 @@ module mcsa_core #(
   assign host_aux_done_ctx_id    = aux_eng_done_ctx_id;
   assign host_aux_done_poly_fail = host_aux_owner_q && aux_eng_done_fail;
 
+  logic eng_soft_reset;
+  assign eng_soft_reset = |soft_reset;
+
   always_ff @(posedge clk_sys or negedge rst_n) begin
     if (!rst_n) begin
       core_idle_q      <= 1'b0;
@@ -890,8 +901,14 @@ module mcsa_core #(
       arb_k1_owner_q   <= 1'b0;
       host_aux_owner_q <= 1'b0;
       arb_aux_owner_q  <= 1'b0;
+    end else if (eng_soft_reset) begin
+      core_idle_q      <= 1'b0;
+      host_k1_owner_q  <= 1'b0;
+      arb_k1_owner_q   <= 1'b0;
+      host_aux_owner_q <= 1'b0;
+      arb_aux_owner_q  <= 1'b0;
     end else begin
-      core_idle_q <= (&job_ready) && !(|(job_valid & job_ready)) && !(|soft_reset);
+      core_idle_q <= (&job_ready) && !(|(job_valid & job_ready));
 
       if (k1_eng_cmd_valid && k1_eng_cmd_ready) begin
         host_k1_owner_q <= k1_sel_host;
@@ -920,6 +937,7 @@ module mcsa_core #(
   ) u_ntt (
     .clk_sys        (clk_sys),
     .rst_n          (rst_ntt_n),
+    .soft_reset     (eng_soft_reset),
     .cmd_valid      (ntt_eng_cmd_valid),
     .cmd_ready      (ntt_eng_cmd_ready),
     .cmd_ctx_id     (ntt_eng_cmd_ctx_id),
@@ -957,6 +975,7 @@ module mcsa_core #(
   ) u_pwm (
     .clk_sys        (clk_sys),
     .rst_n          (rst_pwm_n),
+    .soft_reset     (eng_soft_reset),
     .cmd_valid      (pwm_eng_cmd_valid),
     .cmd_ready      (pwm_eng_cmd_ready),
     .cmd_ctx_id     (pwm_eng_cmd_ctx_id),
@@ -998,6 +1017,7 @@ module mcsa_core #(
   ) u_k0 (
     .clk_sys            (clk_sys),
     .rst_n              (rst_k0_n),
+    .soft_reset         (eng_soft_reset),
     .s_axis_tdata       (s_axis_tdata),
     .s_axis_tkeep       (s_axis_tkeep),
     .s_axis_tvalid      (s_axis_tvalid),
@@ -1048,6 +1068,7 @@ module mcsa_core #(
   ) u_k1 (
     .clk_sys        (clk_sys),
     .rst_n          (rst_k1_n),
+    .soft_reset     (eng_soft_reset),
     .cmd_valid      (k1_eng_cmd_valid),
     .cmd_ready      (k1_eng_cmd_ready),
     .cmd_ctx_id     (k1_eng_cmd_ctx_id),
@@ -1086,6 +1107,7 @@ module mcsa_core #(
   ) u_aux (
     .clk_sys        (clk_sys),
     .rst_n          (rst_aux_n),
+    .soft_reset     (eng_soft_reset),
     .cmd_valid      (aux_eng_cmd_valid),
     .cmd_ready      (aux_eng_cmd_ready),
     .cmd_ctx_id     (aux_eng_cmd_ctx_id),
@@ -1132,6 +1154,7 @@ module mcsa_core #(
   ) u_packer (
     .clk_sys        (clk_sys),
     .rst_n          (rst_pack_n),
+    .soft_reset     (eng_soft_reset),
     .cmd_valid      (pack_cmd_valid),
     .cmd_ready      (pack_cmd_ready),
     .cmd_ctx_id     (pack_cmd_ctx_id),

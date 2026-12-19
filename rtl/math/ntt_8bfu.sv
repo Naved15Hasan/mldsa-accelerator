@@ -16,6 +16,7 @@ module ntt_8bfu #(
 ) (
   input  logic                clk_sys,
   input  logic                rst_n,
+  input  logic                soft_reset,
 
   // Compute Command / Done Bus (exec_cmd_if-compatible)
   input  logic                cmd_valid,
@@ -473,69 +474,176 @@ module ntt_8bfu #(
     end
   end
 
-  always_ff @(posedge clk_sys or negedge rst_n) begin
-    if (!rst_n) begin
+  // Combinational lookahead for decoupled memory request & BRAM read addresses
+  slot_state_e c_post_slot0, c_post_slot1;
+  logic        c_post_store_ptr, c_post_load_ptr;
+  logic [5:0]  c_nxt_load_req_cnt;
+  logic [5:0]  c_nxt_st_wr_idx;
+  logic [4:0]  c_nxt_fifo_cnt;
+  logic [4:0]  c_post_ld_req_cnt5, c_post_st_wr_idx5;
+  logic        c_ld_req_fire;
+  logic        c_nxt_fifo_nonempty;
+  logic        c_post_fifo_nonempty;
+  logic        c_post_load_done;
+  logic        c_assume_pop, c_assume_ld, c_post_fin_store;
+  logic        c_post_req_st, c_post_req_ld;
+  logic [3:0]  c_post_fifo_rptr;
+  logic        c_nxt_ex_slot, c_nxt_ex_intt;
+  logic [2:0]  c_nxt_ex_stage;
+  logic [3:0]  c_nxt_ex_cyc;
+  logic        c_nxt_s0_st_rd, c_nxt_s1_st_rd;
+  logic [4:0]  c_nxt_st_raddr;
+
+  always_comb begin
+    c_post_slot0       = slot_state[0];
+    c_post_slot1       = slot_state[1];
+    c_post_store_ptr   = store_ptr;
+    c_post_load_ptr    = load_ptr;
+    c_nxt_load_req_cnt = load_req_cnt;
+    c_nxt_st_wr_idx    = st_wr_idx;
+    c_nxt_fifo_cnt     = fifo_cnt;
+    c_ld_req_fire      = !req_st_q && req_ld_q && mem_req_ready;
+    c_assume_pop       = req_st_q;
+    c_assume_ld        = !req_st_q && req_ld_q;
+    c_post_fin_store   = store_active && c_assume_pop && st_wr_last_q;
+    c_post_st_wr_idx5  = (store_active && c_assume_pop)
+                         ? (c_post_fin_store ? 5'd0 : (st_wr_idx[4:0] + 5'd1))
+                         : st_wr_idx[4:0];
+    c_post_ld_req_cnt5 = ((slot_state[load_ptr] == SLOT_LOAD) && c_assume_ld)
+                         ? (load_req_cnt[4:0] + 5'd1)
+                         : load_req_cnt[4:0];
+    c_post_load_done   = load_req_cnt[5] ||
+                         ((slot_state[load_ptr] == SLOT_LOAD) && c_assume_ld && ld_req_last_q);
+
+    if (slot_state[load_ptr] == SLOT_LOAD) begin
+      if (c_ld_req_fire) begin
+        c_nxt_load_req_cnt = load_req_cnt + 6'd1;
+      end
+      if (mem_rvalid && (load_rsp_cnt == 6'd31)) begin
+        if (load_ptr == 1'b0) c_post_slot0 = SLOT_READY;
+        else                  c_post_slot1 = SLOT_READY;
+        c_post_load_ptr    = ~load_ptr;
+        c_post_ld_req_cnt5 = 5'd0;
+        c_post_load_done   = 1'b0;
+        c_nxt_load_req_cnt = 6'd0;
+      end
+    end
+
+    if (pipe_v[8] && (pipe_s[8] == 3'd7) && (pipe_c[8] == 4'd15)) begin
+      if (pipe_slot[8] == 1'b0) c_post_slot0 = SLOT_STORE;
+      else                      c_post_slot1 = SLOT_STORE;
+    end
+
+    c_nxt_ex_slot  = exec_ptr;
+    c_nxt_ex_stage = exec_stage;
+    c_nxt_ex_cyc   = exec_cyc;
+    if (exec_issuing) begin
+      if (!exec_gap) begin
+        if (exec_cyc == 4'd15) begin
+          if (exec_stage == 3'd7) begin
+            if (exec_ptr == 1'b0) c_post_slot0 = SLOT_DRAIN;
+            else                  c_post_slot1 = SLOT_DRAIN;
+            c_nxt_ex_slot  = ~exec_ptr;
+            if (slot_state[~exec_ptr] == SLOT_READY) begin
+              if (~exec_ptr == 1'b0) c_post_slot0 = SLOT_EXEC;
+              else                   c_post_slot1 = SLOT_EXEC;
+              c_nxt_ex_stage = 3'd0;
+              c_nxt_ex_cyc   = 4'd0;
+            end
+          end else begin
+            c_nxt_ex_stage = exec_stage + 3'd1;
+            c_nxt_ex_cyc   = 4'd0;
+          end
+        end else begin
+          c_nxt_ex_cyc = exec_cyc + 4'd1;
+        end
+      end
+    end else if (exec_start_next) begin
+      if (exec_next_slot == 1'b0) c_post_slot0 = SLOT_EXEC;
+      else                        c_post_slot1 = SLOT_EXEC;
+      c_nxt_ex_slot  = exec_next_slot;
+      c_nxt_ex_stage = 3'd0;
+      c_nxt_ex_cyc   = 4'd0;
+    end
+    c_nxt_ex_intt = slot_is_intt[c_nxt_ex_slot];
+
+    begin
+      logic       nxt_slot0_store, nxt_slot1_store, nxt_real_sptr;
+      /* verilator lint_off UNUSED */
+      logic [4:0] nxt_real_st_rd_idx;
+      /* verilator lint_on UNUSED */
+      nxt_slot0_store    = ((slot_state[0] == SLOT_STORE) && !(fin_store_q && (store_ptr == 1'b0))) ||
+                           (pipe_v[8] && (pipe_s[8] == 3'd7) && (pipe_c[8] == 4'd15) && (pipe_slot[8] == 1'b0));
+      nxt_slot1_store    = ((slot_state[1] == SLOT_STORE) && !(fin_store_q && (store_ptr == 1'b1))) ||
+                           (pipe_v[8] && (pipe_s[8] == 3'd7) && (pipe_c[8] == 4'd15) && (pipe_slot[8] == 1'b1));
+      nxt_real_sptr      = fin_store_q ? ~store_ptr : store_ptr;
+      c_nxt_s0_st_rd     = nxt_real_sptr ? 1'b0 : nxt_slot0_store;
+      c_nxt_s1_st_rd     = nxt_real_sptr ? nxt_slot1_store : 1'b0;
+      nxt_real_st_rd_idx = fin_store_q ? 5'd0 : ((store_active && do_st_rd) ? (st_rd_idx + 5'd1) : st_rd_idx);
+      c_nxt_st_raddr     = {1'b0, nxt_real_st_rd_idx[4:1]};
+    end
+
+    c_nxt_fifo_nonempty = fifo_nonempty_q;
+    if (!fin_store_q) begin
+      if (do_mem_pop) begin
+        c_nxt_st_wr_idx = st_wr_idx + 6'd1;
+      end
+      case ({do_fifo_push, do_mem_pop})
+        2'b10:   c_nxt_fifo_cnt = fifo_cnt + 5'd1;
+        2'b01:   c_nxt_fifo_cnt = fifo_cnt - 5'd1;
+        default: c_nxt_fifo_cnt = fifo_cnt;
+      endcase
+      c_nxt_fifo_nonempty = do_fifo_push || (do_mem_pop ? (|fifo_cnt[4:1]) : fifo_nonempty_q);
+    end
+
+    if (c_post_fin_store) begin
+      if (store_ptr == 1'b0) c_post_slot0 = SLOT_EMPTY;
+      else                   c_post_slot1 = SLOT_EMPTY;
+      c_post_store_ptr = ~store_ptr;
+    end
+
+    c_post_fifo_nonempty = (!c_post_fin_store) &&
+                           (do_fifo_push || (c_assume_pop ? (|fifo_cnt[4:1]) : fifo_nonempty_q));
+    c_post_req_st        = ((c_post_store_ptr ? c_post_slot1 : c_post_slot0) == SLOT_STORE) &&
+                           c_post_fifo_nonempty;
+    c_post_req_ld        = ((c_post_load_ptr  ? c_post_slot1 : c_post_slot0) == SLOT_LOAD) &&
+                           !c_post_load_done;
+    c_post_fifo_rptr     = c_assume_pop ? (fifo_rptr + 4'd1) : fifo_rptr;
+  end
+
+  // Control FSM, valid flags & pointers (synchronous reset only)
+  always_ff @(posedge clk_sys) begin
+    if (!rst_n || soft_reset) begin
       for (int s = 0; s < 2; s++) begin
-        slot_state[s]    <= SLOT_EMPTY;
-        slot_ctx_id[s]   <= '0;
-        slot_is_intt[s]  <= 1'b0;
-        slot_src_bank[s]  <= 4'd0;
-        slot_src_slice[s] <= 4'd0;
-        slot_src_poly[s]  <= 6'd0;
-        slot_dst_bank[s]  <= 4'd0;
-        slot_dst_slice[s] <= 4'd0;
-        slot_dst_poly[s]  <= 6'd0;
+        slot_state[s] <= SLOT_EMPTY;
       end
-      cmd_ptr        <= 1'b0;
-      load_ptr       <= 1'b0;
-      exec_ptr       <= 1'b0;
-      store_ptr      <= 1'b0;
+      cmd_ptr         <= 1'b0;
+      load_ptr        <= 1'b0;
+      exec_ptr        <= 1'b0;
+      store_ptr       <= 1'b0;
 
-      load_req_cnt   <= 6'd0;
-      load_rsp_cnt   <= 6'd0;
+      load_req_cnt    <= 6'd0;
+      load_rsp_cnt    <= 6'd0;
 
-      exec_issuing   <= 1'b0;
-      exec_is_intt_q <= 1'b0;
-      exec_gap_cnt   <= 2'd0;
-      exec_stage     <= 3'd0;
-      exec_cyc       <= 4'd0;
+      exec_issuing    <= 1'b0;
+      exec_gap_cnt    <= 2'd0;
+      exec_stage      <= 3'd0;
+      exec_cyc        <= 4'd0;
       for (int i = 0; i < 9; i++) begin
-        pipe_v[i]       <= 1'b0;
-        pipe_slot[i]    <= 1'b0;
-        pipe_is_intt[i] <= 1'b0;
-        pipe_s[i]       <= 3'd0;
-        pipe_c[i]       <= 4'd0;
-      end
-      for (int r = 0; r < 8; r++) begin
-        pipe_bk0_0[r] <= 4'd0;
-        pipe_bk1_0[r] <= 4'd0;
-      end
-      for (int bk = 0; bk < 16; bk++) begin
-        pipe_slot0_bk_q[bk] <= 1'b0;
-        wb_waddr_q[bk]      <= 5'd0;
-        wb_r_q[bk]          <= 3'd0;
-        wb_half_q[bk]       <= 1'b0;
-        s0_bank_raddr_q[bk] <= 5'd0;
-        s1_bank_raddr_q[bk] <= 5'd0;
+        pipe_v[i] <= 1'b0;
       end
 
-      st_rd_idx      <= 5'd0;
-      st_rd_done_q   <= 1'b0;
-      st_wr_idx      <= 6'd0;
-      st_credits     <= 5'd16;
-      st_rd_v_d1     <= 1'b0;
-      st_rd_v_d2     <= 1'b0;
-      st_rd_v_d3     <= 1'b0;
-      st_rd_v_d4     <= 1'b0;
-      st_rd_w_d1     <= 5'd0;
-      for (int lane = 0; lane < 8; lane++) begin
-        st_raw_d2[lane]   <= 24'd0;
-        st_pre2q_d3[lane] <= 24'd0;
-      end
-      st_pack_d4     <= {WORD_W{1'b0}};
-      fifo_wptr      <= 4'd0;
-      fifo_rptr      <= 4'd0;
-      fifo_cnt       <= 5'd0;
+      st_rd_idx       <= 5'd0;
+      st_rd_done_q    <= 1'b0;
+      st_wr_idx       <= 6'd0;
+      st_credits      <= 5'd16;
+      st_rd_v_d1      <= 1'b0;
+      st_rd_v_d2      <= 1'b0;
+      st_rd_v_d3      <= 1'b0;
+      st_rd_v_d4      <= 1'b0;
+      fifo_wptr       <= 4'd0;
+      fifo_rptr       <= 4'd0;
+      fifo_cnt        <= 5'd0;
       req_st_q        <= 1'b0;
       req_ld_q        <= 1'b0;
       st_wr_last_q    <= 1'b0;
@@ -544,109 +652,26 @@ module ntt_8bfu #(
       fin_store_q     <= 1'b0;
       mem_req_vld_q   <= 1'b0;
       mem_slice_vld_q <= 4'd0;
-      mem_ctx_id_q    <= '0;
-      mem_bank_id_q  <= 4'd0;
-      mem_poly_idx_q <= 6'd0;
-      mem_word_idx_q <= 5'd0;
-      mem_wdata_q    <= {WORD_W{1'b0}};
 
-      done_valid     <= 1'b0;
-      done_ctx_id    <= '0;
-      poly_fail_flag <= 1'b0;
+      done_valid      <= 1'b0;
+      poly_fail_flag  <= 1'b0;
     end else begin
-      slot_state_e      post_slot0, post_slot1;
-      logic [CTX_W-1:0] post_ctx0, post_ctx1;
-      logic [3:0]       post_sb0,  post_sb1;
-      logic [3:0]       post_ss0,  post_ss1;
-      logic [3:0]       cmd_sb_slice;
-      logic [5:0]       post_sp0,  post_sp1;
-      logic [3:0]       post_db0,  post_db1;
-      logic [5:0]       post_dp0,  post_dp1;
-      logic             post_store_ptr, post_load_ptr;
-      logic [5:0]       nxt_load_req_cnt;
-      logic [5:0]       nxt_st_wr_idx;
-      logic [4:0]       nxt_fifo_cnt;
-      logic [4:0]       post_ld_req_cnt5, post_st_wr_idx5;
-      logic             ld_req_fire;
-      logic             nxt_fifo_nonempty;
-      logic             post_fifo_nonempty;
-      logic             post_load_done;
-      logic             assume_pop, assume_ld, post_fin_store;
-      logic             post_req_st;
-      logic             post_req_ld;
-
-      post_slot0       = slot_state[0];
-      post_slot1       = slot_state[1];
-      post_ctx0        = slot_ctx_id[0];
-      post_ctx1        = slot_ctx_id[1];
-      cmd_sb_slice     = ntt_bank_slice4(cmd_src_a_bank);
-      post_sb0         = slot_src_bank[0];
-      post_sb1         = slot_src_bank[1];
-      post_ss0         = slot_src_slice[0];
-      post_ss1         = slot_src_slice[1];
-      post_sp0         = slot_src_poly[0];
-      post_sp1         = slot_src_poly[1];
-      post_db0         = slot_dst_bank[0];
-      post_db1         = slot_dst_bank[1];
-      post_dp0         = slot_dst_poly[0];
-      post_dp1         = slot_dst_poly[1];
-      post_store_ptr   = store_ptr;
-      post_load_ptr    = load_ptr;
-      nxt_load_req_cnt = load_req_cnt;
-      nxt_st_wr_idx    = st_wr_idx;
-      nxt_fifo_cnt     = fifo_cnt;
-      ld_req_fire      = !req_st_q && req_ld_q && mem_req_ready;
-      assume_pop       = req_st_q;
-      assume_ld        = !req_st_q && req_ld_q;
-      post_fin_store   = store_active && assume_pop && st_wr_last_q;
-      post_st_wr_idx5  = (store_active && assume_pop)
-                         ? (post_fin_store ? 5'd0 : (st_wr_idx[4:0] + 5'd1))
-                         : st_wr_idx[4:0];
-      post_ld_req_cnt5 = ((slot_state[load_ptr] == SLOT_LOAD) && assume_ld)
-                         ? (load_req_cnt[4:0] + 5'd1)
-                         : load_req_cnt[4:0];
-      post_load_done   = load_req_cnt[5] ||
-                         ((slot_state[load_ptr] == SLOT_LOAD) && assume_ld && ld_req_last_q);
-
       done_valid     <= 1'b0;
       poly_fail_flag <= 1'b0;
 
-      // -----------------------------------------------------------------------
       // 1. Command Accept Worker (cmd_ptr)
-      //    Do NOT forward cmd_valid into post_slot0/1 so ctx_sequencer FSM never
-      //    drives mem_*_q combinational paths.
-      // -----------------------------------------------------------------------
-      if (cmd_ready) begin
-        slot_ctx_id[cmd_ptr]    <= cmd_ctx_id;
-        slot_is_intt[cmd_ptr]   <= cmd_engine_op[0];
-        slot_src_bank[cmd_ptr]  <= cmd_src_a_bank;
-        slot_src_slice[cmd_ptr] <= cmd_sb_slice;
-        slot_src_poly[cmd_ptr]  <= cmd_src_a_poly;
-        slot_dst_bank[cmd_ptr]  <= cmd_dst_bank;
-        slot_dst_slice[cmd_ptr] <= ntt_bank_slice4(cmd_dst_bank);
-        slot_dst_poly[cmd_ptr]  <= cmd_dst_poly;
-      end
       if (cmd_valid && cmd_ready) begin
-        slot_state[cmd_ptr]     <= SLOT_LOAD;
-        cmd_ptr                 <= ~cmd_ptr;
+        slot_state[cmd_ptr] <= SLOT_LOAD;
+        cmd_ptr             <= ~cmd_ptr;
       end
 
-      // -----------------------------------------------------------------------
       // 2. LOAD Worker (load_ptr)
-      // -----------------------------------------------------------------------
       if (slot_state[load_ptr] == SLOT_LOAD) begin
-        if (ld_req_fire) begin
-          nxt_load_req_cnt = load_req_cnt + 6'd1;
-          load_req_cnt <= nxt_load_req_cnt;
+        if (c_ld_req_fire) begin
+          load_req_cnt <= c_nxt_load_req_cnt;
         end
         if (mem_rvalid) begin
           if (load_rsp_cnt == 6'd31) begin
-            if (load_ptr == 1'b0) post_slot0 = SLOT_READY;
-            else                  post_slot1 = SLOT_READY;
-            post_load_ptr    = ~load_ptr;
-            post_ld_req_cnt5 = 5'd0;
-            post_load_done   = 1'b0;
-            nxt_load_req_cnt = 6'd0;
             slot_state[load_ptr] <= SLOT_READY;
             load_ptr             <= ~load_ptr;
             load_req_cnt         <= 6'd0;
@@ -657,197 +682,54 @@ module ntt_8bfu #(
         end
       end
 
-      // -----------------------------------------------------------------------
-      // 3. EXEC Worker (exec_ptr + 9-stage BFU pipeline)
-      // -----------------------------------------------------------------------
-      pipe_v[0]       <= exec_issuing && !exec_gap;
-      pipe_slot[0]    <= exec_ptr;
-      for (int bk = 0; bk < 16; bk++) begin
-        pipe_slot0_bk_q[bk] <= exec_ptr;
-      end
-      pipe_is_intt[0] <= slot_is_intt[exec_ptr];
-      pipe_s[0]       <= exec_stage;
-      pipe_c[0]       <= exec_cyc;
-      begin
-        logic       iss_intt;
-        logic [2:0] iss_b;
-        iss_intt = slot_is_intt[exec_ptr];
-        iss_b    = iss_intt ? exec_stage : (3'd7 - exec_stage);
-        for (int r = 0; r < 8; r++) begin
-          logic [7:0] idx0_0, idx1_0;
-          idx0_0        = calc_idx0(iss_intt, exec_stage, exec_cyc, r[2:0]);
-          idx1_0        = idx0_0 | (8'd1 << iss_b);
-          pipe_bk0_0[r] <= idx0_0[3:0] ^ idx0_0[7:4];
-          pipe_bk1_0[r] <= idx1_0[3:0] ^ idx1_0[7:4];
-        end
-      end
+      // 3. EXEC Worker (exec_ptr + pipe_v)
+      pipe_v[0] <= exec_issuing && !exec_gap;
       for (int i = 1; i < 9; i++) begin
-        pipe_v[i]       <= pipe_v[i-1];
-        pipe_slot[i]    <= pipe_slot[i-1];
-        pipe_is_intt[i] <= pipe_is_intt[i-1];
-        pipe_s[i]       <= pipe_s[i-1];
-        pipe_c[i]       <= pipe_c[i-1];
+        pipe_v[i] <= pipe_v[i-1];
       end
 
-      // Pre-decode pipe_*[8] write addresses & BFU mux selects 1 cycle early
-      begin
-        logic       n_wb_intt;
-        logic [2:0] n_wb_b;
-        logic [1:0] n_wb_k;
-        n_wb_intt = pipe_is_intt[7];
-        n_wb_b    = n_wb_intt ? pipe_s[7] : (3'd7 - pipe_s[7]);
-        n_wb_k    = n_wb_b[1:0];
-        for (int bk = 0; bk < 16; bk++) begin
-          logic [3:0] bk_u, n_hi, n_lo;
-          logic       n_half;
-          logic [2:0] n_r;
-          bk_u = bk[3:0];
-          if (!n_wb_b[2]) begin
-            n_hi   = pipe_c[7];
-            n_lo   = bk_u ^ n_hi;
-            n_half = n_lo[n_wb_k];
-          end else begin
-            n_half = bk_u[n_wb_k] ^ pipe_c[7][0];
-            case (n_wb_b)
-              3'd4:    n_hi = {pipe_c[7][3:1], n_half};
-              3'd5:    n_hi = {pipe_c[7][3:2], n_half, pipe_c[7][1]};
-              3'd6:    n_hi = n_wb_intt ? {pipe_c[7][3], n_half, pipe_c[7][1], pipe_c[7][2]}
-                                        : {pipe_c[7][2], n_half, pipe_c[7][1], pipe_c[7][3]};
-              default: n_hi = {n_half, pipe_c[7][1], pipe_c[7][2], pipe_c[7][3]};
-            endcase
-            n_lo = bk_u ^ n_hi;
-          end
-          case (n_wb_k)
-            2'd0: n_r = n_lo[3:1];
-            2'd1: n_r = {n_lo[3:2], n_lo[0]};
-            2'd2: n_r = {n_lo[3], n_lo[1:0]};
-            2'd3: n_r = n_lo[2:0];
-          endcase
-          wb_waddr_q[bk] <= {~pipe_s[7][0], n_hi};
-          wb_r_q[bk]     <= n_r;
-          wb_half_q[bk]  <= n_half;
-        end
-      end
-
-      // When Stage 7's final butterfly writes back at pipe_v[8], move that slot to STORE
       if (pipe_v[8] && (pipe_s[8] == 3'd7) && (pipe_c[8] == 4'd15)) begin
-        if (pipe_slot[8] == 1'b0) post_slot0 = SLOT_STORE;
-        else                      post_slot1 = SLOT_STORE;
         slot_state[pipe_slot[8]] <= SLOT_STORE;
       end
 
-      begin
-        logic       nxt_ex_slot, nxt_ex_intt;
-        logic [2:0] nxt_ex_stage;
-        logic [3:0] nxt_ex_cyc;
-        logic [2:0] nxt_rd_b;
-        logic [1:0] nxt_rd_k;
-        logic       nxt_slot0_store, nxt_slot1_store, nxt_real_sptr;
-        logic       nxt_s0_st_rd, nxt_s1_st_rd;
-        /* verilator lint_off UNUSED */
-        logic [4:0] nxt_real_st_rd_idx;
-        /* verilator lint_on UNUSED */
-        logic [4:0] nxt_st_raddr;
-
-        nxt_ex_slot  = exec_ptr;
-        nxt_ex_stage = exec_stage;
-        nxt_ex_cyc   = exec_cyc;
-
-        if (exec_issuing) begin
-          if (exec_gap) begin
-            exec_gap_cnt <= exec_gap_cnt - 2'd1;
-          end else if (exec_cyc == 4'd15) begin
-            if (exec_stage == 3'd7) begin
-              // Done issuing Stage 7: advance exec_ptr immediately if next slot is READY!
-              if (exec_ptr == 1'b0) post_slot0 = SLOT_DRAIN;
-              else                  post_slot1 = SLOT_DRAIN;
-              slot_state[exec_ptr] <= SLOT_DRAIN;
-              exec_ptr             <= ~exec_ptr;
-              nxt_ex_slot           = ~exec_ptr;
-              if (slot_state[~exec_ptr] == SLOT_READY) begin
-                if (~exec_ptr == 1'b0) post_slot0 = SLOT_EXEC;
-                else                   post_slot1 = SLOT_EXEC;
-                slot_state[~exec_ptr] <= SLOT_EXEC;
-                exec_issuing          <= 1'b1;
-                exec_gap_cnt          <= 2'd0;
-                exec_stage            <= 3'd0;
-                exec_cyc              <= 4'd0;
-                nxt_ex_stage           = 3'd0;
-                nxt_ex_cyc             = 4'd0;
-              end else begin
-                exec_issuing          <= 1'b0;
-              end
+      if (exec_issuing) begin
+        if (exec_gap) begin
+          exec_gap_cnt <= exec_gap_cnt - 2'd1;
+        end else if (exec_cyc == 4'd15) begin
+          if (exec_stage == 3'd7) begin
+            slot_state[exec_ptr] <= SLOT_DRAIN;
+            exec_ptr             <= ~exec_ptr;
+            if (slot_state[~exec_ptr] == SLOT_READY) begin
+              slot_state[~exec_ptr] <= SLOT_EXEC;
+              exec_issuing          <= 1'b1;
+              exec_gap_cnt          <= 2'd0;
+              exec_stage            <= 3'd0;
+              exec_cyc              <= 4'd0;
             end else begin
-              exec_stage   <= exec_stage + 3'd1;
-              exec_cyc     <= 4'd0;
-              nxt_ex_stage  = exec_stage + 3'd1;
-              nxt_ex_cyc    = 4'd0;
-              if ((!slot_is_intt[exec_ptr] && (exec_stage == 3'd1)) ||
-                  ( slot_is_intt[exec_ptr] && (exec_stage == 3'd6))) begin
-                exec_gap_cnt <= 2'd3;
-              end
+              exec_issuing          <= 1'b0;
             end
           end else begin
-            exec_cyc   <= exec_cyc + 4'd1;
-            nxt_ex_cyc  = exec_cyc + 4'd1;
+            exec_stage <= exec_stage + 3'd1;
+            exec_cyc   <= 4'd0;
+            if ((!slot_is_intt[exec_ptr] && (exec_stage == 3'd1)) ||
+                ( slot_is_intt[exec_ptr] && (exec_stage == 3'd6))) begin
+              exec_gap_cnt <= 2'd3;
+            end
           end
-        end else if (exec_start_next) begin
-          if (exec_next_slot == 1'b0) post_slot0 = SLOT_EXEC;
-          else                        post_slot1 = SLOT_EXEC;
-          slot_state[exec_next_slot] <= SLOT_EXEC;
-          exec_issuing               <= 1'b1;
-          exec_gap_cnt               <= 2'd0;
-          exec_stage                 <= 3'd0;
-          exec_cyc                   <= 4'd0;
-          nxt_ex_slot                 = exec_next_slot;
-          nxt_ex_stage                = 3'd0;
-          nxt_ex_cyc                  = 4'd0;
+        end else begin
+          exec_cyc <= exec_cyc + 4'd1;
         end
-
-        nxt_ex_intt     = slot_is_intt[nxt_ex_slot];
-        exec_is_intt_q <= nxt_ex_intt;
-
-        nxt_slot0_store    = ((slot_state[0] == SLOT_STORE) && !(fin_store_q && (store_ptr == 1'b0))) ||
-                             (pipe_v[8] && (pipe_s[8] == 3'd7) && (pipe_c[8] == 4'd15) && (pipe_slot[8] == 1'b0));
-        nxt_slot1_store    = ((slot_state[1] == SLOT_STORE) && !(fin_store_q && (store_ptr == 1'b1))) ||
-                             (pipe_v[8] && (pipe_s[8] == 3'd7) && (pipe_c[8] == 4'd15) && (pipe_slot[8] == 1'b1));
-        nxt_real_sptr      = fin_store_q ? ~store_ptr : store_ptr;
-        nxt_s0_st_rd       = nxt_real_sptr ? 1'b0 : nxt_slot0_store;
-        nxt_s1_st_rd       = nxt_real_sptr ? nxt_slot1_store : 1'b0;
-        nxt_real_st_rd_idx = fin_store_q ? 5'd0 : ((store_active && do_st_rd) ? (st_rd_idx + 5'd1) : st_rd_idx);
-        nxt_st_raddr       = {1'b0, nxt_real_st_rd_idx[4:1]};
-
-        nxt_rd_b = nxt_ex_intt ? nxt_ex_stage : (3'd7 - nxt_ex_stage);
-        nxt_rd_k = nxt_rd_b[1:0];
-        for (int bk = 0; bk < 16; bk++) begin
-          logic [3:0] bk_u, nxt_rd_hi;
-          logic       nxt_rd_half;
-          logic [4:0] nxt_ex_raddr;
-          bk_u = bk[3:0];
-          if (!nxt_rd_b[2]) begin
-            nxt_rd_hi = nxt_ex_cyc;
-          end else begin
-            nxt_rd_half = bk_u[nxt_rd_k] ^ nxt_ex_cyc[0];
-            case (nxt_rd_b)
-              3'd4:    nxt_rd_hi = {nxt_ex_cyc[3:1], nxt_rd_half};
-              3'd5:    nxt_rd_hi = {nxt_ex_cyc[3:2], nxt_rd_half, nxt_ex_cyc[1]};
-              3'd6:    nxt_rd_hi = nxt_ex_intt ? {nxt_ex_cyc[3], nxt_rd_half, nxt_ex_cyc[1], nxt_ex_cyc[2]}
-                                               : {nxt_ex_cyc[2], nxt_rd_half, nxt_ex_cyc[1], nxt_ex_cyc[3]};
-              default: nxt_rd_hi = {nxt_rd_half, nxt_ex_cyc[1], nxt_ex_cyc[2], nxt_ex_cyc[3]};
-            endcase
-          end
-          nxt_ex_raddr        = {nxt_ex_stage[0], nxt_rd_hi};
-          s0_bank_raddr_q[bk] <= nxt_s0_st_rd ? nxt_st_raddr : nxt_ex_raddr;
-          s1_bank_raddr_q[bk] <= nxt_s1_st_rd ? nxt_st_raddr : nxt_ex_raddr;
-        end
+      end else if (exec_start_next) begin
+        slot_state[exec_next_slot] <= SLOT_EXEC;
+        exec_issuing               <= 1'b1;
+        exec_gap_cnt               <= 2'd0;
+        exec_stage                 <= 3'd0;
+        exec_cyc                   <= 4'd0;
       end
 
-      // -----------------------------------------------------------------------
-      // 4. STORE Worker (store_ptr) — decoupled from combinational mem_req_ready
-      // -----------------------------------------------------------------------
+      // 4. STORE Worker (store_ptr)
       if (fin_store_q) begin
         done_valid            <= 1'b1;
-        done_ctx_id           <= slot_ctx_id[store_ptr];
         slot_state[store_ptr] <= SLOT_EMPTY;
         store_ptr             <= ~store_ptr;
         st_rd_done_q          <= 1'b0;
@@ -868,31 +750,14 @@ module ntt_8bfu #(
         if (store_active) begin
           st_rd_v_d1 <= do_st_rd;
           if (do_st_rd) begin
-            st_rd_w_d1 <= st_rd_idx;
-            st_rd_idx  <= st_rd_idx + 5'd1;
+            st_rd_idx <= st_rd_idx + 5'd1;
             if (st_rd_idx == 5'd31) begin
               st_rd_done_q <= 1'b1;
             end
           end
-
           st_rd_v_d2 <= st_rd_v_d1;
-          if (st_rd_v_d1) begin
-            for (int lane = 0; lane < 8; lane++) begin
-              st_raw_d2[lane] <= st_raw_comb[lane];
-            end
-          end
-
           st_rd_v_d3 <= st_rd_v_d2;
-          if (st_rd_v_d2) begin
-            for (int lane = 0; lane < 8; lane++) begin
-              st_pre2q_d3[lane] <= st_pre2q_comb[lane];
-            end
-          end
-
           st_rd_v_d4 <= st_rd_v_d3;
-          if (st_rd_v_d3) begin
-            st_pack_d4 <= store_pack_comb;
-          end
         end else begin
           st_rd_v_d1 <= 1'b0;
           st_rd_v_d2 <= 1'b0;
@@ -910,54 +775,162 @@ module ntt_8bfu #(
           fifo_wptr <= fifo_wptr + 4'd1;
         end
         if (do_mem_pop) begin
-          fifo_rptr     <= fifo_rptr + 4'd1;
-          nxt_st_wr_idx = st_wr_idx + 6'd1;
-          st_wr_idx     <= nxt_st_wr_idx;
+          fifo_rptr <= fifo_rptr + 4'd1;
+          st_wr_idx <= c_nxt_st_wr_idx;
         end
 
-        case ({do_fifo_push, do_mem_pop})
-          2'b10:   nxt_fifo_cnt = fifo_cnt + 5'd1;
-          2'b01:   nxt_fifo_cnt = fifo_cnt - 5'd1;
-          default: nxt_fifo_cnt = fifo_cnt;
-        endcase
-        fifo_cnt        <= nxt_fifo_cnt;
-        nxt_fifo_nonempty = do_fifo_push || (do_mem_pop ? (|fifo_cnt[4:1]) : fifo_nonempty_q);
-        fifo_nonempty_q <= nxt_fifo_nonempty;
-        st_wr_last_q    <= (nxt_st_wr_idx == 6'd31);
+        fifo_cnt        <= c_nxt_fifo_cnt;
+        fifo_nonempty_q <= c_nxt_fifo_nonempty;
+        st_wr_last_q    <= (c_nxt_st_wr_idx == 6'd31);
       end
 
-      if (post_fin_store) begin
-        if (store_ptr == 1'b0) post_slot0 = SLOT_EMPTY;
-        else                   post_slot1 = SLOT_EMPTY;
-        post_store_ptr = ~store_ptr;
-      end
-
-      // Decouple mem_req_ready to 1-LUT CE pin only (!mem_req_vld_q || mem_req_ready);
-      // post_* lookahead assumes active request handshakes, cutting 5 LUT levels in u_ntt.
-      post_fifo_nonempty = (!post_fin_store) &&
-                           (do_fifo_push || (assume_pop ? (|fifo_cnt[4:1]) : fifo_nonempty_q));
-      post_req_st        = ((post_store_ptr ? post_slot1 : post_slot0) == SLOT_STORE) &&
-                           post_fifo_nonempty;
-      post_req_ld        = ((post_load_ptr  ? post_slot1 : post_slot0) == SLOT_LOAD) &&
-                           !post_load_done;
-      ld_req_last_q   <= (nxt_load_req_cnt == 6'd31);
+      ld_req_last_q <= (c_nxt_load_req_cnt == 6'd31);
       if (!mem_req_vld_q || mem_req_ready) begin
-        logic [3:0] nxt_bank_c;
-        logic [3:0] post_fifo_rptr;
-        nxt_bank_c      = post_req_st ? (post_store_ptr ? post_db1  : post_db0)  : (post_load_ptr ? post_sb1  : post_sb0);
-        post_fifo_rptr  = assume_pop ? (fifo_rptr + 4'd1) : fifo_rptr;
-        req_st_q        <= post_req_st;
-        req_ld_q        <= post_req_ld;
-        mem_req_vld_q   <= post_req_st || post_req_ld;
-        mem_slice_vld_q <= post_req_st ? (post_store_ptr ? slot_dst_slice[1] : slot_dst_slice[0])
-                         : (post_req_ld ? (post_load_ptr  ? post_ss1          : post_ss0)          : 4'd0);
-        mem_ctx_id_q    <= post_req_st ? (post_store_ptr ? post_ctx1 : post_ctx0) : (post_load_ptr ? post_ctx1 : post_ctx0);
-        mem_bank_id_q   <= nxt_bank_c;
-        mem_poly_idx_q <= post_req_st ? (post_store_ptr ? post_dp1  : post_dp0)  : (post_load_ptr ? post_sp1  : post_sp0);
-        mem_word_idx_q <= post_req_st ? post_st_wr_idx5                          : post_ld_req_cnt5;
-        mem_wdata_q    <= (do_fifo_push && (post_fifo_rptr == fifo_wptr))
-                          ? st_pack_d4 : out_fifo[post_fifo_rptr];
+        req_st_q        <= c_post_req_st;
+        req_ld_q        <= c_post_req_ld;
+        mem_req_vld_q   <= c_post_req_st || c_post_req_ld;
+        mem_slice_vld_q <= c_post_req_st ? (c_post_store_ptr ? slot_dst_slice[1] : slot_dst_slice[0])
+                         : (c_post_req_ld ? (c_post_load_ptr  ? slot_src_slice[1] : slot_src_slice[0]) : 4'd0);
       end
+    end
+  end
+
+  // Datapath pipelines, descriptors, and BRAM/ROM address/data registers (unreset)
+  always_ff @(posedge clk_sys) begin
+    if (cmd_ready) begin
+      slot_ctx_id[cmd_ptr]    <= cmd_ctx_id;
+      slot_is_intt[cmd_ptr]   <= cmd_engine_op[0];
+      slot_src_bank[cmd_ptr]  <= cmd_src_a_bank;
+      slot_src_slice[cmd_ptr] <= ntt_bank_slice4(cmd_src_a_bank);
+      slot_src_poly[cmd_ptr]  <= cmd_src_a_poly;
+      slot_dst_bank[cmd_ptr]  <= cmd_dst_bank;
+      slot_dst_slice[cmd_ptr] <= ntt_bank_slice4(cmd_dst_bank);
+      slot_dst_poly[cmd_ptr]  <= cmd_dst_poly;
+    end
+
+    pipe_slot[0] <= exec_ptr;
+    for (int bk = 0; bk < 16; bk++) begin
+      pipe_slot0_bk_q[bk] <= exec_ptr;
+    end
+    pipe_is_intt[0] <= slot_is_intt[exec_ptr];
+    pipe_s[0]       <= exec_stage;
+    pipe_c[0]       <= exec_cyc;
+    begin
+      logic       iss_intt;
+      logic [2:0] iss_b;
+      iss_intt = slot_is_intt[exec_ptr];
+      iss_b    = iss_intt ? exec_stage : (3'd7 - exec_stage);
+      for (int r = 0; r < 8; r++) begin
+        logic [7:0] idx0_0, idx1_0;
+        idx0_0        = calc_idx0(iss_intt, exec_stage, exec_cyc, r[2:0]);
+        idx1_0        = idx0_0 | (8'd1 << iss_b);
+        pipe_bk0_0[r] <= idx0_0[3:0] ^ idx0_0[7:4];
+        pipe_bk1_0[r] <= idx1_0[3:0] ^ idx1_0[7:4];
+      end
+    end
+    for (int i = 1; i < 9; i++) begin
+      pipe_slot[i]    <= pipe_slot[i-1];
+      pipe_is_intt[i] <= pipe_is_intt[i-1];
+      pipe_s[i]       <= pipe_s[i-1];
+      pipe_c[i]       <= pipe_c[i-1];
+    end
+
+    begin
+      logic       n_wb_intt;
+      logic [2:0] n_wb_b;
+      logic [1:0] n_wb_k;
+      n_wb_intt = pipe_is_intt[7];
+      n_wb_b    = n_wb_intt ? pipe_s[7] : (3'd7 - pipe_s[7]);
+      n_wb_k    = n_wb_b[1:0];
+      for (int bk = 0; bk < 16; bk++) begin
+        logic [3:0] bk_u, n_hi, n_lo;
+        logic       n_half;
+        logic [2:0] n_r;
+        bk_u = bk[3:0];
+        if (!n_wb_b[2]) begin
+          n_hi   = pipe_c[7];
+          n_lo   = bk_u ^ n_hi;
+          n_half = n_lo[n_wb_k];
+        end else begin
+          n_half = bk_u[n_wb_k] ^ pipe_c[7][0];
+          case (n_wb_b)
+            3'd4:    n_hi = {pipe_c[7][3:1], n_half};
+            3'd5:    n_hi = {pipe_c[7][3:2], n_half, pipe_c[7][1]};
+            3'd6:    n_hi = n_wb_intt ? {pipe_c[7][3], n_half, pipe_c[7][1], pipe_c[7][2]}
+                                      : {pipe_c[7][2], n_half, pipe_c[7][1], pipe_c[7][3]};
+            default: n_hi = {n_half, pipe_c[7][1], pipe_c[7][2], pipe_c[7][3]};
+          endcase
+          n_lo = bk_u ^ n_hi;
+        end
+        case (n_wb_k)
+          2'd0: n_r = n_lo[3:1];
+          2'd1: n_r = {n_lo[3:2], n_lo[0]};
+          2'd2: n_r = {n_lo[3], n_lo[1:0]};
+          2'd3: n_r = n_lo[2:0];
+        endcase
+        wb_waddr_q[bk] <= {~pipe_s[7][0], n_hi};
+        wb_r_q[bk]     <= n_r;
+        wb_half_q[bk]  <= n_half;
+      end
+    end
+
+    exec_is_intt_q <= c_nxt_ex_intt;
+    begin
+      logic [2:0] nxt_rd_b;
+      logic [1:0] nxt_rd_k;
+      nxt_rd_b = c_nxt_ex_intt ? c_nxt_ex_stage : (3'd7 - c_nxt_ex_stage);
+      nxt_rd_k = nxt_rd_b[1:0];
+      for (int bk = 0; bk < 16; bk++) begin
+        logic [3:0] bk_u, nxt_rd_hi;
+        logic       nxt_rd_half;
+        logic [4:0] nxt_ex_raddr;
+        bk_u = bk[3:0];
+        if (!nxt_rd_b[2]) begin
+          nxt_rd_hi = c_nxt_ex_cyc;
+        end else begin
+          nxt_rd_half = bk_u[nxt_rd_k] ^ c_nxt_ex_cyc[0];
+          case (nxt_rd_b)
+            3'd4:    nxt_rd_hi = {c_nxt_ex_cyc[3:1], nxt_rd_half};
+            3'd5:    nxt_rd_hi = {c_nxt_ex_cyc[3:2], nxt_rd_half, c_nxt_ex_cyc[1]};
+            3'd6:    nxt_rd_hi = c_nxt_ex_intt ? {c_nxt_ex_cyc[3], nxt_rd_half, c_nxt_ex_cyc[1], c_nxt_ex_cyc[2]}
+                                               : {c_nxt_ex_cyc[2], nxt_rd_half, c_nxt_ex_cyc[1], c_nxt_ex_cyc[3]};
+            default: nxt_rd_hi = {nxt_rd_half, c_nxt_ex_cyc[1], c_nxt_ex_cyc[2], c_nxt_ex_cyc[3]};
+          endcase
+        end
+        nxt_ex_raddr        = {c_nxt_ex_stage[0], nxt_rd_hi};
+        s0_bank_raddr_q[bk] <= c_nxt_s0_st_rd ? c_nxt_st_raddr : nxt_ex_raddr;
+        s1_bank_raddr_q[bk] <= c_nxt_s1_st_rd ? c_nxt_st_raddr : nxt_ex_raddr;
+      end
+    end
+
+    if (fin_store_q) begin
+      done_ctx_id <= slot_ctx_id[store_ptr];
+    end else if (store_active) begin
+      if (do_st_rd) begin
+        st_rd_w_d1 <= st_rd_idx;
+      end
+      if (st_rd_v_d1) begin
+        for (int lane = 0; lane < 8; lane++) begin
+          st_raw_d2[lane] <= st_raw_comb[lane];
+        end
+      end
+      if (st_rd_v_d2) begin
+        for (int lane = 0; lane < 8; lane++) begin
+          st_pre2q_d3[lane] <= st_pre2q_comb[lane];
+        end
+      end
+      if (st_rd_v_d3) begin
+        st_pack_d4 <= store_pack_comb;
+      end
+    end
+
+    if (!mem_req_vld_q || mem_req_ready) begin
+      mem_ctx_id_q   <= c_post_req_st ? (c_post_store_ptr ? slot_ctx_id[1]   : slot_ctx_id[0])   : (c_post_load_ptr ? slot_ctx_id[1]   : slot_ctx_id[0]);
+      mem_bank_id_q  <= c_post_req_st ? (c_post_store_ptr ? slot_dst_bank[1] : slot_dst_bank[0]) : (c_post_load_ptr ? slot_src_bank[1] : slot_src_bank[0]);
+      mem_poly_idx_q <= c_post_req_st ? (c_post_store_ptr ? slot_dst_poly[1] : slot_dst_poly[0]) : (c_post_load_ptr ? slot_src_poly[1] : slot_src_poly[0]);
+      mem_word_idx_q <= c_post_req_st ? c_post_st_wr_idx5 : c_post_ld_req_cnt5;
+      mem_wdata_q    <= (do_fifo_push && (c_post_fifo_rptr == fifo_wptr))
+                        ? st_pack_d4 : out_fifo[c_post_fifo_rptr];
     end
   end
 

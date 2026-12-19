@@ -10,7 +10,9 @@
 
 module ntt_8bfu_mul_modq (
   input  logic        clk_sys,
+  /* verilator lint_off UNUSED */
   input  logic        rst_n,
+  /* verilator lint_on UNUSED */
   input  logic [23:0] a_in,     // Unsigned [0, 2q) < 2^24
   input  logic [22:0] b_in,     // Unsigned [0, q)  < 2^23
   output logic [23:0] res_out   // Unsigned [0, 2q)
@@ -182,12 +184,8 @@ module ntt_8bfu_mul_modq (
     .RSTP           (1'b0)
   );
 
-  always_ff @(posedge clk_sys or negedge rst_n) begin
-    if (!rst_n) begin
-      p0_lo_d1 <= 17'b0;
-    end else begin
-      p0_lo_d1 <= dsp0_p[16:0];
-    end
+  always_ff @(posedge clk_sys) begin
+    p0_lo_d1 <= dsp0_p[16:0];
   end
 
   assign prod = {dsp1_p[29:0], p0_lo_d1};
@@ -204,35 +202,21 @@ module ntt_8bfu_mul_modq (
   logic [29:0] m1_r;
   logic [29:0] p1_r;
 
-  always_ff @(posedge clk_sys or negedge rst_n) begin
-    if (!rst_n) begin
-      a0_r1    <= 24'b0;
-      b0_r1    <= 17'b0;
-      m0_r     <= 41'b0;
-      p0_r     <= 41'b0;
-      p0_lo_d1 <= 17'b0;
-      a1_r1    <= 24'b0;
-      a1_r2    <= 24'b0;
-      b1_r1    <= 6'b0;
-      b1_r2    <= 6'b0;
-      m1_r     <= 30'b0;
-      p1_r     <= 30'b0;
-    end else begin
-      // DSP0: 3-stage pipeline
-      a0_r1    <= a_in;
-      b0_r1    <= b_in[16:0];
-      m0_r     <= {17'b0, a0_r1} * {24'b0, b0_r1};
-      p0_r     <= m0_r;
-      p0_lo_d1 <= p0_r[16:0];
+  always_ff @(posedge clk_sys) begin
+    // DSP0: 3-stage pipeline
+    a0_r1    <= a_in;
+    b0_r1    <= b_in[16:0];
+    m0_r     <= {17'b0, a0_r1} * {24'b0, b0_r1};
+    p0_r     <= m0_r;
+    p0_lo_d1 <= p0_r[16:0];
 
-      // DSP1: 4-stage pipeline with PCIN >> 17 add
-      a1_r1    <= a_in;
-      b1_r1    <= b_in[22:17];
-      a1_r2    <= a1_r1;
-      b1_r2    <= b1_r1;
-      m1_r     <= {6'b0, a1_r2} * {24'b0, b1_r2};
-      p1_r     <= m1_r + {6'b0, p0_r[40:17]};
-    end
+    // DSP1: 4-stage pipeline with PCIN >> 17 add
+    a1_r1    <= a_in;
+    b1_r1    <= b_in[22:17];
+    a1_r2    <= a1_r1;
+    b1_r2    <= b1_r1;
+    m1_r     <= {6'b0, a1_r2} * {24'b0, b1_r2};
+    p1_r     <= m1_r + {6'b0, p0_r[40:17]};
   end
 
   assign prod = {p1_r, p0_lo_d1};
@@ -305,14 +289,9 @@ module ntt_8bfu_mul_modq (
 
   assign u_next = ({1'b0, t_reg[22:0]} + {8'b0, t_reg[25:23], 13'b0}) - {21'b0, t_reg[25:23]};
 
-  always_ff @(posedge clk_sys or negedge rst_n) begin
-    if (!rst_n) begin
-      t_reg <= 26'b0;
-      u_reg <= 24'b0;
-    end else begin
-      t_reg <= t_next;
-      u_reg <= u_next;
-    end
+  always_ff @(posedge clk_sys) begin
+    t_reg <= t_next;
+    u_reg <= u_next;
   end
 
   assign res_out = u_reg;

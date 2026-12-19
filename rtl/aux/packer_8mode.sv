@@ -34,6 +34,7 @@ module packer_8mode #(
 ) (
   input  logic                clk_sys,
   input  logic                rst_n,
+  input  logic                soft_reset,
 
   // Compute Command / Done Bus (exec_cmd_if-compatible + 3-bit width mode)
   input  logic                cmd_valid,
@@ -404,6 +405,28 @@ module packer_8mode #(
       done_valid     <= 1'b0;
       done_ctx_id    <= '0;
       poly_fail_flag <= 1'b0;
+    end else if (soft_reset) begin
+      state           <= ST_IDLE;
+      acc             <= 88'd0;
+      bit_cnt         <= 7'd0;
+      beat_cnt        <= 7'd0;
+      coeff_cnt       <= 9'd0;
+      fail_accum      <= 1'b0;
+      s1_vld_q        <= 1'b0;
+      s1_last_q       <= 1'b0;
+      cur_word_valid  <= 1'b0;
+      prefetch_valid  <= 1'b0;
+      rd_inflight     <= 1'b0;
+      rd_word_idx     <= 6'd0;
+      wr_word_idx     <= 5'd0;
+      req_vld_q       <= 1'b0;
+      req_slice_vld_q <= 4'd0;
+      req_we_q        <= 1'b0;
+      unpack_wr_fin_q <= 1'b0;
+      out_tvalid_q    <= 1'b0;
+      out_tlast_q     <= 1'b0;
+      done_valid      <= 1'b0;
+      poly_fail_flag  <= 1'b0;
     end else begin
       done_valid <= 1'b0;
 

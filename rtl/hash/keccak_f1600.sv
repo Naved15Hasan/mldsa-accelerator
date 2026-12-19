@@ -14,6 +14,7 @@ module keccak_f1600 #(
 ) (
   input  logic        clk_sys,
   input  logic        rst_n,
+  input  logic        soft_reset,
 
   // Permutation control
   input  logic        init,         // Synchronous clear of 1600-bit state
@@ -189,8 +190,8 @@ module keccak_f1600 #(
   //   Using synchronous reset (!rst_n || init) on state_q lets Vivado pack init
   //   into the dedicated hardware SR pin of FDREs instead of ~2k extra LUTs.
   // ---------------------------------------------------------------------------
-  always_ff @(posedge clk_sys or negedge rst_n) begin
-    if (!rst_n) begin
+  always_ff @(posedge clk_sys) begin
+    if (!rst_n || soft_reset) begin
       perm_busy_q      <= 1'b0;
       perm_busy_cell_q <= 50'd0;
       round_q          <= 5'd0;
