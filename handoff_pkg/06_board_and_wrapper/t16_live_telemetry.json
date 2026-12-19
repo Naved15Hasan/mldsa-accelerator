@@ -1,0 +1,35 @@
+{
+  "port": "/dev/ttyUSB1",
+  "baud": 3000000,
+  "mode1_acvp": {
+    "keygen_passed": 3,
+    "siggen_passed": 3,
+    "sigver_passed": 6
+  },
+  "mode2_burst": {
+    "sign": {
+      "burst_done_cnt": 10000,
+      "mean_job_us": 361.191704,
+      "ops_per_sec": 2768.6128693587048,
+      "ntt_util_pct": 44.71494505864952,
+      "pwm_util_pct": 32.40753650680009,
+      "total_cyc": 541787556,
+      "ntt_busy": 242260008,
+      "pwm_busy": 175580000,
+      "spec_hits": 20000,
+      "elapsed_us": 3611917.04
+    },
+    "verify": {
+      "burst_done_cnt": 10000,
+      "mean_job_us": 76.28,
+      "ops_per_sec": 13109.596224436287,
+      "ntt_util_pct": 33.50812794965915,
+      "pwm_util_pct": 38.59465128474043,
+      "total_cyc": 114420000,
+      "ntt_busy": 38340000,
+      "pwm_busy": 44160000,
+      "spec_hits": 0,
+      "elapsed_us": 762800.0
+    }
+  }
+}
