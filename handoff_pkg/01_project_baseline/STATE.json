@@ -1,0 +1,33 @@
+{
+  "tasks": {},
+  "started_at": "2026-12-16T02:16:43Z",
+  "quota_window_start_ts": 1797624169.6711826,
+  "quota_window_start_5h_pct": 100.0,
+  "in_progress": null,
+  "last_updated": "2026-12-18T20:25:53Z",
+  "completed": [
+    "T01_PKG_ICD",
+    "T02_GOLDEN_MODEL",
+    "T03_NTT_8BFU",
+    "T04_PWM_8LANE",
+    "T05_KECCAK_MUGEN",
+    "T06_SAMPLERS",
+    "T07_PACKER_8MODE",
+    "T08_AUX_POLY_UNITS",
+    "T09_CTX_MEM_AND_ARBITER",
+    "T14_WRAPPER_UART_CSR_HPM",
+    "T10_FSM_KEYGEN_VERIFY",
+    "T11_FSM_SPEC_SIGN",
+    "T12_FULL_CORE_INTEGRATION",
+    "T13_PERF_AND_SOAK",
+    "T15_VIVADO_SYNTH_TIMING",
+    "T16_BITSTREAM_AND_DEMO_PKG"
+  ],
+  "total_turns": 34,
+  "retries": {
+    "T14_WRAPPER_UART_CSR_HPM": 2,
+    "T15_VIVADO_SYNTH_TIMING": 1
+  },
+  "failed": {},
+  "last_hints": {}
+}

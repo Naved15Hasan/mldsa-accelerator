@@ -1,0 +1,109 @@
+Copyright 1986-2022 Xilinx, Inc. All Rights Reserved. Copyright 2022-2024 Advanced Micro Devices, Inc. All Rights Reserved.
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+| Tool Version : Vivado v.2024.2 (lin64) Build 5239630 Fri Nov 08 22:34:34 MST 2024
+| Date         : Sat Dec 19 07:05:50 2026
+| Host         : RMP-RESEARCH4 running 64-bit Ubuntu 22.04.5 LTS
+| Command      : report_utilization -hierarchical -hierarchical_depth 3 -file /mnt/FPGA_DISK/naved/mcsa-lite-v2/handoff_pkg/04_vivado_reports/post_route_util_hier3.rpt
+| Design       : mcsa_nexys_top
+| Device       : xc7a100tcsg324-1
+| Speed File   : -1
+| Design State : Routed
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+Utilization Design Information
+
+Table of Contents
+-----------------
+1. Utilization by Hierarchy
+
+1. Utilization by Hierarchy
+---------------------------
+
++-------------------------------------------------------------------------------------------------------------------+--------------------------------------+------------+------------+---------+------+-------+--------+--------+------------+
+|                                                      Instance                                                     |                Module                | Total LUTs | Logic LUTs | LUTRAMs | SRLs |  FFs  | RAMB36 | RAMB18 | DSP Blocks |
++-------------------------------------------------------------------------------------------------------------------+--------------------------------------+------------+------------+---------+------+-------+--------+--------+------------+
+| mcsa_nexys_top                                                                                                    |                                (top) |      33809 |      32465 |    1132 |  212 | 24021 |     29 |      2 |         32 |
+|   (mcsa_nexys_top)                                                                                                |                                (top) |          3 |          3 |       0 |    0 |     2 |      0 |      0 |          0 |
+|   u_burst_gen                                                                                                     |                            burst_gen |         92 |         92 |       0 |    0 |    67 |      0 |      0 |          0 |
+|   u_core                                                                                                          |                            mcsa_core |      32182 |      30838 |    1132 |  212 | 21155 |     29 |      2 |         32 |
+|     (u_core)                                                                                                      |                            mcsa_core |         21 |         21 |       0 |    0 |    12 |      0 |      0 |          0 |
+|     gen_seq[0].u_seq                                                                                              |                        ctx_sequencer |        940 |        940 |       0 |    0 |   547 |      0 |      0 |          0 |
+|     u_aux                                                                                                         |                       aux_poly_units |       3746 |       3692 |      48 |    6 |  3552 |      0 |      0 |          0 |
+|     u_k0                                                                                                          |                         hash_keccak0 |       4960 |       4960 |       0 |    0 |  3518 |      0 |      0 |          0 |
+|       (u_k0)                                                                                                      |                         hash_keccak0 |       1402 |       1402 |       0 |    0 |    37 |      0 |      0 |          0 |
+|       u_k0_sponge                                                                                                 |                        keccak_sponge |       2768 |       2768 |       0 |    0 |  2060 |      0 |      0 |          0 |
+|       u_mu_gen                                                                                                    |                               mu_gen |        215 |        215 |       0 |    0 |   583 |      0 |      0 |          0 |
+|       u_rej_ntt_poly                                                                                              |                         rej_ntt_poly |        701 |        701 |       0 |    0 |   838 |      0 |      0 |          0 |
+|     u_k1                                                                                                          |                         hash_keccak1 |       5341 |       5325 |      16 |    0 |  3258 |      0 |      0 |          0 |
+|       (u_k1)                                                                                                      |                         hash_keccak1 |        999 |        983 |      16 |    0 |  1198 |      0 |      0 |          0 |
+|       u_k1_sponge                                                                                                 |        keccak_sponge__parameterized0 |       4346 |       4346 |       0 |    0 |  2060 |      0 |      0 |          0 |
+|     u_mem_pool                                                                                                    |                         ctx_mem_pool |       3017 |       3017 |       0 |    0 |  1482 |     26 |      2 |          0 |
+|       (u_mem_pool)                                                                                                |                         ctx_mem_pool |        490 |        490 |       0 |    0 |  1482 |      0 |      0 |          0 |
+|       gen_ctx_slice[0].u_slice                                                                                    |                   ctx_mem_pool_slice |       2172 |       2172 |       0 |    0 |     0 |     26 |      2 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[1].gen_rr8_main.u_rr8_addr_id                               |                    ctx_mem_rr8_split |          3 |          3 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[1].gen_rr8_main.u_rr8_ctrl                                  |                          ctx_mem_rr8 |         24 |         24 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[1].gen_wq_np.gen_wq[0].gen_wq_active.gen_wq_rr5.u_rr5_wq    |          ctx_mem_rr5__parameterized0 |         12 |         12 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[1].gen_wq_np.gen_wq[1].gen_wq_active.gen_wq_rr5.u_rr5_wq    |       ctx_mem_rr5__parameterized0_21 |         12 |         12 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[1].gen_wq_np.gen_wq[2].gen_wq_active.gen_wq_rr5.u_rr5_wq    |       ctx_mem_rr5__parameterized0_22 |         12 |         12 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[1].gen_wq_np.gen_wq[3].gen_wq_active.gen_wq_rr5.u_rr5_wq    |       ctx_mem_rr5__parameterized0_23 |         11 |         11 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[1].gen_wq_np.gen_wq[4].gen_wq_active.gen_wq_rr5.u_rr5_wq    |       ctx_mem_rr5__parameterized0_24 |         12 |         12 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[1].gen_wq_np.gen_wq[5].gen_wq_active.gen_wq_rr5.u_rr5_wq    |       ctx_mem_rr5__parameterized0_25 |         11 |         11 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[1].gen_wq_np.gen_wq[6].gen_wq_active.gen_wq_rr5.u_rr5_wq    |       ctx_mem_rr5__parameterized0_26 |         12 |         12 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[1].gen_wq_np.gen_wq[7].gen_wq_active.gen_wq_rr5.u_rr5_wq    |       ctx_mem_rr5__parameterized0_27 |         11 |         11 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[1].gen_wq_np.gen_wq[8].gen_wq_active.gen_wq_rr5.u_rr5_wq    |       ctx_mem_rr5__parameterized0_28 |         12 |         12 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[2].gen_rr5_main.u_rr5_ahih                                  |       ctx_mem_rr5__parameterized0_29 |         11 |         11 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[2].gen_rr5_main.u_rr5_ahil                                  |       ctx_mem_rr5__parameterized0_30 |         12 |         12 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[2].gen_rr5_main.u_rr5_alo                                   |       ctx_mem_rr5__parameterized0_31 |         12 |         12 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[2].gen_rr5_main.u_rr5_ctrl                                  |       ctx_mem_rr5__parameterized0_32 |         13 |         13 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[2].gen_wq_np.gen_wq[0].gen_wq_active.gen_wq_rr5.u_rr5_wq    |       ctx_mem_rr5__parameterized0_33 |         13 |         13 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[2].gen_wq_np.gen_wq[1].gen_wq_active.gen_wq_rr5.u_rr5_wq    |       ctx_mem_rr5__parameterized0_34 |         12 |         12 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[2].gen_wq_np.gen_wq[2].gen_wq_active.gen_wq_rr5.u_rr5_wq    |       ctx_mem_rr5__parameterized0_35 |         13 |         13 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[2].gen_wq_np.gen_wq[3].gen_wq_active.gen_wq_rr5.u_rr5_wq    |       ctx_mem_rr5__parameterized0_36 |         11 |         11 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[2].gen_wq_np.gen_wq[4].gen_wq_active.gen_wq_rr5.u_rr5_wq    |       ctx_mem_rr5__parameterized0_37 |         12 |         12 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[2].gen_wq_np.gen_wq[5].gen_wq_active.gen_wq_rr5.u_rr5_wq    |       ctx_mem_rr5__parameterized0_38 |         12 |         12 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[2].gen_wq_np.gen_wq[6].gen_wq_active.gen_wq_rr5.u_rr5_wq    |       ctx_mem_rr5__parameterized0_39 |         12 |         12 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[2].gen_wq_np.gen_wq[7].gen_wq_active.gen_wq_rr5.u_rr5_wq    |       ctx_mem_rr5__parameterized0_40 |         12 |         12 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[2].gen_wq_np.gen_wq[8].gen_wq_active.gen_wq_rr5.u_rr5_wq    |       ctx_mem_rr5__parameterized0_41 |         12 |         12 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[3].gen_ksm_hi_arb.u_rr8_ksmhi_id                            |    ctx_mem_rr8_split__parameterized0 |          3 |          3 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[3].gen_ksm_hi_arb.u_rr8_ksmhib_id                           | ctx_mem_rr8_split__parameterized0_42 |          3 |          3 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[3].gen_ksm_hi_arb.u_rr8_ksmlob_id                           | ctx_mem_rr8_split__parameterized0_43 |          3 |          3 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[3].gen_rr8_main.u_rr8_addr_id                               | ctx_mem_rr8_split__parameterized0_44 |          3 |          3 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[3].gen_rr8_main.u_rr8_ctrl                                  |          ctx_mem_rr8__parameterized0 |         35 |         35 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[3].gen_wq_np.gen_wq[0].gen_wq_active.gen_wq_rr8.u_rr8_wq_id | ctx_mem_rr8_split__parameterized0_45 |          3 |          3 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[3].gen_wq_np.gen_wq[1].gen_wq_active.gen_wq_rr8.u_rr8_wq_id | ctx_mem_rr8_split__parameterized0_46 |          3 |          3 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[3].gen_wq_np.gen_wq[2].gen_wq_active.gen_wq_rr8.u_rr8_wq_id | ctx_mem_rr8_split__parameterized0_47 |          3 |          3 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[3].gen_wq_np.gen_wq[3].gen_wq_active.gen_wq_rr8.u_rr8_wq_id | ctx_mem_rr8_split__parameterized0_48 |          3 |          3 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[3].gen_wq_np.gen_wq[4].gen_wq_active.gen_wq_rr8.u_rr8_wq_id | ctx_mem_rr8_split__parameterized0_49 |          3 |          3 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[3].gen_wq_np.gen_wq[5].gen_wq_active.gen_wq_rr8.u_rr8_wq_id |                 ctx_mem_rr8_split_50 |          3 |          3 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[3].gen_wq_np.gen_wq[6].gen_wq_active.gen_wq_rr8.u_rr8_wq_id |                 ctx_mem_rr8_split_51 |          3 |          3 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[3].gen_wq_np.gen_wq[7].gen_wq_active.gen_wq_rr8.u_rr8_wq_id |                 ctx_mem_rr8_split_52 |          3 |          3 |       0 |    0 |     0 |      0 |      0 |          0 |
+|       gen_multi_port_arb.gen_fast8_arb.gen_c[0].gen_s[3].gen_wq_np.gen_wq[8].gen_wq_active.gen_wq_rr8.u_rr8_wq_id |                 ctx_mem_rr8_split_53 |          3 |          3 |       0 |    0 |     0 |      0 |      0 |          0 |
+|     u_ntt                                                                                                         |                             ntt_8bfu |       9726 |       8889 |     636 |  201 |  5237 |      3 |      0 |         16 |
+|       (u_ntt)                                                                                                     |                             ntt_8bfu |       2159 |       1513 |     636 |   10 |  2247 |      0 |      0 |          0 |
+|       gen_bfu[0].u_bfu                                                                                            |                         ntt_8bfu_bfu |        857 |        833 |       0 |   24 |   331 |      0 |      0 |          2 |
+|       gen_bfu[1].u_bfu                                                                                            |                       ntt_8bfu_bfu_7 |        674 |        650 |       0 |   24 |   445 |      0 |      0 |          2 |
+|       gen_bfu[2].u_bfu                                                                                            |                       ntt_8bfu_bfu_8 |        663 |        640 |       0 |   23 |   331 |      0 |      0 |          2 |
+|       gen_bfu[3].u_bfu                                                                                            |                       ntt_8bfu_bfu_9 |       1479 |       1455 |       0 |   24 |   331 |      0 |      0 |          2 |
+|       gen_bfu[4].u_bfu                                                                                            |                      ntt_8bfu_bfu_10 |        665 |        641 |       0 |   24 |   331 |      0 |      0 |          2 |
+|       gen_bfu[5].u_bfu                                                                                            |                      ntt_8bfu_bfu_11 |        666 |        642 |       0 |   24 |   445 |      0 |      0 |          2 |
+|       gen_bfu[6].u_bfu                                                                                            |                      ntt_8bfu_bfu_12 |        665 |        641 |       0 |   24 |   445 |      0 |      0 |          2 |
+|       gen_bfu[7].u_bfu                                                                                            |                      ntt_8bfu_bfu_13 |       1905 |       1881 |       0 |   24 |   331 |      0 |      0 |          2 |
+|       u_tw_rom                                                                                                    |                      ntt_8bfu_tw_rom |          0 |          0 |       0 |    0 |     0 |      3 |      0 |          0 |
+|     u_packer                                                                                                      |                         packer_8mode |       1256 |       1256 |       0 |    0 |  1094 |      0 |      0 |          0 |
+|     u_pwm                                                                                                         |                            pwm_8lane |       3185 |       2748 |     432 |    5 |  2455 |      0 |      0 |         16 |
+|       (u_pwm)                                                                                                     |                            pwm_8lane |       1646 |       1209 |     432 |    5 |  1919 |      0 |      0 |          0 |
+|       gen_lane_mul[0].u_mul                                                                                       |                   pwm_8lane_mul_modq |        192 |        192 |       0 |    0 |    67 |      0 |      0 |          2 |
+|       gen_lane_mul[1].u_mul                                                                                       |                 pwm_8lane_mul_modq_0 |        193 |        193 |       0 |    0 |    67 |      0 |      0 |          2 |
+|       gen_lane_mul[2].u_mul                                                                                       |                 pwm_8lane_mul_modq_1 |        192 |        192 |       0 |    0 |    67 |      0 |      0 |          2 |
+|       gen_lane_mul[3].u_mul                                                                                       |                 pwm_8lane_mul_modq_2 |        192 |        192 |       0 |    0 |    67 |      0 |      0 |          2 |
+|       gen_lane_mul[4].u_mul                                                                                       |                 pwm_8lane_mul_modq_3 |        192 |        192 |       0 |    0 |    67 |      0 |      0 |          2 |
+|       gen_lane_mul[5].u_mul                                                                                       |                 pwm_8lane_mul_modq_4 |        192 |        192 |       0 |    0 |    67 |      0 |      0 |          2 |
+|       gen_lane_mul[6].u_mul                                                                                       |                 pwm_8lane_mul_modq_5 |        194 |        194 |       0 |    0 |    67 |      0 |      0 |          2 |
+|       gen_lane_mul[7].u_mul                                                                                       |                 pwm_8lane_mul_modq_6 |        192 |        192 |       0 |    0 |    67 |      0 |      0 |          2 |
+|   u_csr_hpm                                                                                                       |                         mcsa_csr_hpm |        388 |        388 |       0 |    0 |   539 |      0 |      0 |          0 |
+|   u_host_mmio                                                                                                     |                       mcsa_host_mmio |        819 |        819 |       0 |    0 |  2055 |      0 |      0 |          0 |
+|   u_uart_axi_bridge                                                                                               |                      uart_axi_bridge |        328 |        328 |       0 |    0 |   203 |      0 |      0 |          0 |
++-------------------------------------------------------------------------------------------------------------------+--------------------------------------+------------+------------+---------+------+-------+--------+--------+------------+
+* Note: The sum of lower-level cells may be larger than their parent cells total, due to cross-hierarchy LUT combining
+
+
