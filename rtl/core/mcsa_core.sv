@@ -147,7 +147,8 @@ module mcsa_core #(
   //   0               : Host / DMA
   //   1 .. NUM_CTX    : ctx_sequencer[0 .. NUM_CTX-1]
   //   NUM_CTX + 1     : ntt_8bfu
-  //   NUM_CTX + 2     : pwm_8lane
+  //   NUM_CTX + 2     : pwm_8lane (slice-parallel group port: 4 grp_* lanes, one
+  //                     per BRAM slice; the regular mem_* port slot is unused)
   //   NUM_CTX + 3     : hash_keccak0
   //   NUM_CTX + 4     : hash_keccak1
   //   NUM_CTX + 5     : aux_poly_units
@@ -187,6 +188,54 @@ module mcsa_core #(
   assign mem_wdata[0*WORD_W +: WORD_W]     = host_mem_wdata;
   assign host_mem_rdata                    = mem_rdata[0*WORD_W +: WORD_W];
   assign host_mem_rvalid                   = mem_rvalid[0];
+
+  // ---------------------------------------------------------------------------
+  // pwm_8lane Slice-Parallel Lanes (S2_06 Rank 3.2): lane s <-> BRAM slice s
+  //   A reads MAT_A (A*y/A*s1/A*z rows) or KSM (c_hat); B reads Y, W (Verify
+  //   t1) or KSM; D (MSUB_SH13 accumulator) reads the W slice only; W writes
+  //   the W slice (MATMUL rows, Verify) or KSM (c*s1, c*s2, c*t0).
+  // ---------------------------------------------------------------------------
+  localparam int         PWM_LANES   = 4;
+  localparam int         PWM_WR_LANE = 2; // all lanes drive the same W-stream wdata
+  localparam logic [3:0] PWM_A_LANES = 4'b1001;
+  localparam logic [3:0] PWM_B_LANES = 4'b1110;
+  localparam logic [3:0] PWM_D_LANES = 4'b0100;
+  localparam logic [3:0] PWM_W_LANES = 4'b1100;
+
+  logic [PWM_LANES-1:0]        pwm_mem_req_valid;
+  logic [PWM_LANES-1:0]        pwm_mem_req_ready;
+  logic [PWM_LANES-1:0]        pwm_mem_we;
+  logic [PWM_LANES*CTX_W-1:0]  pwm_mem_ctx_id;
+  logic [PWM_LANES*4-1:0]      pwm_mem_bank_id;
+  logic [PWM_LANES*6-1:0]      pwm_mem_poly_idx;
+  logic [PWM_LANES*5-1:0]      pwm_mem_word_idx;
+  logic [PWM_LANES*WORD_W-1:0] pwm_mem_wdata;
+  logic [PWM_LANES*WORD_W-1:0] pwm_mem_rdata;
+  logic [PWM_LANES-1:0]        pwm_mem_rvalid;
+
+  // Regular P_PWM pool port slot is unused (requests arrive via grp_* lanes)
+  assign mem_req_valid[P_PWM]                = 1'b0;
+  assign mem_we[P_PWM]                       = 1'b0;
+  assign mem_ctx_id[P_PWM*CTX_W +: CTX_W]    = {CTX_W{1'b0}};
+  assign mem_bank_id[P_PWM*4 +: 4]           = 4'd0;
+  assign mem_poly_idx[P_PWM*6 +: 6]          = 6'd0;
+  assign mem_word_idx[P_PWM*5 +: 5]          = 5'd0;
+  assign mem_wdata[P_PWM*WORD_W +: WORD_W]   = {WORD_W{1'b0}};
+  assign mem_slice_vld[P_PWM*4 +: 4]         = 4'd0;
+
+  /* verilator lint_off UNUSED */
+  logic _unused_pwm_port;
+  assign _unused_pwm_port = ^{mem_req_ready[P_PWM], mem_rvalid[P_PWM],
+                              mem_rdata[P_PWM*WORD_W +: WORD_W]};
+  logic [WORD_W-1:0] _unused_pwm_wdata;
+  always_comb begin
+    _unused_pwm_wdata = {WORD_W{1'b0}};
+    for (int l = 0; l < PWM_LANES; l++) begin
+      if (l != PWM_WR_LANE) _unused_pwm_wdata ^= pwm_mem_wdata[l*WORD_W +: WORD_W];
+    end
+  end
+  logic [3:0] _unused_pwm_slice_vld;
+  /* verilator lint_on UNUSED */
 
   // ---------------------------------------------------------------------------
   // rho_tag Cache Directory Wires
@@ -395,7 +444,8 @@ module mcsa_core #(
     .PORT_WR_HI_SLICE_MASK (CORE_PORT_WR_HI_SLICE_MASK),
     // Port 0 (host_mmio) pre-validates addresses at capture; all core ports are trusted
     .TRUSTED_PORT_MASK     ({NUM_MEM_PORTS{1'b1}}),
-    .PRE_SLICE_PORT_MASK   (CORE_PRE_SLICE_PORT_MASK)
+    .PRE_SLICE_PORT_MASK   (CORE_PRE_SLICE_PORT_MASK),
+    .GRP_PORT              (P_PWM)
   ) u_mem_pool (
     .clk_sys           (clk_sys),
     .rst_n             (rst_mem_n),
@@ -411,6 +461,16 @@ module mcsa_core #(
     .mem_rdata         (mem_rdata),
     .mem_rvalid        (mem_rvalid),
     .port_slice_vld_i  (mem_slice_vld),
+    .grp_req_valid     (pwm_mem_req_valid),
+    .grp_req_ready     (pwm_mem_req_ready),
+    .grp_we            (pwm_mem_we),
+    .grp_ctx_id        (pwm_mem_ctx_id),
+    .grp_bank_id       (pwm_mem_bank_id),
+    .grp_poly_idx      (pwm_mem_poly_idx),
+    .grp_word_idx      (pwm_mem_word_idx),
+    .grp_wdata         (pwm_mem_wdata[PWM_WR_LANE*WORD_W +: WORD_W]),
+    .grp_rdata         (pwm_mem_rdata),
+    .grp_rvalid        (pwm_mem_rvalid),
     .rho_chk_ctx_id    (pool_rho_chk_ctx_id),
     .rho_chk_val       (pool_rho_chk_val),
     .rho_chk_lvl       (pool_rho_chk_lvl),
@@ -967,11 +1027,16 @@ module mcsa_core #(
   );
 
   // ---------------------------------------------------------------------------
-  // Team 1 Engine 1: 8-Lane PWM / MAC / Verify (Port P_PWM)
+  // Team 1 Engine 1: 8-Lane PWM / MAC / Verify (4 slice lanes on group port P_PWM)
   // ---------------------------------------------------------------------------
   pwm_8lane #(
-    .CTX_W  (CTX_W),
-    .WORD_W (WORD_W)
+    .CTX_W         (CTX_W),
+    .WORD_W        (WORD_W),
+    .NUM_MEM_PORTS (PWM_LANES),
+    .A_PORT_MASK   (PWM_A_LANES),
+    .B_PORT_MASK   (PWM_B_LANES),
+    .D_PORT_MASK   (PWM_D_LANES),
+    .W_PORT_MASK   (PWM_W_LANES)
   ) u_pwm (
     .clk_sys        (clk_sys),
     .rst_n          (rst_pwm_n),
@@ -990,17 +1055,17 @@ module mcsa_core #(
     .done_valid     (pwm_eng_done_valid),
     .done_ctx_id    (pwm_eng_done_ctx_id),
     .poly_fail_flag (pwm_eng_done_fail),
-    .mem_req_valid  (mem_req_valid[P_PWM]),
-    .mem_req_ready  (mem_req_ready[P_PWM]),
-    .mem_we         (mem_we[P_PWM]),
-    .mem_ctx_id     (mem_ctx_id[P_PWM*CTX_W +: CTX_W]),
-    .mem_bank_id    (mem_bank_id[P_PWM*4 +: 4]),
-    .mem_poly_idx   (mem_poly_idx[P_PWM*6 +: 6]),
-    .mem_word_idx   (mem_word_idx[P_PWM*5 +: 5]),
-    .mem_wdata      (mem_wdata[P_PWM*WORD_W +: WORD_W]),
-    .mem_rdata      (mem_rdata[P_PWM*WORD_W +: WORD_W]),
-    .mem_rvalid     (mem_rvalid[P_PWM]),
-    .mem_slice_vld  (mem_slice_vld[P_PWM*4 +: 4]),
+    .mem_req_valid  (pwm_mem_req_valid),
+    .mem_req_ready  (pwm_mem_req_ready),
+    .mem_we         (pwm_mem_we),
+    .mem_ctx_id     (pwm_mem_ctx_id),
+    .mem_bank_id    (pwm_mem_bank_id),
+    .mem_poly_idx   (pwm_mem_poly_idx),
+    .mem_word_idx   (pwm_mem_word_idx),
+    .mem_wdata      (pwm_mem_wdata),
+    .mem_rdata      (pwm_mem_rdata),
+    .mem_rvalid     (pwm_mem_rvalid),
+    .mem_slice_vld  (_unused_pwm_slice_vld),
     .pwm_busy       (pwm_busy)
   );
 

@@ -61,3 +61,8 @@
 - [2026-12-23T14:34:01Z] BLOCKED S2_04_P2_BENCH_CI: gate_s2_04_p2_bench includes gate_t13_soak. Its ML-DSA-65 latency ceilings, which I did not change, are below what the current RTL deterministically takes: Sign 475us vs 5.10-attempt model 484.64us (s
 - [2026-12-23T14:39:12Z] WAIVED S2_04_P2_BENCH_CI by supervisor: only Option-A latency bounds missed (pre-P3 RTL); all functional + live-board checks green. Re-check after S2_08.
 - [2026-12-23T15:13:46Z] PASS S2_05_P3_AUX_PIPELINE (gate `make gate_s2_05_p3_aux`, rc=0, worker 30m05s, gate 3m36s)
+- [2026-12-23T15:36:27Z] QUOTA_WAIT S2_06_P3_PWM_MULTIPORT (1800s, retries preserved)
+- [2026-12-23T16:06:30Z] QUOTA_WAIT S2_06_P3_PWM_MULTIPORT (1800s, retries preserved)
+- [2026-12-23T16:36:33Z] QUOTA_WAIT S2_06_P3_PWM_MULTIPORT (1800s, retries preserved)
+- [2026-12-23T17:06:37Z] QUOTA_WAIT S2_06_P3_PWM_MULTIPORT (1800s, retries preserved)
+- [2026-12-23T18:47:40Z] PASS S2_06_P3_PWM_MULTIPORT (gate `make gate_s2_06_p3_pwm`, rc=0, worker 1h07m, gate 3m37s)
