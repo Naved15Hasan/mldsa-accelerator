@@ -10,10 +10,16 @@ Tests rtl/core/mcsa_core.sv (100% real Teams 1-4 RTL, zero behavioral stubs):
          Cold-A transitions (different rho or different sec_lvl -> cache_hit=0)
   3. 100% bit-exact cryptographic verification against golden/fips204_ref.py on all 1,000 jobs.
   4. Exact cycle-accurate latency telemetry @ 150 MHz (6.667 ns period) written to
-     logs/t13_soak_report.json, asserting SSOT Sec 5.2 ML-DSA-65 targets:
-       - Warm-A Sign mean latency   <= 105.0 us (~100 us)
-       - Warm-A Verify mean latency <=  22.0 us (~21 us)
-       - Cold-A KeyGen mean latency <=  42.0 us (~40 us)
+     logs/t13_soak_report.json and logs/s2_09_p3_scorecard.json, asserting the
+     Action Plan "Priority 3 Combined Nexys Target Scorecard" (S2_09_P3_SOAK_SCORECARD),
+     ML-DSA-65 @ 150 MHz:
+       - Warm-A Sign (FIPS 204 5.10-attempt mean)  140.0 .. 200.0 us
+       - Warm-A Verify mean                       <=  35.0 us (~30 us)
+       - Cold-A KeyGen mean                       <=  85.0 us (~77 us)
+       - Warm-A KeyGen mean                       <=  45.0 us (~38 us)
+     plus 100% bit-exactness (every one of the 1,000 jobs + every Warm-A Sign replay)
+     and the SSOT resource ceiling (exactly 32 DSP48E1, <= 44 BRAM36) audited
+     structurally on the elaborated mcsa_nexys_top netlist (Verilator --xml-only).
   5. Deterministic cycles-per-signing-attempt (Action Plan Rank 2.2):
        - Every Warm-A Sign job is replayed back-to-back on identical (sk, mu, rnd);
          the replay must reproduce the exact cycle count, kappa and signature
@@ -99,10 +105,17 @@ TOTAL_SOAK_JOBS = 1000
 DEFAULT_SHARDS = 20
 SOAK_SEED = 20261216
 
-# SSOT Section 5.2 Latency Targets (@ 150 MHz)
-TARGET_MLDSA65_WARM_SIGN_MEAN_US = 475.0   # ~95-105 us (~100 us)
-TARGET_MLDSA65_WARM_VERIFY_MEAN_US = 75.0  # ~21 us
-TARGET_MLDSA65_COLD_KEYGEN_MEAN_US = 155.0  # ~40 us
+# Action Plan "Priority 3 Combined Nexys Target Scorecard" (ML-DSA-65 @ 150 MHz).
+# Supersede the Sprint-1 Option-A bounds (475 / 75 / 155 us) waived in S2_04.
+TARGET_MLDSA65_WARM_SIGN_MODEL_MIN_US = 140.0  # 5.10-att mean band: 140-200 us (5,000-7,100 ops/s)
+TARGET_MLDSA65_WARM_SIGN_MODEL_MAX_US = 200.0
+TARGET_MLDSA65_WARM_VERIFY_MEAN_US = 35.0   # ~30 us (~33,000 ops/s)
+TARGET_MLDSA65_COLD_KEYGEN_MEAN_US = 85.0   # ~77 us (~13,000 ops/s)
+TARGET_MLDSA65_WARM_KEYGEN_MEAN_US = 45.0   # ~38 us (~26,000 ops/s)
+
+# SSOT Sec 2 / hardware law 5 resource ceiling (Sprint 1 budget, NUM_CTX=1 Nexys build)
+SSOT_DSP48E1_COUNT = 32      # 8 BFU x 2 cascaded DSP48E1 (NTT) + 8 lanes x 2 (PWM)
+SSOT_MAX_BRAM36 = 44
 
 # FIPS 204 Table 1 expected number of Sign rejection-loop repetitions
 FIPS204_EXPECTED_SIGN_ATTEMPTS = {"ML-DSA-44": 4.25, "ML-DSA-65": 5.10, "ML-DSA-87": 3.85}
@@ -749,6 +762,7 @@ async def cocotb_1000_job_soak_shard(dut):
     records: List[Dict[str, Any]] = []
     for item in plan:
         replay_cycles: Optional[int] = None
+        replay_bit_exact: Optional[bool] = None
         op = item["op"]
         lvl_code = item["lvl"]
         p = ref.get_params(lvl_code)
@@ -766,6 +780,8 @@ async def cocotb_1000_job_soak_shard(dut):
             sk_got = await drv.pack_sk(p)
             assert pk_got == pk, f"KeyGen pk mismatch on {p.name}"
             assert sk_got == sk, f"KeyGen sk mismatch on {p.name}"
+            golden_digest = hashlib.sha256(pk + sk).hexdigest()
+            hw_digest = hashlib.sha256(pk_got + sk_got).hexdigest()
             cached_rho_lvl = (rho, lvl_code)
             resident_sk_key = (item["xi_idx"], lvl_code)
 
@@ -800,6 +816,8 @@ async def cocotb_1000_job_soak_shard(dut):
                 assert spec_hits >= 1, f"Multi-attempt Sign (kappa={f_kappa}) must trigger Stage0 promotion"
             sig_got = await drv.pack_sig(p)
             assert sig_got == sig_exp, f"Sign mismatch on {p.name} job={item['job_id']}"
+            golden_digest = hashlib.sha256(sig_exp).hexdigest()
+            hw_digest = hashlib.sha256(sig_got).hexdigest()
             cached_rho_lvl = (rho, lvl_code)
 
             # Deterministic cycles/attempt: replay the identical Warm-A job (same sk,
@@ -822,6 +840,7 @@ async def cocotb_1000_job_soak_shard(dut):
                 sig_replay = await drv.pack_sig(p)
                 assert sig_replay == sig_exp, f"Sign replay mismatch on {p.name} job={item['job_id']}"
                 replay_cycles = r_cycles
+                replay_bit_exact = True
 
         else:  # OP_VERIFY
             m_prime = ref.build_pure_m_prime(item["msg"], item["ctx"])
@@ -855,6 +874,8 @@ async def cocotb_1000_job_soak_shard(dut):
             assert c_hit == expected_hit, (
                 f"Shard {shard_idx} job {item['job_id']} Verify cache_hit={c_hit}, expected={expected_hit}"
             )
+            golden_digest = hashlib.sha256(bytes([int(expected_valid)])).hexdigest()
+            hw_digest = hashlib.sha256(bytes([int(bool(v_valid))])).hexdigest()
             cached_rho_lvl = (rho, lvl_code)
 
         records.append(
@@ -872,6 +893,10 @@ async def cocotb_1000_job_soak_shard(dut):
                 "spec_hits": spec_hits,
                 "cycles": cycles,
                 "replay_cycles": replay_cycles,
+                "replay_bit_exact": replay_bit_exact,
+                "golden_sha256": golden_digest,
+                "hw_sha256": hw_digest,
+                "bit_exact": hw_digest == golden_digest,
                 "latency_us": cycles / CLK_FREQ_MHZ,
             }
         )
@@ -988,6 +1013,10 @@ def _run_shard(
     env["MCSA_SOAK_OUT_DIR"] = str(out_dir)
     env["PYTHONPATH"] = f"{REPO_ROOT}:{env.get('PYTHONPATH', '')}"
     results_path = sim_build / f"results_shard_{shard_idx:02d}.xml"
+    # Never let a stale results.xml from a previous run mask a sim that aborts at
+    # startup (Verilator 4.038 VPI scope quirk) -> false pass.
+    results_path.unlink(missing_ok=True)
+    (out_dir / f"shard_{shard_idx:02d}.json").unlink(missing_ok=True)
     env["COCOTB_RESULTS_FILE"] = str(results_path)
     run_cmd = [str(exe_path)]
     if dump_wave:
@@ -1096,8 +1125,200 @@ def _sign_attempt_model(all_records: List[Dict[str, Any]]) -> Tuple[Dict[str, An
     return model, errors
 
 
+# ---------------------------------------------------------------------------
+# Structural SSOT resource audit (32 DSP48E1, <= 44 BRAM36) on the elaborated
+# Nexys top-level (NUM_CTX=1 shipping configuration). Vivado is not run inside the
+# soak gate (rules/10); instead Verilator --xml-only elaborates mcsa_nexys_top with
+# all parameters/generates resolved and the audit counts:
+#   * DSP48E1: explicit DSP48E1 primitive instantiations (the SSOT mandates
+#     hand-instantiated cascaded DSP48E1 multipliers) x elaborated instance count.
+#   * BRAM36: every array tagged (* ram_style/rom_style = "block" *) mapped onto
+#     whole RAMB36E1 tiles at the widest aspect ratio that fits its depth
+#     (512x72 SDP .. 32Kx1), x elaborated instance count. This is an upper bound
+#     on what Vivado packs (it may also use RAMB18 halves).
+# A post-route utilization report is cross-checked as well when it is newer than
+# every RTL source (otherwise it is reported as stale and informational only).
+# ---------------------------------------------------------------------------
+_RAMB36_ASPECTS = ((512, 72), (1024, 36), (2048, 18), (4096, 9), (8192, 4), (16384, 2), (32768, 1))
+
+
+def _bram36_tiles(width: int, depth: int) -> int:
+    for max_depth, max_w in _RAMB36_ASPECTS:
+        if depth <= max_depth:
+            return -(-width // max_w)
+    return -(-depth // 32768) * width
+
+
+def _strip_sv_comments(text: str) -> str:
+    import re
+
+    text = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), text, flags=re.S)
+    return re.sub(r"//[^\n]*", "", text)
+
+
+def _sv_module_spans(text: str) -> List[Tuple[str, int, int]]:
+    import re
+
+    spans = []
+    for m in re.finditer(r"^\s*module\s+(\w+)", text, flags=re.M):
+        end = text.find("endmodule", m.end())
+        spans.append((m.group(1), m.start(), len(text) if end < 0 else end))
+    return spans
+
+
+def _xml_dtype_width_depth(dtypes: Dict[str, ET.Element], dtype_id: str) -> Tuple[int, int]:
+    """Return (element bit width, unpacked depth) of an elaborated Verilator dtype."""
+
+    def const_val(node: ET.Element) -> int:
+        name = node.get("name", "")
+        return int(name.split("'")[-1].lstrip("sh").replace("_", ""), 16) if "'" in name else int(name)
+
+    def basic_width(dt: ET.Element) -> int:
+        while dt.tag in ("refdtype", "typedefdtype") and dt.get("sub_dtype_id"):
+            dt = dtypes[dt.get("sub_dtype_id")]
+        if dt.tag == "basicdtype":
+            if dt.get("left") is None:
+                return 1
+            return abs(int(dt.get("left")) - int(dt.get("right"))) + 1
+        if dt.tag == "packarraydtype":
+            rng = dt.find("range")
+            consts = rng.findall("const")
+            n = abs(const_val(consts[0]) - const_val(consts[1])) + 1
+            return n * basic_width(dtypes[dt.get("sub_dtype_id")])
+        raise AssertionError(f"Unsupported dtype <{dt.tag}> in BRAM audit")
+
+    dt = dtypes[dtype_id]
+    depth = 1
+    while dt.tag == "unpackarraydtype":
+        consts = dt.find("range").findall("const")
+        depth *= abs(const_val(consts[0]) - const_val(consts[1])) + 1
+        dt = dtypes[dt.get("sub_dtype_id")]
+    return basic_width(dt), depth
+
+
+def _parse_post_route_util(util_rpt: Path) -> Optional[Dict[str, Any]]:
+    import re
+
+    if not util_rpt.exists():
+        return None
+    text = util_rpt.read_text(encoding="utf-8", errors="replace")
+    dsp = re.search(r"^\|\s*DSPs\s*\|\s*(\d+)", text, flags=re.M)
+    bram = re.search(r"^\|\s*Block RAM Tile\s*\|\s*([\d.]+)", text, flags=re.M)
+    if not (dsp and bram):
+        return None
+    rtl_mtime = max(f.stat().st_mtime for f in (REPO_ROOT / "rtl").rglob("*.sv"))
+    return {
+        "report": str(util_rpt.relative_to(REPO_ROOT)),
+        "dsp48e1": int(dsp.group(1)),
+        "bram36_tiles": float(bram.group(1)),
+        "fresh": util_rpt.stat().st_mtime >= rtl_mtime,
+    }
+
+
+def _resource_audit() -> Dict[str, Any]:
+    import re
+
+    xml_dir = REPO_ROOT / "sim_build" / "s2_09_resource_audit"
+    xml_dir.mkdir(parents=True, exist_ok=True)
+    xml_path = xml_dir / "mcsa_nexys_top.xml"
+    xml_path.unlink(missing_ok=True)
+    rtl = REPO_ROOT / "rtl"
+    subprocess.run(
+        [
+            "verilator", "--xml-only", "--xml-output", str(xml_path), "--sv",
+            "-Wno-fatal", "-Wno-lint", "-Wno-style",
+            f"-I{rtl / 'pkg'}", "-y", str(rtl / "core"), "-y", str(rtl / "math"),
+            "-y", str(rtl / "hash"), "-y", str(rtl / "aux"),
+            "--top-module", "mcsa_nexys_top",
+            str(rtl / "pkg" / "mcsa_pkg.sv"), *sorted(str(f) for f in (rtl / "top").glob("*.sv")),
+        ],
+        check=True,
+        cwd=xml_dir,
+        stdout=subprocess.DEVNULL,
+    )
+    root = ET.parse(xml_path).getroot()
+    files = {f.get("id"): f.get("filename") for f in root.iter("file")}
+    dtypes = {d.get("id"): d for d in root.find("netlist").find("typetable")}
+    modules = {m.get("name"): m for m in root.find("netlist").findall("module")}
+
+    # Elaborated instance counts per (parameterised) module name
+    inst_count: Dict[str, int] = {}
+    for cell in root.find("cells").iter("cell"):
+        inst_count[cell.get("submodname")] = inst_count.get(cell.get("submodname"), 0) + 1
+
+    # Source scan: DSP48E1 instantiations and block-RAM tagged declarations per module
+    src_dsp: Dict[str, int] = {}
+    src_bram: Dict[str, List[str]] = {}
+    attr_re = re.compile(r"\(\*\s*(?:ram|rom)_style\s*=\s*\"block\"\s*\*\)")
+    for fname in {m.get("fl")[: len(m.get("fl")) - len(m.get("fl").lstrip("abcdefghijklmnopqrstuvwxyz"))]
+                  for m in modules.values()}:
+        path = Path(files[fname])
+        text = _strip_sv_comments(path.read_text(encoding="utf-8"))
+        for mod, start, end in _sv_module_spans(text):
+            body = text[start:end]
+            src_dsp[mod] = len(re.findall(r"\bDSP48E1\s*(?:#\s*\(|\w+\s*\()", body))
+            names = []
+            for am in attr_re.finditer(body):
+                rest = [ln for ln in body[am.end():].splitlines() if ln.strip() and not ln.strip().startswith("`")]
+                decl = rest[0].split(";")[0].rstrip(", ")
+                decl = re.sub(r"\[[^\]]*\]", " ", decl)
+                names.append(decl.split()[-1])
+            src_bram[mod] = names
+
+    dsp_rows = []
+    bram_rows = []
+    for mname, mod in sorted(modules.items()):
+        orig = mod.get("origName")
+        n_inst = inst_count.get(mname, 0)
+        if n_inst == 0:
+            continue
+        if src_dsp.get(orig):
+            dsp_rows.append({"module": mname, "instances": n_inst, "dsp_per_inst": src_dsp[orig],
+                             "dsp48e1": n_inst * src_dsp[orig]})
+        mvars = {v.get("name"): v for v in mod.iter("var")}
+        for vname in src_bram.get(orig, []):
+            assert vname in mvars, f"BRAM audit: {orig}.{vname} not found in elaborated netlist"
+            width, depth = _xml_dtype_width_depth(dtypes, mvars[vname].get("dtype_id"))
+            if depth == 1:
+                # case-statement ROM on a registered output: depth = 2**|addr|
+                assert "addr" in mvars, f"BRAM audit: ROM {orig}.{vname} has no addr input"
+                aw, _ = _xml_dtype_width_depth(dtypes, mvars["addr"].get("dtype_id"))
+                depth = 1 << aw
+            tiles = _bram36_tiles(width, depth)
+            bram_rows.append({"module": mname, "memory": vname, "width": width, "depth": depth,
+                              "instances": n_inst, "bram36_per_inst": tiles, "bram36": n_inst * tiles})
+
+    return {
+        "method": "verilator --xml-only elaboration of mcsa_nexys_top (NUM_CTX=1)",
+        "dsp48e1_total": sum(r["dsp48e1"] for r in dsp_rows),
+        "dsp48e1_by_module": dsp_rows,
+        "bram36_upper_bound_total": sum(r["bram36"] for r in bram_rows),
+        "bram36_by_memory": bram_rows,
+        "post_route_crosscheck": _parse_post_route_util(REPO_ROOT / "logs" / "post_route_util.rpt"),
+    }
+
+
+def _assert_resource_budget(audit: Dict[str, Any]) -> None:
+    errs = []
+    if audit["dsp48e1_total"] != SSOT_DSP48E1_COUNT:
+        errs.append(f"structural DSP48E1 count {audit['dsp48e1_total']} != SSOT {SSOT_DSP48E1_COUNT}")
+    if audit["bram36_upper_bound_total"] > SSOT_MAX_BRAM36:
+        errs.append(f"structural BRAM36 upper bound {audit['bram36_upper_bound_total']} > SSOT {SSOT_MAX_BRAM36}")
+    pr = audit["post_route_crosscheck"]
+    if pr is not None and pr["fresh"]:
+        if pr["dsp48e1"] > SSOT_DSP48E1_COUNT:
+            errs.append(f"post-route DSP48E1 {pr['dsp48e1']} > SSOT {SSOT_DSP48E1_COUNT}")
+        if pr["bram36_tiles"] > SSOT_MAX_BRAM36:
+            errs.append(f"post-route BRAM36 tiles {pr['bram36_tiles']} > SSOT {SSOT_MAX_BRAM36}")
+    assert not errs, "SSOT resource ceiling violated:\n  - " + "\n  - ".join(errs)
+
+
 def test_t13_lint() -> None:
     _run_lint()
+
+
+def test_s2_09_resource_budget() -> None:
+    _assert_resource_budget(_resource_audit())
 
 
 def test_t13_1000_job_soak() -> None:
@@ -1142,6 +1363,13 @@ def test_t13_1000_job_soak() -> None:
             assert f"{lvl_name}:{op_name}:WARM_A" in summary, f"Missing warm-A coverage for {lvl_name}:{op_name}"
 
     attempt_model, determinism_errors = _sign_attempt_model(all_records)
+    resource_audit = _resource_audit()
+
+    # 100% bit-exactness scorecard (shard asserts already abort on the first mismatch;
+    # this re-derives the rate from the per-job hardware-vs-golden digests).
+    bit_exact_jobs = sum(1 for r in all_records if r["bit_exact"] and r["hw_sha256"] == r["golden_sha256"])
+    replay_rows = [r for r in all_records if r["replay_cycles"] is not None]
+    bit_exact_replays = sum(1 for r in replay_rows if r["replay_bit_exact"] is True)
 
     report_dir = REPO_ROOT / "logs"
     report_dir.mkdir(parents=True, exist_ok=True)
@@ -1152,12 +1380,18 @@ def test_t13_1000_job_soak() -> None:
         "warm_a_jobs": sum(1 for r in all_records if r["warm_a"]),
         "cold_a_jobs": sum(1 for r in all_records if not r["warm_a"]),
         "targets_us": {
-            "ML-DSA-65:SIGN:WARM_A_mean": TARGET_MLDSA65_WARM_SIGN_MEAN_US,
+            "ML-DSA-65:SIGN:WARM_A_model_mean_min": TARGET_MLDSA65_WARM_SIGN_MODEL_MIN_US,
+            "ML-DSA-65:SIGN:WARM_A_model_mean_max": TARGET_MLDSA65_WARM_SIGN_MODEL_MAX_US,
             "ML-DSA-65:VERIFY:WARM_A_mean": TARGET_MLDSA65_WARM_VERIFY_MEAN_US,
             "ML-DSA-65:KEYGEN:COLD_A_mean": TARGET_MLDSA65_COLD_KEYGEN_MEAN_US,
+            "ML-DSA-65:KEYGEN:WARM_A_mean": TARGET_MLDSA65_WARM_KEYGEN_MEAN_US,
         },
+        "bit_exact_jobs": bit_exact_jobs,
+        "bit_exact_replays": bit_exact_replays,
+        "replayed_jobs": len(replay_rows),
         "buckets": summary,
         "sign_cycles_per_attempt": attempt_model,
+        "resources": resource_audit,
     }
     report_path.write_text(json.dumps(report_payload, indent=2) + "\n", encoding="utf-8")
 
@@ -1187,29 +1421,81 @@ def test_t13_1000_job_soak() -> None:
         assert st["replayed_jobs"] == st["jobs"], f"{lvl_name} Warm-A Sign replay coverage incomplete"
         assert st["extra_cyc_per_rejected_attempt"] is not None, f"{lvl_name} Warm-A Sign has no multi-attempt jobs"
 
-    # Assert SSOT Section 5.2 latency targets @ 150 MHz (ML-DSA-65)
-    sg65_warm = summary["ML-DSA-65:SIGN:WARM_A"]["mean_us"]
+    # ------------------------------------------------------------------
+    # S2_09 Priority 3 Combined Nexys Target Scorecard (ML-DSA-65 @ 150 MHz)
+    # ------------------------------------------------------------------
+    sg65 = attempt_model["ML-DSA-65:SIGN:WARM_A"]
+    sg65_model = sg65["model_mean_us"]
+    sg65_sample = summary["ML-DSA-65:SIGN:WARM_A"]["mean_us"]
     vf65_warm = summary["ML-DSA-65:VERIFY:WARM_A"]["mean_us"]
     kg65_cold = summary["ML-DSA-65:KEYGEN:COLD_A"]["mean_us"]
+    kg65_warm = summary["ML-DSA-65:KEYGEN:WARM_A"]["mean_us"]
 
-    sg65_model = attempt_model["ML-DSA-65:SIGN:WARM_A"]["model_mean_us"]
+    def _row(metric: str, value: float, lo: Optional[float], hi: float, basis: str) -> Dict[str, Any]:
+        ok = value <= hi and (lo is None or value >= lo)
+        return {
+            "metric": metric,
+            "value_us": value,
+            "ops_per_s": round(1e6 / value, 1),
+            "target_min_us": lo,
+            "target_max_us": hi,
+            "basis": basis,
+            "pass": ok,
+        }
 
-    failures = []
-    if sg65_model > TARGET_MLDSA65_WARM_SIGN_MEAN_US:
-        failures.append(
-            f"ML-DSA-65 Warm-A Sign 5.10-attempt model mean {sg65_model:.2f} us > target "
-            f"{TARGET_MLDSA65_WARM_SIGN_MEAN_US:.1f} us"
-        )
-    if sg65_warm > TARGET_MLDSA65_WARM_SIGN_MEAN_US:
-        failures.append(
-            f"ML-DSA-65 Warm-A Sign mean {sg65_warm:.2f} us > target {TARGET_MLDSA65_WARM_SIGN_MEAN_US:.1f} us"
-        )
-    if vf65_warm > TARGET_MLDSA65_WARM_VERIFY_MEAN_US:
-        failures.append(
-            f"ML-DSA-65 Warm-A Verify mean {vf65_warm:.2f} us > target {TARGET_MLDSA65_WARM_VERIFY_MEAN_US:.1f} us"
-        )
-    if kg65_cold > TARGET_MLDSA65_COLD_KEYGEN_MEAN_US:
-        failures.append(
-            f"ML-DSA-65 Cold-A KeyGen mean {kg65_cold:.2f} us > target {TARGET_MLDSA65_COLD_KEYGEN_MEAN_US:.1f} us"
-        )
-    assert not failures, "SSOT Sec 5.2 latency targets missed:\n  - " + "\n  - ".join(failures)
+    scorecard_rows = [
+        _row("ML-DSA-65 Warm-A Sign (5.10-att mean)", sg65_model, TARGET_MLDSA65_WARM_SIGN_MODEL_MIN_US,
+             TARGET_MLDSA65_WARM_SIGN_MODEL_MAX_US,
+             f"base {sg65['base_cyc']} cyc + 4.10 x {sg65['extra_cyc_per_rejected_attempt']} cyc/rejected-att "
+             f"(n={sg65['jobs']}, sample mean {sg65_sample} us @ {sg65['sample_mean_attempts']} att)"),
+        _row("ML-DSA-65 Warm-A Verify", vf65_warm, None, TARGET_MLDSA65_WARM_VERIFY_MEAN_US,
+             f"sample mean, n={summary['ML-DSA-65:VERIFY:WARM_A']['count']}"),
+        _row("ML-DSA-65 Cold-A KeyGen", kg65_cold, None, TARGET_MLDSA65_COLD_KEYGEN_MEAN_US,
+             f"sample mean, n={summary['ML-DSA-65:KEYGEN:COLD_A']['count']}"),
+        _row("ML-DSA-65 Warm-A KeyGen", kg65_warm, None, TARGET_MLDSA65_WARM_KEYGEN_MEAN_US,
+             f"sample mean, n={summary['ML-DSA-65:KEYGEN:WARM_A']['count']}"),
+    ]
+    scorecard = {
+        "task": "S2_09_P3_SOAK_SCORECARD",
+        "clk_freq_mhz": CLK_FREQ_MHZ,
+        "total_jobs": len(all_records),
+        "bit_exact_jobs": bit_exact_jobs,
+        "bit_exact_pct": round(100.0 * bit_exact_jobs / len(all_records), 3),
+        "replayed_warm_a_sign_jobs": len(replay_rows),
+        "bit_exact_replays": bit_exact_replays,
+        "latency": scorecard_rows,
+        "resources": {
+            "dsp48e1": resource_audit["dsp48e1_total"],
+            "dsp48e1_required": SSOT_DSP48E1_COUNT,
+            "bram36_upper_bound": resource_audit["bram36_upper_bound_total"],
+            "bram36_max": SSOT_MAX_BRAM36,
+            "post_route_crosscheck": resource_audit["post_route_crosscheck"],
+        },
+    }
+    (report_dir / "s2_09_p3_scorecard.json").write_text(json.dumps(scorecard, indent=2) + "\n", encoding="utf-8")
+
+    print("\n=== S2_09 Priority 3 Combined Nexys Target Scorecard (ML-DSA-65 @ 150 MHz) ===")
+    print(f"  bit-exact jobs     {bit_exact_jobs}/{len(all_records)}  replays {bit_exact_replays}/{len(replay_rows)}")
+    for row in scorecard_rows:
+        band = (f"{row['target_min_us']:.0f}-{row['target_max_us']:.0f}" if row["target_min_us"] is not None
+                else f"<= {row['target_max_us']:.0f}")
+        print(f"  {row['metric']:40s} {row['value_us']:7.2f} us ({row['ops_per_s']:9.1f} ops/s)  "
+              f"target {band} us  {'PASS' if row['pass'] else 'FAIL'}")
+    print(f"  DSP48E1 {resource_audit['dsp48e1_total']} (== {SSOT_DSP48E1_COUNT})  "
+          f"BRAM36 <= {resource_audit['bram36_upper_bound_total']} (<= {SSOT_MAX_BRAM36})  "
+          f"post-route {resource_audit['post_route_crosscheck']}")
+
+    # 100% bit-exactness across all 1,000 jobs and every Warm-A Sign replay
+    assert bit_exact_jobs == TOTAL_SOAK_JOBS, f"Bit-exactness {bit_exact_jobs}/{TOTAL_SOAK_JOBS} jobs"
+    assert bit_exact_replays == len(replay_rows), f"Replay bit-exactness {bit_exact_replays}/{len(replay_rows)}"
+
+    # SSOT resource ceiling: exactly 32 DSP48E1, <= 44 BRAM36
+    _assert_resource_budget(resource_audit)
+
+    failures = [
+        f"{row['metric']} {row['value_us']:.2f} us outside target "
+        f"[{row['target_min_us']}, {row['target_max_us']}] us ({row['basis']})"
+        for row in scorecard_rows
+        if not row["pass"]
+    ]
+    assert not failures, "Priority 3 scorecard latency targets missed:\n  - " + "\n  - ".join(failures)
