@@ -799,6 +799,39 @@ def _assert_speculation_and_entropy_conservation(
             sa_b, sa_p = hb_calls[att * p.k + i]["sa"]
             assert sa_b == exp_w_bank and sa_p == i
 
+    _assert_rank33_ntt_structure(rig, p, num_attempts)
+
+
+def _assert_rank33_ntt_structure(rig: StubRig, p: ref.MLDSAParams, num_attempts: int) -> None:
+    """S2_07 Rank 3.3: y stays NTT-domain (no S1_INTT_Y); NTT(s1) runs once per Sign job;
+    ML-DSA-44/65 also cache NTT(s2) once per job and never write/restore time-domain keys."""
+    ntt = rig.ntt.calls
+    y_banks = (BANK_Y_PING, BANK_Y_PONG)
+    assert not any(c["op"] == NTT_OP_INV and c["sa"][0] in y_banks for c in ntt), \
+        "INTT on a Y bank: time-domain y must not be recomputed (S1_INTT_Y deleted)"
+
+    def _key_src(c: Dict[str, Any], base: int, cnt: int) -> bool:
+        return c["op"] == NTT_OP_FWD and c["sa"][0] == BANK_KEYS and base <= c["sa"][1] < base + cnt
+
+    s1_fwd = sorted(c["sa"][1] for c in ntt if _key_src(c, KEYS_S1_BASE, p.l))
+    assert s1_fwd == list(range(KEYS_S1_BASE, KEYS_S1_BASE + p.l)), "NTT(s1) must run once per Sign job"
+    s2_fwd = [c for c in ntt if _key_src(c, KEYS_S2_BASE, p.k)]
+    key_inv = [c for c in ntt if c["op"] == NTT_OP_INV and c["dst"][0] == BANK_KEYS]
+
+    if p.k * p.l < 56:  # ML-DSA-44/65: NTT-domain s1/s2 cached in free BANK_KEYS/BANK_SCRATCH slots
+        assert sorted(c["sa"][1] for c in s2_fwd) == list(range(KEYS_S2_BASE, KEYS_S2_BASE + p.k)), \
+            "NTT(s2) must run once per Sign job (cached across attempts)"
+        assert not key_inv, "No ST_SG_RESTORE_S1 INTT expected with cached NTT(s1)"
+        key_regions = [(KEYS_S1_BASE, p.l), (KEYS_S2_BASE, p.k), (KEYS_T0_BASE, p.k), (KEYS_T1_BASE, p.k)]
+        for c in ntt:
+            d_b, d_p = c["dst"]
+            if d_b == BANK_KEYS:
+                assert not any(b <= d_p < b + n for b, n in key_regions), \
+                    f"NTT wrote time-domain key slot KEYS[{d_p}]"
+    else:  # ML-DSA-87: in-place NTT(s1) + single 2-slot restore on accept, per-attempt NTT(s2)
+        assert sorted(c["dst"][1] for c in key_inv) == list(range(KEYS_S1_BASE, KEYS_S1_BASE + p.l))
+        assert len(s2_fwd) <= num_attempts * p.k
+
 
 # =============================================================================
 # Cocotb Test 1: Speculative Sign Across ML-DSA-44/65/87 (ACVP + Dumps + Warm-A)

@@ -21,6 +21,39 @@
 //                 * Polynomial-granular poly_fail_flag early abort on z, r0,
 //                   ct0, MakeHint, and total hint-weight check.
 //               - Deterministic 2-cycle BRAM read latency on BANK_META reads.
+//
+//               S2_07 (Action Plan Rank 3.3) NTT 2-slot issue + Sign NTT cuts:
+//               - ntt_8bfu is driven through a 2-deep in-order tag FIFO
+//                 ({owner, fwd/inv} per slot; owners S1/S0/PREP/DROP), so the
+//                 engine's built-in 2-slot LOAD/EXEC/STORE overlap runs at its
+//                 129 cyc/poly rate. NTT commands pass through a registered
+//                 command stage (loaded only while the FIFO has a free slot;
+//                 engine-facing valid/payload are register outputs, issue
+//                 counters advance from a registered load pulse) so the
+//                 arbitration cone never feeds the fire -> counter-CE path.
+//                 Vector loops (KG_NTT_S1, KG_INTT_AS1,
+//                 VF_NTT_Z, VF_NTT_T1, VF_INTT_W, SG_RESTORE_S1) keep separate
+//                 issue (v_iss_q) and done (idx_*) counts; Stage0 / promoted
+//                 Stage0 (S1_FINISH_S0) are counter dataflow pipelines where
+//                 NTT(y[j]) starts as soon as ExpandMask(y[j]) is done and
+//                 INTT(w[i]) as soon as matrix row i is done.
+//               - S1_INTT_Y is deleted: y stays in the NTT domain and
+//                 z = INTT(NTT(y) + c^ o s1^) (== y + c*s1 mod q, canonical).
+//               - NTT-domain s1^/s2^ are computed once per Sign job (PREP track,
+//                 out-of-place into unused BANK_KEYS/BANK_SCRATCH slots) for
+//                 ML-DSA-44/65: no per-attempt NTT(s2) and no ST_SG_RESTORE_S1;
+//                 time-domain s1/s2/t0/t1 in BANK_KEYS are never modified.
+//                 ML-DSA-87 (k*l=56 fills every free slot that does not
+//                 invalidate the MAT_A rho_tag) keeps in-place NTT(s1) with a
+//                 2-slot restore and per-attempt NTT(s2).
+//               - Stage1 z / s2 / ct0 loops are pipelined phases (per-step
+//                 issue/done counters); on reject, in-flight Stage1 engine ops
+//                 are re-tagged DROP and their completions are discarded, and
+//                 a staged (not yet accepted) Stage1 NTT/PWM command is
+//                 cancelled. Dropped writes to SCR_W1P are drained before the
+//                 next attempt's HighBits (w1p_hazard_q); dropped SCR_Z/SCR_H
+//                 writes are ordered ahead of the next attempt by the in-order
+//                 NTT FIFO and the single in-flight PWM.
 // =============================================================================
 
 module ctx_sequencer #(
@@ -200,8 +233,20 @@ module ctx_sequencer #(
   localparam logic [5:0] SCR_H_BASE         = 6'd8;
   localparam logic [5:0] SCR_W1P_BASE       = 6'd16;
 
+  // Keccak-1 owner (1 bit: only Stage1 / Stage0 ever use it)
   localparam logic       OWNER_S1           = 1'b0;
   localparam logic       OWNER_S0           = 1'b1;
+
+  // NTT / PWM owner tags (S2_07): PREP = per-job NTT(s1)/NTT(s2) cache track,
+  // DROP = Stage1 op of a rejected attempt (completion discarded).
+  localparam logic [1:0] OWN_S1             = 2'd0;
+  localparam logic [1:0] OWN_S0             = 2'd1;
+  localparam logic [1:0] OWN_PREP           = 2'd2;
+  localparam logic [1:0] OWN_DROP           = 2'd3;
+
+  // Aux stream selector within a Stage1 phase
+  localparam logic       AUXK_A1            = 1'b0; // ADD_Z / SUB_WCS2 / ct0 chain
+  localparam logic       AUXK_A2            = 1'b1; // NORM_Z / LOWBITS_CHK
 
   // Consume unused status/control signals cleanly for strict -Wall lint
   /* verilator lint_off UNUSED */
@@ -211,6 +256,65 @@ module ctx_sequencer #(
                              k0_done_poly_fail, k1_done_poly_fail,
                              mem_rdata[WORD_W-1:64]};
   /* verilator lint_on UNUSED */
+
+  // ---------------------------------------------------------------------------
+  // NTT-Domain Key Cache Map (S2_07): {bank[3:0], poly[5:0]} of s1^[idx]
+  // (is_s2 = 0) or s2^[idx] (is_s2 = 1). Only slots unused by every flow at
+  // that level (time-domain s1/s2/t0/t1, z, c, h, w1) are used:
+  //   ML-DSA-44: s1^ -> KEYS 4..7, s2^ -> KEYS 12..15
+  //   ML-DSA-65: s1^ -> KEYS 5,6,7,14,15, s2^ -> KEYS 22,23,30,31 + SCRATCH 14,15
+  //   ML-DSA-87: s1^ in place (KEYS_S1, restored on accept), per-attempt
+  //              NTT(s2[i]) -> SCR_H[i]
+  // ---------------------------------------------------------------------------
+  function automatic logic [9:0] hat_loc(input logic [1:0] lvl, input logic is_s2,
+                                         input logic [3:0] idx);
+    logic [3:0] b;
+    logic [5:0] p;
+    b = BANK_KEYS;
+    p = 6'd0;
+    case (lvl)
+      LVL_44: begin
+        p = (is_s2 ? 6'd12 : 6'd4) + {2'b00, idx};
+      end
+      LVL_65: begin
+        if (!is_s2) begin
+          case (idx[2:0])
+            3'd0:    p = 6'd5;
+            3'd1:    p = 6'd6;
+            3'd2:    p = 6'd7;
+            3'd3:    p = 6'd14;
+            default: p = 6'd15;
+          endcase
+        end else begin
+          case (idx[2:0])
+            3'd0:    p = 6'd22;
+            3'd1:    p = 6'd23;
+            3'd2:    p = 6'd30;
+            3'd3:    p = 6'd31;
+            3'd4:    begin b = BANK_SCRATCH; p = 6'd14; end
+            default: begin b = BANK_SCRATCH; p = 6'd15; end
+          endcase
+        end
+      end
+      default: begin // LVL_87
+        if (!is_s2) begin
+          p = KEYS_S1_BASE + {2'b00, idx};
+        end else begin
+          b = BANK_SCRATCH;
+          p = SCR_H_BASE + {2'b00, idx};
+        end
+      end
+    endcase
+    return {b, p};
+  endfunction
+
+  function automatic logic [1:0] own_promote(input logic [1:0] o);
+    case (o)
+      OWN_S0:  return OWN_S1;
+      OWN_S1:  return OWN_DROP;
+      default: return o;
+    endcase
+  endfunction
 
   // ---------------------------------------------------------------------------
   // Top-Level FSM States (KeyGen, Verify, Sign)
@@ -242,49 +346,25 @@ module ctx_sequencer #(
     ST_DONE           = 5'd23,
     ST_SG_PREP        = 5'd24,
     ST_SG_RUN         = 5'd25,
-    ST_SG_RESTORE_S1  = 5'd26,
+    ST_SG_RESTORE_S1  = 5'd26, // ML-DSA-87 only (S2_07)
     ST_SG_DRAIN       = 5'd27
   } fsm_state_e;
 
-  // Sign Stage-0 (Speculative k+1) Sub-FSM States
-  typedef enum logic [2:0] {
-    S0_IDLE        = 3'd0,
-    S0_EXPAND_MASK = 3'd1,
-    S0_NTT_Y       = 3'd2,
-    S0_MATMUL      = 3'd3,
-    S0_INTT_W      = 3'd4,
-    S0_READY       = 3'd5
-  } s0_state_e;
-
-  // Sign Stage-1 (Attempt k) Sub-FSM States
-  typedef enum logic [4:0] {
-    S1_IDLE        = 5'd0,
-    S1_FINISH_S0   = 5'd1,
-    S1_HIGHBITS    = 5'd2,
-    S1_CTILDE      = 5'd3,
-    S1_SAMPLE_C    = 5'd4,
-    S1_NTT_C       = 5'd5,
-    S1_MUL_CS1     = 5'd6,
-    S1_INTT_CS1    = 5'd7,
-    S1_INTT_Y      = 5'd8,
-    S1_ADD_Z       = 5'd9,
-    S1_NORM_Z      = 5'd10,
-    S1_NTT_S2      = 5'd11,
-    S1_MUL_CS2     = 5'd12,
-    S1_INTT_CS2    = 5'd13,
-    S1_SUB_WCS2    = 5'd14,
-    S1_LOWBITS_CHK = 5'd15,
-    S1_NTT_T0      = 5'd16,
-    S1_MUL_CT0     = 5'd17,
-    S1_INTT_CT0    = 5'd18,
-    S1_NORM_CT0    = 5'd19,
-    S1_ADD_WCT0    = 5'd20,
-    S1_NEG_CT0     = 5'd21,
-    S1_MAKEHINT    = 5'd22,
-    S1_HINT_CHK    = 5'd23
+  // Sign Stage-1 (Attempt k) Sub-FSM States (S2_07 pipelined phases)
+  typedef enum logic [3:0] {
+    S1_IDLE      = 4'd0,
+    S1_FINISH_S0 = 4'd1, // finish promoted Stage0 pipeline (finp_q)
+    S1_HIGHBITS  = 4'd2,
+    S1_CTILDE    = 4'd3,
+    S1_SAMPLE_C  = 4'd4,
+    S1_NTT_C     = 4'd5,
+    S1_ZPH       = 4'd6, // per j: MUL(c^,s1^) -> ADD(y^) -> INTT -> NORM_Z
+    S1_S2PH      = 4'd7, // per i: [NTT(s2)] -> MUL(c^,s2^) -> INTT -> SUB(w) -> LOWBITS_CHK
+    S1_CT0PH     = 4'd8, // per i: NTT(t0) -> MUL -> INTT -> NORM_CT0 -> ADD -> NEG -> MAKEHINT
+    S1_HINT_CHK  = 4'd9
   } s1_state_e;
 
-  // Sign Prep Sub-FSM States (parallel RHO/ExpandA, rho_pp, NTT(s1))
+  // Sign Prep Sub-FSM States (rnd zero / rho check / ExpandA track)
   typedef enum logic [2:0] {
     PREP_ZERO_RND = 3'd0,
     PREP_READ_RHO = 3'd1,
@@ -292,6 +372,60 @@ module ctx_sequencer #(
     PREP_EXPAND_A = 3'd3,
     PREP_RHO_DONE = 3'd4
   } prep_rho_e;
+
+  // Stage0 dataflow pipeline: ExpandMask(y) -> NTT(y) -> A*y rows -> INTT(w)
+  typedef struct packed {
+    logic       act;     // pipeline launched
+    logic [3:0] em;      // ExpandMask polys done
+    logic [3:0] ny_iss;  // NTT(y) issued
+    logic [3:0] ny_done; // NTT(y) done
+    logic [3:0] mm;      // matrix rows done
+    logic [5:0] mata;    // MAT_A row base of next row
+    logic [3:0] iw_iss;  // INTT(w) issued
+    logic [3:0] iw_done; // INTT(w) done
+  } spipe_t;
+
+  function automatic spipe_t spipe_start();
+    spipe_t p;
+    p     = '0;
+    p.act = 1'b1;
+    return p;
+  endfunction
+
+  // {em_rdy, ny_rdy, mm_rdy, iw_rdy} (readiness reads only a subset of fields)
+  /* verilator lint_off UNUSED */
+  function automatic logic [3:0] spipe_rdy(input spipe_t p, input logic [3:0] l,
+                                           input logic [3:0] k, input logic mata_ok);
+    logic em_r, ny_r, mm_r, iw_r;
+    em_r = p.act && (p.em < l);
+    ny_r = p.act && (p.ny_iss < l) && (p.em > p.ny_iss);
+    mm_r = p.act && (p.mm < k) && (p.ny_done == l) && mata_ok;
+    iw_r = p.act && (p.iw_iss < k) && (p.mm > p.iw_iss);
+    return {em_r, ny_r, mm_r, iw_r};
+  endfunction
+
+  function automatic logic spipe_fin(input spipe_t p, input logic [3:0] k);
+    return p.act && (p.iw_done == k);
+  endfunction
+  /* verilator lint_on UNUSED */
+
+  function automatic spipe_t spipe_step(input spipe_t p, input logic k1_d,
+                                        input logic nf_iss, input logic ni_iss,
+                                        input logic nf_d, input logic ni_d,
+                                        input logic pwm_d, input logic [3:0] l);
+    spipe_t n;
+    n = p;
+    if (k1_d)   n.em      = p.em + 4'd1;
+    if (nf_iss) n.ny_iss  = p.ny_iss + 4'd1;
+    if (nf_d)   n.ny_done = p.ny_done + 4'd1;
+    if (pwm_d) begin
+      n.mm   = p.mm + 4'd1;
+      n.mata = p.mata + {2'b00, l};
+    end
+    if (ni_iss) n.iw_iss  = p.iw_iss + 4'd1;
+    if (ni_d)   n.iw_done = p.iw_done + 4'd1;
+    return n;
+  endfunction
 
 `ifdef SYNTHESIS
   (* fsm_encoding = "one_hot" *)
@@ -313,6 +447,7 @@ module ctx_sequencer #(
   logic [3:0]   cfg_k;
   logic [3:0]   cfg_l;
   logic [3:0]   cfg_c_tilde_words; // 4 (44), 6 (65), 8 (87)
+  logic         hat_cache;         // out-of-place s1^/s2^ cache (44/65)
 
   always_comb begin
     case (job_lvl_q)
@@ -320,32 +455,54 @@ module ctx_sequencer #(
         cfg_k             = 4'd4;
         cfg_l             = 4'd4;
         cfg_c_tilde_words = 4'd4;
+        hat_cache         = 1'b1;
       end
       LVL_65: begin
         cfg_k             = 4'd6;
         cfg_l             = 4'd5;
         cfg_c_tilde_words = 4'd6;
+        hat_cache         = 1'b1;
       end
       default: begin // LVL_87
         cfg_k             = 4'd8;
         cfg_l             = 4'd7;
         cfg_c_tilde_words = 4'd8;
+        hat_cache         = 1'b0;
       end
     endcase
   end
 
   // ---------------------------------------------------------------------------
-  // Shared Engine In-Flight, Ownership & Command-Lock Registers
+  // Engine In-Flight, Ownership & Command-Lock Registers
   // ---------------------------------------------------------------------------
-  logic         ntt_inflight_q, ntt_owner_q, ntt_lock_q, ntt_lock_owner_q;
-  logic         pwm_inflight_q, pwm_owner_q, pwm_lock_q, pwm_lock_owner_q;
+  // NTT: 2-deep in-order tag FIFO ({owner[1:0], inv}) matching ntt_8bfu slots
+  logic [1:0]   ntt_cnt_q;
+  logic [2:0]   ntt_tag0_q, ntt_tag1_q;
+  // NTT registered command stage (timing): loaded from the arbitration below
+  // only while the tag FIFO has a free slot, presented to the engine from
+  // registers. DROP-owned (rejected Stage1) or halted-Stage0 entries are
+  // cancelled before they can fire.
+  logic         ntt_rv_q;
+  logic [1:0]   ntt_r_own_q;
+  logic         ntt_r_inv_q;
+  logic [3:0]   ntt_r_sa_b_q, ntt_r_d_b_q;
+  logic [5:0]   ntt_r_sa_p_q, ntt_r_d_p_q;
+  // Deferred issue-count pulse (one cycle after a load; the stage is full
+  // that cycle, so no second load can see the stale counts)
+  logic         ntt_ld_q;
+  logic [1:0]   ntt_ld_own_q;
+  logic         ntt_ld_inv_q;
+  // PWM: single in-flight
+  logic         pwm_inflight_q, pwm_lock_q;
+  logic [1:0]   pwm_owner_q, pwm_lock_own_q;
   logic         k0_inflight_q;
   logic         k1_inflight_q,  k1_owner_q,  k1_lock_q,  k1_lock_owner_q;
-  logic         aux_inflight_q;
+  logic         aux_inflight_q, aux_kind_q;
 
   // KeyGen / Verify Loop Tracking Registers
   logic [3:0]   idx_i_q;
   logic [3:0]   idx_j_q;
+  logic [3:0]   v_iss_q;          // vector NTT loop issue count
   logic [5:0]   mat_a_poly_q;
   logic         expand_s_phase_q; // 0 = s1 (l polys), 1 = s2 (k polys)
 
@@ -373,20 +530,21 @@ module ctx_sequencer #(
   logic [5:0]   prep_mata_poly_q;
   logic         prep_rhopp_active_q;
   logic         prep_rhopp_done_q;
-  logic         prep_s1_active_q;
-  logic         prep_s1_done_q;
-  logic [3:0]   prep_s1_j_q;
+
+  // Per-job NTT(s1)/NTT(s2) cache track (PREP owner; runs through ST_SG_RUN)
+  logic         hat_iss_ph_q;   // 0 = s1 phase, 1 = s2 phase
+  logic [3:0]   hat_iss_idx_q;
+  logic         hat_iss_fin_q;
+  logic         hat_done_ph_q;
+  logic [3:0]   hat_done_idx_q;
+  logic         hat_s1_done_q;
+  logic         hat_all_done_q;
 
   // Sign Speculative Stage-0 & Stage-1 Registers
-`ifdef SYNTHESIS
-  (* fsm_encoding = "one_hot" *)
-`endif
-  s0_state_e    s0_state_q;
+  spipe_t       s0p_q;          // Stage0 (attempt k+1) pipeline
+  spipe_t       finp_q;         // promoted Stage0 pipeline finished by Stage1
   logic         s0_halt_q;
   logic [15:0]  s0_kappa_q;
-  logic [3:0]   s0_i_q;
-  logic [3:0]   s0_j_q;
-  logic [5:0]   s0_mat_a_poly_q;
 
 `ifdef SYNTHESIS
   (* fsm_encoding = "one_hot" *)
@@ -395,11 +553,17 @@ module ctx_sequencer #(
   logic         s1_bank_q;        // 0 = Y_PING/W_PING, 1 = Y_PONG/W_PONG
   logic [15:0]  s1_kappa_q;
   logic [3:0]   s1_i_q;
-  logic [3:0]   s1_j_q;
-  s0_state_e    s1_fin_step_q;
-  logic [3:0]   s1_fin_i_q;
-  logic [3:0]   s1_fin_j_q;
-  logic [5:0]   s1_fin_mata_q;
+
+  // Stage1 phase step counters (reset on phase entry)
+  logic [3:0]   ph_m_q;           // PWM MUL done (single in-flight: next issue index)
+  logic [3:0]   ph_f_iss_q;       // NTT forward issued / done
+  logic [3:0]   ph_f_done_q;
+  logic [3:0]   ph_i_iss_q;       // NTT inverse issued / done
+  logic [3:0]   ph_i_done_q;
+  logic [3:0]   ph_a1_q;          // Aux stream 1 done (ct0: chain polys done)
+  logic [3:0]   ph_a2_q;          // Aux stream 2 done
+  logic [1:0]   ph_csub_q;        // ct0 aux chain sub-step
+  logic         w1p_hazard_q;     // dropped ct0-phase NTT/PWM writes to SCR_W1P pending
 
   // Bank Mapping Helpers
   wire       s0_bank   = (state_q == ST_SG_PREP) ? 1'b0 : ~s1_bank_q;
@@ -446,229 +610,358 @@ module ctx_sequencer #(
   assign mem_wdata     = {WORD_W{1'b0}};
 
   // ---------------------------------------------------------------------------
-  // Combinational Engine Request Arbitration (Stage1 Priority + Lock)
+  // NTT Tag FIFO Head Decode & Engine Completion Attribution
   // ---------------------------------------------------------------------------
-  logic ntt_s1_want, ntt_s0_want, ntt_sel_owner;
-  logic pwm_s1_want, pwm_s0_want, pwm_sel_owner;
-  logic k1_s1_want,  k1_s0_want,  k1_sel_owner;
+  wire       ntt_head_vld  = (ntt_cnt_q != 2'd0);
+  wire [1:0] ntt_head_own  = ntt_tag0_q[2:1];
+  wire       ntt_head_inv  = ntt_tag0_q[0];
+  wire       ntt_done_any  = ntt_done_valid && ntt_head_vld;
+  wire       ntt_has_space = (ntt_cnt_q != 2'd2);
+  // A staged command never fires once dropped (rejected Stage1) or halted (Stage0)
+  wire       ntt_r_cancel  = (ntt_r_own_q == OWN_DROP) || ((ntt_r_own_q == OWN_S0) && s0_halt_q);
+  wire       ntt_has_drop  = (ntt_head_vld && (ntt_tag0_q[2:1] == OWN_DROP)) ||
+                             ((ntt_cnt_q == 2'd2) && (ntt_tag1_q[2:1] == OWN_DROP));
+
+  wire s1_ntt_done   = ntt_done_any && (ntt_head_own == OWN_S1);
+  wire s1_ntt_done_f = s1_ntt_done && !ntt_head_inv;
+  wire s1_ntt_done_i = s1_ntt_done &&  ntt_head_inv;
+  wire s0_ntt_done_f = ntt_done_any && (ntt_head_own == OWN_S0) && !ntt_head_inv;
+  wire s0_ntt_done_i = ntt_done_any && (ntt_head_own == OWN_S0) &&  ntt_head_inv;
+  wire prep_ntt_done = ntt_done_any && (ntt_head_own == OWN_PREP);
+
+  wire s1_pwm_done   = pwm_inflight_q && pwm_done_valid && (pwm_owner_q == OWN_S1);
+  wire s0_pwm_done   = pwm_inflight_q && pwm_done_valid && (pwm_owner_q == OWN_S0);
+  wire s1_k1_done    = k1_inflight_q  && k1_done_valid  && (k1_owner_q  == OWNER_S1);
+  wire s0_k1_done    = k1_inflight_q  && k1_done_valid  && (k1_owner_q  == OWNER_S0);
+  wire aux_done_now  = aux_inflight_q && aux_done_valid;
+
+  wire in_sign       = (state_q == ST_SG_PREP) || (state_q == ST_SG_RUN);
+
+  // Stage0 / promoted-Stage0 pipeline readiness
+  logic [3:0] s0r;   // {em, ny, mm, iw}
+  logic [3:0] finr;
+  always_comb begin
+    s0r  = spipe_rdy(s0p_q,  cfg_l, cfg_k, prep_mata_done_q);
+    finr = spipe_rdy(finp_q, cfg_l, cfg_k, 1'b1);
+  end
+
+  // ---------------------------------------------------------------------------
+  // Stage1 Phase Step Readiness (per-poly dependency counters)
+  // ---------------------------------------------------------------------------
+  logic z_m_rdy, z_a1_rdy, z_i_rdy, z_a2_rdy;
+  logic s_f_rdy, s_m_rdy, s_i_rdy, s_a1_rdy, s_a2_rdy;
+  logic c_f_rdy, c_m_rdy, c_i_rdy, c_a1_rdy;
 
   always_comb begin
-    // ---- NTT / INTT ----
-    ntt_s1_want = 1'b0;
-    if ((state_q == ST_KG_NTT_S1) || (state_q == ST_KG_INTT_AS1) ||
-        (state_q == ST_VF_NTT_Z)  || (state_q == ST_VF_NTT_C)    ||
-        (state_q == ST_VF_NTT_T1) || (state_q == ST_VF_INTT_W)   ||
-        (state_q == ST_SG_RESTORE_S1)) begin
-      ntt_s1_want = 1'b1;
-    end else if ((state_q == ST_SG_PREP) && prep_s1_active_q && !prep_s1_done_q) begin
-      ntt_s1_want = 1'b1;
-    end else if (state_q == ST_SG_RUN) begin
-      if ((s1_state_q == S1_NTT_C)    || (s1_state_q == S1_INTT_CS1) ||
-          (s1_state_q == S1_INTT_Y)   || (s1_state_q == S1_NTT_S2)   ||
-          (s1_state_q == S1_INTT_CS2) || (s1_state_q == S1_NTT_T0)   ||
-          (s1_state_q == S1_INTT_CT0)) begin
-        ntt_s1_want = 1'b1;
-      end else if ((s1_state_q == S1_FINISH_S0) &&
-                   ((s1_fin_step_q == S0_NTT_Y) || (s1_fin_step_q == S0_INTT_W))) begin
-        ntt_s1_want = 1'b1;
-      end
-    end
+    // z phase: MUL(c^, s1^[j]) -> ADD(y^[j]) -> INTT -> NORM_Z
+    z_m_rdy  = (ph_m_q < cfg_l) && hat_s1_done_q &&
+               ({1'b0, ph_m_q} < ({1'b0, ph_a1_q} + 5'd2));
+    z_a1_rdy = (ph_a1_q < cfg_l) && (ph_m_q > ph_a1_q);
+    z_i_rdy  = (ph_i_iss_q < cfg_l) && (ph_a1_q > ph_i_iss_q);
+    z_a2_rdy = (ph_a2_q < cfg_l) && (ph_i_done_q > ph_a2_q);
 
-    ntt_s0_want = (!s0_halt_q || (ntt_lock_q && (ntt_lock_owner_q == OWNER_S0))) &&
-                  ((state_q == ST_SG_PREP) || (state_q == ST_SG_RUN) ||
-                   (ntt_lock_q && (ntt_lock_owner_q == OWNER_S0))) &&
-                  (((s0_state_q == S0_NTT_Y) && prep_s1_done_q) || (s0_state_q == S0_INTT_W));
+    // s2 phase: [NTT(s2[i]) (87)] -> MUL(c^, s2^[i]) -> INTT -> SUB(w) -> LOWBITS_CHK
+    s_f_rdy  = !hat_cache && (ph_f_iss_q < cfg_k) &&
+               ({1'b0, ph_f_iss_q} < ({1'b0, ph_m_q} + 5'd2));
+    s_m_rdy  = (ph_m_q < cfg_k) &&
+               (hat_cache ? hat_all_done_q : (ph_f_done_q > ph_m_q)) &&
+               ({1'b0, ph_m_q} < ({1'b0, ph_a1_q} + 5'd3));
+    s_i_rdy  = (ph_i_iss_q < cfg_k) && (ph_m_q > ph_i_iss_q);
+    s_a1_rdy = (ph_a1_q < cfg_k) && (ph_i_done_q > ph_a1_q);
+    s_a2_rdy = (ph_a2_q < cfg_k) && (ph_a1_q > ph_a2_q);
 
-    ntt_sel_owner = ntt_lock_q ? ntt_lock_owner_q : (ntt_s1_want ? OWNER_S1 : OWNER_S0);
+    // ct0 phase: NTT(t0[i]) -> MUL(c^) -> INTT -> {NORM_CT0, ADD, NEG, MAKEHINT}
+    c_f_rdy  = (ph_f_iss_q < cfg_k) &&
+               ({1'b0, ph_f_iss_q} < ({1'b0, ph_a1_q} + 5'd3));
+    c_m_rdy  = (ph_m_q < cfg_k) && (ph_f_done_q > ph_m_q);
+    c_i_rdy  = (ph_i_iss_q < cfg_k) && (ph_m_q > ph_i_iss_q);
+    c_a1_rdy = (ph_a1_q < cfg_k) && (ph_i_done_q > ph_a1_q);
+  end
 
-    ntt_cmd_valid      = !ntt_inflight_q &&
-                         (ntt_lock_q ? ((ntt_lock_owner_q == OWNER_S1) ? ntt_s1_want : ntt_s0_want)
-                                     : (ntt_s1_want || ntt_s0_want));
-    ntt_cmd_engine_op  = NTT_OP_FWD;
-    ntt_cmd_sec_lvl    = job_lvl_q;
-    ntt_cmd_src_a_bank = BANK_KEYS;
-    ntt_cmd_src_a_poly = 6'd0;
-    ntt_cmd_src_b_bank = 4'd0;
-    ntt_cmd_src_b_poly = 6'd0;
-    ntt_cmd_dst_bank   = BANK_Y_PING;
-    ntt_cmd_dst_poly   = 6'd0;
+  // ---------------------------------------------------------------------------
+  // Stage1 Accept / Reject Decode (Aux poly_fail_flag, polynomial granular)
+  // ---------------------------------------------------------------------------
+  logic s1_reject;
+  logic s1_accept;
 
-    if (ntt_sel_owner == OWNER_S0) begin
-      if (s0_state_q == S0_NTT_Y) begin
-        ntt_cmd_engine_op  = NTT_OP_FWD;
-        ntt_cmd_src_a_bank = s0_y_bank;
-        ntt_cmd_src_a_poly = {2'b00, s0_j_q};
-        ntt_cmd_dst_bank   = s0_y_bank;
-        ntt_cmd_dst_poly   = {2'b00, s0_j_q};
-      end else begin // S0_INTT_W
-        ntt_cmd_engine_op  = NTT_OP_INV;
-        ntt_cmd_src_a_bank = s0_w_bank;
-        ntt_cmd_src_a_poly = {2'b00, s0_i_q};
-        ntt_cmd_dst_bank   = s0_w_bank;
-        ntt_cmd_dst_poly   = {2'b00, s0_i_q};
-      end
-    end else begin
-      case (state_q)
-        ST_KG_NTT_S1: begin
-          ntt_cmd_engine_op  = NTT_OP_FWD;
-          ntt_cmd_src_a_bank = BANK_KEYS;
-          ntt_cmd_src_a_poly = KEYS_S1_BASE + {2'b00, idx_j_q};
-          ntt_cmd_dst_bank   = BANK_Y_PING;
-          ntt_cmd_dst_poly   = {2'b00, idx_j_q};
-        end
-        ST_KG_INTT_AS1, ST_VF_INTT_W: begin
-          ntt_cmd_engine_op  = NTT_OP_INV;
-          ntt_cmd_src_a_bank = BANK_W_PING;
-          ntt_cmd_src_a_poly = {2'b00, idx_i_q};
-          ntt_cmd_dst_bank   = BANK_W_PING;
-          ntt_cmd_dst_poly   = {2'b00, idx_i_q};
-        end
-        ST_VF_NTT_Z: begin
-          ntt_cmd_engine_op  = NTT_OP_FWD;
-          ntt_cmd_src_a_bank = BANK_SCRATCH;
-          ntt_cmd_src_a_poly = SCR_Z_BASE + {2'b00, idx_j_q};
-          ntt_cmd_dst_bank   = BANK_Y_PING;
-          ntt_cmd_dst_poly   = {2'b00, idx_j_q};
-        end
-        ST_VF_NTT_C: begin
-          ntt_cmd_engine_op  = NTT_OP_FWD;
-          ntt_cmd_src_a_bank = BANK_SCRATCH;
-          ntt_cmd_src_a_poly = SCR_C_POLY;
-          ntt_cmd_dst_bank   = BANK_SCRATCH;
-          ntt_cmd_dst_poly   = SCR_C_POLY;
-        end
-        ST_VF_NTT_T1: begin
-          ntt_cmd_engine_op  = NTT_OP_FWD;
-          ntt_cmd_src_a_bank = BANK_KEYS;
-          ntt_cmd_src_a_poly = KEYS_T1_BASE + {2'b00, idx_i_q};
-          ntt_cmd_dst_bank   = BANK_W_PONG;
-          ntt_cmd_dst_poly   = {2'b00, idx_i_q};
-        end
-        ST_SG_PREP: begin
-          ntt_cmd_engine_op  = NTT_OP_FWD;
-          ntt_cmd_src_a_bank = BANK_KEYS;
-          ntt_cmd_src_a_poly = KEYS_S1_BASE + {2'b00, prep_s1_j_q};
-          ntt_cmd_dst_bank   = BANK_KEYS;
-          ntt_cmd_dst_poly   = KEYS_S1_BASE + {2'b00, prep_s1_j_q};
-        end
-        ST_SG_RESTORE_S1: begin
-          ntt_cmd_engine_op  = NTT_OP_INV;
-          ntt_cmd_src_a_bank = BANK_KEYS;
-          ntt_cmd_src_a_poly = KEYS_S1_BASE + {2'b00, idx_j_q};
-          ntt_cmd_dst_bank   = BANK_KEYS;
-          ntt_cmd_dst_poly   = KEYS_S1_BASE + {2'b00, idx_j_q};
-        end
-        ST_SG_RUN: begin
-          case (s1_state_q)
-            S1_FINISH_S0: begin
-              if (s1_fin_step_q == S0_NTT_Y) begin
-                ntt_cmd_engine_op  = NTT_OP_FWD;
-                ntt_cmd_src_a_bank = s1_y_bank;
-                ntt_cmd_src_a_poly = {2'b00, s1_fin_j_q};
-                ntt_cmd_dst_bank   = s1_y_bank;
-                ntt_cmd_dst_poly   = {2'b00, s1_fin_j_q};
-              end else begin
-                ntt_cmd_engine_op  = NTT_OP_INV;
-                ntt_cmd_src_a_bank = s1_w_bank;
-                ntt_cmd_src_a_poly = {2'b00, s1_fin_i_q};
-                ntt_cmd_dst_bank   = s1_w_bank;
-                ntt_cmd_dst_poly   = {2'b00, s1_fin_i_q};
-              end
-            end
-            S1_NTT_C: begin
-              ntt_cmd_engine_op  = NTT_OP_FWD;
-              ntt_cmd_src_a_bank = BANK_SCRATCH;
-              ntt_cmd_src_a_poly = SCR_C_POLY;
-              ntt_cmd_dst_bank   = BANK_SCRATCH;
-              ntt_cmd_dst_poly   = SCR_C_POLY;
-            end
-            S1_INTT_CS1: begin
-              ntt_cmd_engine_op  = NTT_OP_INV;
-              ntt_cmd_src_a_bank = BANK_SCRATCH;
-              ntt_cmd_src_a_poly = SCR_Z_BASE + {2'b00, s1_j_q};
-              ntt_cmd_dst_bank   = BANK_SCRATCH;
-              ntt_cmd_dst_poly   = SCR_Z_BASE + {2'b00, s1_j_q};
-            end
-            S1_INTT_Y: begin
-              ntt_cmd_engine_op  = NTT_OP_INV;
-              ntt_cmd_src_a_bank = s1_y_bank;
-              ntt_cmd_src_a_poly = {2'b00, s1_j_q};
-              ntt_cmd_dst_bank   = s1_y_bank;
-              ntt_cmd_dst_poly   = {2'b00, s1_j_q};
-            end
-            S1_NTT_S2: begin
-              ntt_cmd_engine_op  = NTT_OP_FWD;
-              ntt_cmd_src_a_bank = BANK_KEYS;
-              ntt_cmd_src_a_poly = KEYS_S2_BASE + {2'b00, s1_i_q};
-              ntt_cmd_dst_bank   = BANK_SCRATCH;
-              ntt_cmd_dst_poly   = SCR_H_BASE + {2'b00, s1_i_q};
-            end
-            S1_INTT_CS2: begin
-              ntt_cmd_engine_op  = NTT_OP_INV;
-              ntt_cmd_src_a_bank = BANK_SCRATCH;
-              ntt_cmd_src_a_poly = SCR_H_BASE + {2'b00, s1_i_q};
-              ntt_cmd_dst_bank   = BANK_SCRATCH;
-              ntt_cmd_dst_poly   = SCR_H_BASE + {2'b00, s1_i_q};
-            end
-            S1_NTT_T0: begin
-              ntt_cmd_engine_op  = NTT_OP_FWD;
-              ntt_cmd_src_a_bank = BANK_KEYS;
-              ntt_cmd_src_a_poly = KEYS_T0_BASE + {2'b00, s1_i_q};
-              ntt_cmd_dst_bank   = BANK_SCRATCH;
-              ntt_cmd_dst_poly   = SCR_W1P_BASE + {2'b00, s1_i_q};
-            end
-            default: begin // S1_INTT_CT0
-              ntt_cmd_engine_op  = NTT_OP_INV;
-              ntt_cmd_src_a_bank = BANK_SCRATCH;
-              ntt_cmd_src_a_poly = SCR_W1P_BASE + {2'b00, s1_i_q};
-              ntt_cmd_dst_bank   = BANK_SCRATCH;
-              ntt_cmd_dst_poly   = SCR_W1P_BASE + {2'b00, s1_i_q};
-            end
-          endcase
-        end
-        default: begin
-        end
+  always_comb begin
+    s1_reject = 1'b0;
+    if ((state_q == ST_SG_RUN) && aux_done_now && aux_done_poly_fail) begin
+      case (s1_state_q)
+        S1_ZPH, S1_S2PH: s1_reject = (aux_kind_q == AUXK_A2);
+        S1_CT0PH:        s1_reject = (ph_csub_q == 2'd0) || (ph_csub_q == 2'd3);
+        S1_HINT_CHK:     s1_reject = 1'b1;
+        default:         s1_reject = 1'b0;
       endcase
     end
+    s1_accept = (state_q == ST_SG_RUN) && (s1_state_q == S1_HINT_CHK) &&
+                aux_done_now && !aux_done_poly_fail;
+  end
 
-    // ---- PWM / MAC ----
-    pwm_s1_want = 1'b0;
-    if ((state_q == ST_KG_MATMUL) || (state_q == ST_VF_MATMUL) || (state_q == ST_VF_MSUB_CT1)) begin
-      pwm_s1_want = 1'b1;
-    end else if (state_q == ST_SG_RUN) begin
-      if ((s1_state_q == S1_MUL_CS1) || (s1_state_q == S1_MUL_CS2) || (s1_state_q == S1_MUL_CT0) ||
-          ((s1_state_q == S1_FINISH_S0) && (s1_fin_step_q == S0_MATMUL))) begin
-        pwm_s1_want = 1'b1;
+  // ---------------------------------------------------------------------------
+  // Combinational Engine Request Arbitration (Stage1 Priority + Lock)
+  // ---------------------------------------------------------------------------
+  logic       ntt_s1_want, ntt_s0_want, ntt_prep_want, ntt_prep_hi, ntt_sel_want;
+  logic [1:0] ntt_sel_owner;
+  logic       pwm_s1_want, pwm_s0_want;
+  logic [1:0] pwm_sel_owner;
+  logic       k1_s1_want,  k1_s0_want,  k1_sel_owner;
+  logic       aux_sel_kind;
+
+  // Stage1-side NTT command
+  logic       s1n_inv;
+  logic [3:0] s1n_sa_b, s1n_d_b;
+  logic [5:0] s1n_sa_p, s1n_d_p;
+
+  // Next NTT command for the registered stage (ntt_ld = load it this cycle)
+  logic       ntt_ld;
+  logic       ntt_nx_inv;
+  logic [3:0] ntt_nx_sa_b, ntt_nx_d_b;
+  logic [5:0] ntt_nx_sa_p, ntt_nx_d_p;
+
+  always_comb begin
+    // ======================= NTT / INTT =======================
+    ntt_s1_want = 1'b0;
+    s1n_inv     = 1'b0;
+    s1n_sa_b    = BANK_KEYS;
+    s1n_sa_p    = 6'd0;
+    s1n_d_b     = BANK_Y_PING;
+    s1n_d_p     = 6'd0;
+
+    case (state_q)
+      ST_KG_NTT_S1: begin
+        ntt_s1_want = (v_iss_q < cfg_l);
+        s1n_inv     = 1'b0;
+        s1n_sa_b    = BANK_KEYS;
+        s1n_sa_p    = KEYS_S1_BASE + {2'b00, v_iss_q};
+        s1n_d_b     = BANK_Y_PING;
+        s1n_d_p     = {2'b00, v_iss_q};
       end
+      ST_KG_INTT_AS1, ST_VF_INTT_W: begin
+        ntt_s1_want = (v_iss_q < cfg_k);
+        s1n_inv     = 1'b1;
+        s1n_sa_b    = BANK_W_PING;
+        s1n_sa_p    = {2'b00, v_iss_q};
+        s1n_d_b     = BANK_W_PING;
+        s1n_d_p     = {2'b00, v_iss_q};
+      end
+      ST_VF_NTT_Z: begin
+        ntt_s1_want = (v_iss_q < cfg_l);
+        s1n_inv     = 1'b0;
+        s1n_sa_b    = BANK_SCRATCH;
+        s1n_sa_p    = SCR_Z_BASE + {2'b00, v_iss_q};
+        s1n_d_b     = BANK_Y_PING;
+        s1n_d_p     = {2'b00, v_iss_q};
+      end
+      ST_VF_NTT_C: begin
+        ntt_s1_want = (v_iss_q == 4'd0);
+        s1n_inv     = 1'b0;
+        s1n_sa_b    = BANK_SCRATCH;
+        s1n_sa_p    = SCR_C_POLY;
+        s1n_d_b     = BANK_SCRATCH;
+        s1n_d_p     = SCR_C_POLY;
+      end
+      ST_VF_NTT_T1: begin
+        ntt_s1_want = (v_iss_q < cfg_k);
+        s1n_inv     = 1'b0;
+        s1n_sa_b    = BANK_KEYS;
+        s1n_sa_p    = KEYS_T1_BASE + {2'b00, v_iss_q};
+        s1n_d_b     = BANK_W_PONG;
+        s1n_d_p     = {2'b00, v_iss_q};
+      end
+      ST_SG_RESTORE_S1: begin
+        ntt_s1_want = (v_iss_q < cfg_l);
+        s1n_inv     = 1'b1;
+        s1n_sa_b    = BANK_KEYS;
+        s1n_sa_p    = KEYS_S1_BASE + {2'b00, v_iss_q};
+        s1n_d_b     = BANK_KEYS;
+        s1n_d_p     = KEYS_S1_BASE + {2'b00, v_iss_q};
+      end
+      ST_SG_RUN: begin
+        case (s1_state_q)
+          S1_FINISH_S0: begin
+            if (finr[2]) begin
+              ntt_s1_want = 1'b1;
+              s1n_inv     = 1'b0;
+              s1n_sa_b    = s1_y_bank;
+              s1n_sa_p    = {2'b00, finp_q.ny_iss};
+              s1n_d_b     = s1_y_bank;
+              s1n_d_p     = {2'b00, finp_q.ny_iss};
+            end else if (finr[0]) begin
+              ntt_s1_want = 1'b1;
+              s1n_inv     = 1'b1;
+              s1n_sa_b    = s1_w_bank;
+              s1n_sa_p    = {2'b00, finp_q.iw_iss};
+              s1n_d_b     = s1_w_bank;
+              s1n_d_p     = {2'b00, finp_q.iw_iss};
+            end
+          end
+          S1_NTT_C: begin
+            ntt_s1_want = (ph_f_iss_q == 4'd0);
+            s1n_inv     = 1'b0;
+            s1n_sa_b    = BANK_SCRATCH;
+            s1n_sa_p    = SCR_C_POLY;
+            s1n_d_b     = BANK_SCRATCH;
+            s1n_d_p     = SCR_C_POLY;
+          end
+          S1_ZPH: begin
+            ntt_s1_want = z_i_rdy;
+            s1n_inv     = 1'b1;
+            s1n_sa_b    = BANK_SCRATCH;
+            s1n_sa_p    = SCR_Z_BASE + {2'b00, ph_i_iss_q};
+            s1n_d_b     = BANK_SCRATCH;
+            s1n_d_p     = SCR_Z_BASE + {2'b00, ph_i_iss_q};
+          end
+          S1_S2PH: begin
+            if (s_i_rdy) begin
+              ntt_s1_want = 1'b1;
+              s1n_inv     = 1'b1;
+              s1n_sa_b    = BANK_SCRATCH;
+              s1n_sa_p    = SCR_H_BASE + {2'b00, ph_i_iss_q};
+              s1n_d_b     = BANK_SCRATCH;
+              s1n_d_p     = SCR_H_BASE + {2'b00, ph_i_iss_q};
+            end else if (s_f_rdy) begin
+              ntt_s1_want = 1'b1;
+              s1n_inv     = 1'b0;
+              s1n_sa_b    = BANK_KEYS;
+              s1n_sa_p    = KEYS_S2_BASE + {2'b00, ph_f_iss_q};
+              s1n_d_b     = BANK_SCRATCH;
+              s1n_d_p     = SCR_H_BASE + {2'b00, ph_f_iss_q};
+            end
+          end
+          S1_CT0PH: begin
+            if (c_i_rdy) begin
+              ntt_s1_want = 1'b1;
+              s1n_inv     = 1'b1;
+              s1n_sa_b    = BANK_SCRATCH;
+              s1n_sa_p    = SCR_W1P_BASE + {2'b00, ph_i_iss_q};
+              s1n_d_b     = BANK_SCRATCH;
+              s1n_d_p     = SCR_W1P_BASE + {2'b00, ph_i_iss_q};
+            end else if (c_f_rdy) begin
+              ntt_s1_want = 1'b1;
+              s1n_inv     = 1'b0;
+              s1n_sa_b    = BANK_KEYS;
+              s1n_sa_p    = KEYS_T0_BASE + {2'b00, ph_f_iss_q};
+              s1n_d_b     = BANK_SCRATCH;
+              s1n_d_p     = SCR_W1P_BASE + {2'b00, ph_f_iss_q};
+            end
+          end
+          default: begin
+          end
+        endcase
+      end
+      default: begin
+      end
+    endcase
+
+    // PREP NTT(s1)/NTT(s2) cache track: s1 phase above Stage0, s2 phase below
+    ntt_prep_want = in_sign && !hat_iss_fin_q;
+    ntt_prep_hi   = ntt_prep_want && !hat_iss_ph_q;
+
+    ntt_s0_want = !s0_halt_q && in_sign && (s0r[2] || s0r[0]);
+
+    // Priority at load time: Stage1 > PREP s1^ > Stage0 > PREP s2^. The stage
+    // loads only when the FIFO has a free slot, so the choice is made at most
+    // one cycle before the engine accepts it (no long priority inversion).
+    if (ntt_s1_want) begin
+      ntt_sel_owner = OWN_S1;
+    end else if (ntt_prep_hi) begin
+      ntt_sel_owner = OWN_PREP;
+    end else if (ntt_s0_want) begin
+      ntt_sel_owner = OWN_S0;
+    end else if (ntt_prep_want) begin
+      ntt_sel_owner = OWN_PREP;
+    end else begin
+      ntt_sel_owner = OWN_S1;
     end
 
-    pwm_s0_want = (!s0_halt_q || (pwm_lock_q && (pwm_lock_owner_q == OWNER_S0))) &&
-                  ((state_q == ST_SG_PREP) || (state_q == ST_SG_RUN) ||
-                   (pwm_lock_q && (pwm_lock_owner_q == OWNER_S0))) &&
-                  (s0_state_q == S0_MATMUL) && prep_mata_done_q;
+    ntt_sel_want = ntt_s1_want || ntt_s0_want || ntt_prep_want;
+    ntt_ld       = !ntt_rv_q && ntt_has_space && ntt_sel_want;
 
-    pwm_sel_owner = pwm_lock_q ? pwm_lock_owner_q : (pwm_s1_want ? OWNER_S1 : OWNER_S0);
+    if (ntt_sel_owner == OWN_S0) begin
+      if (s0r[2]) begin
+        ntt_nx_inv  = 1'b0;
+        ntt_nx_sa_b = s0_y_bank;
+        ntt_nx_sa_p = {2'b00, s0p_q.ny_iss};
+        ntt_nx_d_b  = s0_y_bank;
+        ntt_nx_d_p  = {2'b00, s0p_q.ny_iss};
+      end else begin
+        ntt_nx_inv  = 1'b1;
+        ntt_nx_sa_b = s0_w_bank;
+        ntt_nx_sa_p = {2'b00, s0p_q.iw_iss};
+        ntt_nx_d_b  = s0_w_bank;
+        ntt_nx_d_p  = {2'b00, s0p_q.iw_iss};
+      end
+    end else if (ntt_sel_owner == OWN_PREP) begin
+      ntt_nx_inv  = 1'b0;
+      ntt_nx_sa_b = BANK_KEYS;
+      ntt_nx_sa_p = (hat_iss_ph_q ? KEYS_S2_BASE : KEYS_S1_BASE) + {2'b00, hat_iss_idx_q};
+      {ntt_nx_d_b, ntt_nx_d_p} = hat_loc(job_lvl_q, hat_iss_ph_q, hat_iss_idx_q);
+    end else begin
+      ntt_nx_inv  = s1n_inv;
+      ntt_nx_sa_b = s1n_sa_b;
+      ntt_nx_sa_p = s1n_sa_p;
+      ntt_nx_d_b  = s1n_d_b;
+      ntt_nx_d_p  = s1n_d_p;
+    end
 
-    pwm_cmd_valid      = !pwm_inflight_q &&
-                         (pwm_lock_q ? ((pwm_lock_owner_q == OWNER_S1) ? pwm_s1_want : pwm_s0_want)
-                                     : (pwm_s1_want || pwm_s0_want));
+    // Engine-facing command: registered stage outputs only
+    ntt_cmd_valid      = ntt_rv_q && !ntt_r_cancel;
+    ntt_cmd_engine_op  = ntt_r_inv_q ? NTT_OP_INV : NTT_OP_FWD;
+    ntt_cmd_sec_lvl    = job_lvl_q;
+    ntt_cmd_src_a_bank = ntt_r_sa_b_q;
+    ntt_cmd_src_a_poly = ntt_r_sa_p_q;
+    ntt_cmd_src_b_bank = 4'd0;
+    ntt_cmd_src_b_poly = 6'd0;
+    ntt_cmd_dst_bank   = ntt_r_d_b_q;
+    ntt_cmd_dst_poly   = ntt_r_d_p_q;
+
+    // ======================= PWM / MAC =======================
+    pwm_s1_want        = 1'b0;
     pwm_cmd_engine_op  = PWM_OP_MUL;
     pwm_cmd_sec_lvl    = job_lvl_q;
-    pwm_cmd_src_a_bank = BANK_MAT_A;
-    pwm_cmd_src_a_poly = 6'd0;
-    pwm_cmd_src_b_bank = BANK_Y_PING;
+    pwm_cmd_src_a_bank = BANK_SCRATCH;
+    pwm_cmd_src_a_poly = SCR_C_POLY;
+    pwm_cmd_src_b_bank = BANK_SCRATCH;
     pwm_cmd_src_b_poly = 6'd0;
-    pwm_cmd_dst_bank   = BANK_W_PING;
+    pwm_cmd_dst_bank   = BANK_SCRATCH;
     pwm_cmd_dst_poly   = 6'd0;
 
-    if (pwm_sel_owner == OWNER_S0) begin
+    case (state_q)
+      ST_KG_MATMUL, ST_VF_MATMUL, ST_VF_MSUB_CT1: begin
+        pwm_s1_want = 1'b1;
+      end
+      ST_SG_RUN: begin
+        case (s1_state_q)
+          S1_FINISH_S0: pwm_s1_want = finr[1];
+          S1_ZPH:       pwm_s1_want = z_m_rdy;
+          S1_S2PH:      pwm_s1_want = s_m_rdy;
+          S1_CT0PH:     pwm_s1_want = c_m_rdy;
+          default:      pwm_s1_want = 1'b0;
+        endcase
+      end
+      default: begin
+      end
+    endcase
+
+    pwm_s0_want = (!s0_halt_q || (pwm_lock_q && (pwm_lock_own_q == OWN_S0))) &&
+                  (in_sign || (pwm_lock_q && (pwm_lock_own_q == OWN_S0))) &&
+                  s0r[1];
+
+    pwm_sel_owner = pwm_lock_q ? pwm_lock_own_q : (pwm_s1_want ? OWN_S1 : OWN_S0);
+
+    pwm_cmd_valid = !pwm_inflight_q &&
+                    (pwm_lock_q ? ((pwm_lock_own_q == OWN_S1) ? pwm_s1_want : pwm_s0_want)
+                                : (pwm_s1_want || pwm_s0_want));
+
+    if (pwm_sel_owner == OWN_S0) begin
       pwm_cmd_engine_op  = PWM_OP_ROW_MAC;
       pwm_cmd_src_a_bank = BANK_MAT_A;
-      pwm_cmd_src_a_poly = s0_mat_a_poly_q;
+      pwm_cmd_src_a_poly = s0p_q.mata;
       pwm_cmd_src_b_bank = s0_y_bank;
       pwm_cmd_src_b_poly = 6'd0;
       pwm_cmd_dst_bank   = s0_w_bank;
-      pwm_cmd_dst_poly   = {2'b00, s0_i_q};
+      pwm_cmd_dst_poly   = {2'b00, s0p_q.mm};
     end else begin
       case (state_q)
         ST_KG_MATMUL, ST_VF_MATMUL: begin
@@ -694,38 +987,36 @@ module ctx_sequencer #(
             S1_FINISH_S0: begin
               pwm_cmd_engine_op  = PWM_OP_ROW_MAC;
               pwm_cmd_src_a_bank = BANK_MAT_A;
-              pwm_cmd_src_a_poly = s1_fin_mata_q;
+              pwm_cmd_src_a_poly = finp_q.mata;
               pwm_cmd_src_b_bank = s1_y_bank;
               pwm_cmd_src_b_poly = 6'd0;
               pwm_cmd_dst_bank   = s1_w_bank;
-              pwm_cmd_dst_poly   = {2'b00, s1_fin_i_q};
+              pwm_cmd_dst_poly   = {2'b00, finp_q.mm};
             end
-            S1_MUL_CS1: begin
+            S1_ZPH: begin
               pwm_cmd_engine_op  = PWM_OP_MUL;
               pwm_cmd_src_a_bank = BANK_SCRATCH;
               pwm_cmd_src_a_poly = SCR_C_POLY;
-              pwm_cmd_src_b_bank = BANK_KEYS;
-              pwm_cmd_src_b_poly = KEYS_S1_BASE + {2'b00, s1_j_q};
+              {pwm_cmd_src_b_bank, pwm_cmd_src_b_poly} = hat_loc(job_lvl_q, 1'b0, ph_m_q);
               pwm_cmd_dst_bank   = BANK_SCRATCH;
-              pwm_cmd_dst_poly   = SCR_Z_BASE + {2'b00, s1_j_q};
+              pwm_cmd_dst_poly   = SCR_Z_BASE + {2'b00, ph_m_q};
             end
-            S1_MUL_CS2: begin
+            S1_S2PH: begin
+              pwm_cmd_engine_op  = PWM_OP_MUL;
+              pwm_cmd_src_a_bank = BANK_SCRATCH;
+              pwm_cmd_src_a_poly = SCR_C_POLY;
+              {pwm_cmd_src_b_bank, pwm_cmd_src_b_poly} = hat_loc(job_lvl_q, 1'b1, ph_m_q);
+              pwm_cmd_dst_bank   = BANK_SCRATCH;
+              pwm_cmd_dst_poly   = SCR_H_BASE + {2'b00, ph_m_q};
+            end
+            default: begin // S1_CT0PH
               pwm_cmd_engine_op  = PWM_OP_MUL;
               pwm_cmd_src_a_bank = BANK_SCRATCH;
               pwm_cmd_src_a_poly = SCR_C_POLY;
               pwm_cmd_src_b_bank = BANK_SCRATCH;
-              pwm_cmd_src_b_poly = SCR_H_BASE + {2'b00, s1_i_q};
+              pwm_cmd_src_b_poly = SCR_W1P_BASE + {2'b00, ph_m_q};
               pwm_cmd_dst_bank   = BANK_SCRATCH;
-              pwm_cmd_dst_poly   = SCR_H_BASE + {2'b00, s1_i_q};
-            end
-            default: begin // S1_MUL_CT0
-              pwm_cmd_engine_op  = PWM_OP_MUL;
-              pwm_cmd_src_a_bank = BANK_SCRATCH;
-              pwm_cmd_src_a_poly = SCR_C_POLY;
-              pwm_cmd_src_b_bank = BANK_SCRATCH;
-              pwm_cmd_src_b_poly = SCR_W1P_BASE + {2'b00, s1_i_q};
-              pwm_cmd_dst_bank   = BANK_SCRATCH;
-              pwm_cmd_dst_poly   = SCR_W1P_BASE + {2'b00, s1_i_q};
+              pwm_cmd_dst_poly   = SCR_W1P_BASE + {2'b00, ph_m_q};
             end
           endcase
         end
@@ -734,7 +1025,7 @@ module ctx_sequencer #(
       endcase
     end
 
-    // ---- Keccak-0 (RejNTTPoly) ----
+    // ======================= Keccak-0 (RejNTTPoly) =======================
     k0_cmd_valid      = 1'b0;
     k0_cmd_engine_op  = K0_OP_REJ_NTT;
     k0_cmd_sec_lvl    = job_lvl_q;
@@ -758,7 +1049,7 @@ module ctx_sequencer #(
       end
     end
 
-    // ---- Keccak-1 (Samplers & Hash) ----
+    // ======================= Keccak-1 (Samplers & Hash) =======================
     k1_s1_want = 1'b0;
     if ((state_q == ST_KG_SEED_EXPAND) || (state_q == ST_KG_EXPAND_S) ||
         (state_q == ST_KG_HASH_TR)     || (state_q == ST_VF_SAMPLE_C) ||
@@ -768,15 +1059,14 @@ module ctx_sequencer #(
       k1_s1_want = 1'b1;
     end else if (state_q == ST_SG_RUN) begin
       if ((s1_state_q == S1_CTILDE) || (s1_state_q == S1_SAMPLE_C) ||
-          ((s1_state_q == S1_FINISH_S0) && (s1_fin_step_q == S0_EXPAND_MASK))) begin
+          ((s1_state_q == S1_FINISH_S0) && finr[3])) begin
         k1_s1_want = 1'b1;
       end
     end
 
     k1_s0_want = (!s0_halt_q || (k1_lock_q && (k1_lock_owner_q == OWNER_S0))) &&
-                 ((state_q == ST_SG_PREP) || (state_q == ST_SG_RUN) ||
-                  (k1_lock_q && (k1_lock_owner_q == OWNER_S0))) &&
-                 (s0_state_q == S0_EXPAND_MASK);
+                 (in_sign || (k1_lock_q && (k1_lock_owner_q == OWNER_S0))) &&
+                 s0r[3];
 
     k1_sel_owner = k1_lock_q ? k1_lock_owner_q : (k1_s1_want ? OWNER_S1 : OWNER_S0);
 
@@ -798,8 +1088,8 @@ module ctx_sequencer #(
       k1_cmd_src_a_bank = BANK_META;
       k1_cmd_src_a_poly = META_RHOP_POLY;
       k1_cmd_dst_bank   = s0_y_bank;
-      k1_cmd_dst_poly   = {2'b00, s0_j_q};
-      k1_cmd_nonce      = s0_kappa_q + {12'd0, s0_j_q};
+      k1_cmd_dst_poly   = {2'b00, s0p_q.em};
+      k1_cmd_nonce      = s0_kappa_q + {12'd0, s0p_q.em};
     end else begin
       case (state_q)
         ST_KG_SEED_EXPAND: begin
@@ -863,8 +1153,8 @@ module ctx_sequencer #(
             k1_cmd_src_a_bank = BANK_META;
             k1_cmd_src_a_poly = META_RHOP_POLY;
             k1_cmd_dst_bank   = s1_y_bank;
-            k1_cmd_dst_poly   = {2'b00, s1_fin_j_q};
-            k1_cmd_nonce      = s1_kappa_q + {12'd0, s1_fin_j_q};
+            k1_cmd_dst_poly   = {2'b00, finp_q.em};
+            k1_cmd_nonce      = s1_kappa_q + {12'd0, finp_q.em};
           end else if (s1_state_q == S1_CTILDE) begin
             k1_cmd_engine_op  = K1_OP_C_TILDE;
             k1_cmd_src_a_bank = BANK_META;
@@ -886,8 +1176,9 @@ module ctx_sequencer #(
       endcase
     end
 
-    // ---- Aux Poly Units (Stage1 / KeyGen / Verify only) ----
+    // ======================= Aux Poly Units (Stage1 / KeyGen / Verify) =======================
     aux_cmd_valid      = 1'b0;
+    aux_sel_kind       = AUXK_A1;
     aux_cmd_engine_op  = AUX_OP_POWER2ROUND;
     aux_cmd_sec_lvl    = job_lvl_q;
     aux_cmd_src_a_bank = BANK_W_PING;
@@ -938,80 +1229,86 @@ module ctx_sequencer #(
         ST_SG_RUN: begin
           case (s1_state_q)
             S1_HIGHBITS: begin
-              aux_cmd_valid      = 1'b1;
+              aux_cmd_valid      = !w1p_hazard_q;
               aux_cmd_engine_op  = AUX_OP_HIGHBITS;
               aux_cmd_src_a_bank = s1_w_bank;
               aux_cmd_src_a_poly = {2'b00, s1_i_q};
               aux_cmd_dst_bank   = BANK_SCRATCH;
               aux_cmd_dst_poly   = SCR_W1P_BASE + {2'b00, s1_i_q};
             end
-            S1_ADD_Z: begin
-              aux_cmd_valid      = 1'b1;
-              aux_cmd_engine_op  = AUX_OP_POLY_ADD;
-              aux_cmd_src_a_bank = s1_y_bank;
-              aux_cmd_src_a_poly = {2'b00, s1_j_q};
-              aux_cmd_src_b_bank = BANK_SCRATCH;
-              aux_cmd_src_b_poly = SCR_Z_BASE + {2'b00, s1_j_q};
-              aux_cmd_dst_bank   = BANK_SCRATCH;
-              aux_cmd_dst_poly   = SCR_Z_BASE + {2'b00, s1_j_q};
+            S1_ZPH: begin
+              if (z_a2_rdy) begin
+                aux_cmd_valid      = 1'b1;
+                aux_sel_kind       = AUXK_A2;
+                aux_cmd_engine_op  = AUX_OP_NORM_Z;
+                aux_cmd_src_a_bank = BANK_SCRATCH;
+                aux_cmd_src_a_poly = SCR_Z_BASE + {2'b00, ph_a2_q};
+              end else if (z_a1_rdy) begin
+                // z^ = y^ + c^ o s1^ (NTT domain; INTT follows)
+                aux_cmd_valid      = 1'b1;
+                aux_cmd_engine_op  = AUX_OP_POLY_ADD;
+                aux_cmd_src_a_bank = s1_y_bank;
+                aux_cmd_src_a_poly = {2'b00, ph_a1_q};
+                aux_cmd_src_b_bank = BANK_SCRATCH;
+                aux_cmd_src_b_poly = SCR_Z_BASE + {2'b00, ph_a1_q};
+                aux_cmd_dst_bank   = BANK_SCRATCH;
+                aux_cmd_dst_poly   = SCR_Z_BASE + {2'b00, ph_a1_q};
+              end
             end
-            S1_NORM_Z: begin
-              aux_cmd_valid      = 1'b1;
-              aux_cmd_engine_op  = AUX_OP_NORM_Z;
-              aux_cmd_src_a_bank = BANK_SCRATCH;
-              aux_cmd_src_a_poly = SCR_Z_BASE + {2'b00, s1_j_q};
+            S1_S2PH: begin
+              if (s_a2_rdy) begin
+                aux_cmd_valid      = 1'b1;
+                aux_sel_kind       = AUXK_A2;
+                aux_cmd_engine_op  = AUX_OP_LOWBITS_CHK;
+                aux_cmd_src_a_bank = s1_w_bank;
+                aux_cmd_src_a_poly = {2'b00, ph_a2_q};
+                aux_cmd_dst_bank   = BANK_SCRATCH;
+                aux_cmd_dst_poly   = SCR_H_BASE + {2'b00, ph_a2_q};
+              end else if (s_a1_rdy) begin
+                aux_cmd_valid      = 1'b1;
+                aux_cmd_engine_op  = AUX_OP_POLY_SUB;
+                aux_cmd_src_a_bank = s1_w_bank;
+                aux_cmd_src_a_poly = {2'b00, ph_a1_q};
+                aux_cmd_src_b_bank = BANK_SCRATCH;
+                aux_cmd_src_b_poly = SCR_H_BASE + {2'b00, ph_a1_q};
+                aux_cmd_dst_bank   = s1_w_bank;
+                aux_cmd_dst_poly   = {2'b00, ph_a1_q};
+              end
             end
-            S1_SUB_WCS2: begin
-              aux_cmd_valid      = 1'b1;
-              aux_cmd_engine_op  = AUX_OP_POLY_SUB;
-              aux_cmd_src_a_bank = s1_w_bank;
-              aux_cmd_src_a_poly = {2'b00, s1_i_q};
-              aux_cmd_src_b_bank = BANK_SCRATCH;
-              aux_cmd_src_b_poly = SCR_H_BASE + {2'b00, s1_i_q};
-              aux_cmd_dst_bank   = s1_w_bank;
-              aux_cmd_dst_poly   = {2'b00, s1_i_q};
-            end
-            S1_LOWBITS_CHK: begin
-              aux_cmd_valid      = 1'b1;
-              aux_cmd_engine_op  = AUX_OP_LOWBITS_CHK;
-              aux_cmd_src_a_bank = s1_w_bank;
-              aux_cmd_src_a_poly = {2'b00, s1_i_q};
-              aux_cmd_dst_bank   = BANK_SCRATCH;
-              aux_cmd_dst_poly   = SCR_H_BASE + {2'b00, s1_i_q};
-            end
-            S1_NORM_CT0: begin
-              aux_cmd_valid      = 1'b1;
-              aux_cmd_engine_op  = AUX_OP_NORM_CT0;
-              aux_cmd_src_a_bank = BANK_SCRATCH;
-              aux_cmd_src_a_poly = SCR_W1P_BASE + {2'b00, s1_i_q};
-            end
-            S1_ADD_WCT0: begin
-              aux_cmd_valid      = 1'b1;
-              aux_cmd_engine_op  = AUX_OP_POLY_ADD;
-              aux_cmd_src_a_bank = s1_w_bank;
-              aux_cmd_src_a_poly = {2'b00, s1_i_q};
-              aux_cmd_src_b_bank = BANK_SCRATCH;
-              aux_cmd_src_b_poly = SCR_W1P_BASE + {2'b00, s1_i_q};
-              aux_cmd_dst_bank   = s1_w_bank;
-              aux_cmd_dst_poly   = {2'b00, s1_i_q};
-            end
-            S1_NEG_CT0: begin
-              aux_cmd_valid      = 1'b1;
-              aux_cmd_engine_op  = AUX_OP_POLY_NEG;
-              aux_cmd_src_a_bank = BANK_SCRATCH;
-              aux_cmd_src_a_poly = SCR_W1P_BASE + {2'b00, s1_i_q};
-              aux_cmd_dst_bank   = BANK_SCRATCH;
-              aux_cmd_dst_poly   = SCR_W1P_BASE + {2'b00, s1_i_q};
-            end
-            S1_MAKEHINT: begin
-              aux_cmd_valid      = 1'b1;
-              aux_cmd_engine_op  = AUX_OP_MAKEHINT;
-              aux_cmd_src_a_bank = BANK_SCRATCH;
-              aux_cmd_src_a_poly = SCR_W1P_BASE + {2'b00, s1_i_q};
-              aux_cmd_src_b_bank = s1_w_bank;
-              aux_cmd_src_b_poly = {2'b00, s1_i_q};
-              aux_cmd_dst_bank   = BANK_SCRATCH;
-              aux_cmd_dst_poly   = SCR_H_BASE + {2'b00, s1_i_q};
+            S1_CT0PH: begin
+              aux_cmd_valid = c_a1_rdy;
+              case (ph_csub_q)
+                2'd0: begin
+                  aux_cmd_engine_op  = AUX_OP_NORM_CT0;
+                  aux_cmd_src_a_bank = BANK_SCRATCH;
+                  aux_cmd_src_a_poly = SCR_W1P_BASE + {2'b00, ph_a1_q};
+                end
+                2'd1: begin
+                  aux_cmd_engine_op  = AUX_OP_POLY_ADD;
+                  aux_cmd_src_a_bank = s1_w_bank;
+                  aux_cmd_src_a_poly = {2'b00, ph_a1_q};
+                  aux_cmd_src_b_bank = BANK_SCRATCH;
+                  aux_cmd_src_b_poly = SCR_W1P_BASE + {2'b00, ph_a1_q};
+                  aux_cmd_dst_bank   = s1_w_bank;
+                  aux_cmd_dst_poly   = {2'b00, ph_a1_q};
+                end
+                2'd2: begin
+                  aux_cmd_engine_op  = AUX_OP_POLY_NEG;
+                  aux_cmd_src_a_bank = BANK_SCRATCH;
+                  aux_cmd_src_a_poly = SCR_W1P_BASE + {2'b00, ph_a1_q};
+                  aux_cmd_dst_bank   = BANK_SCRATCH;
+                  aux_cmd_dst_poly   = SCR_W1P_BASE + {2'b00, ph_a1_q};
+                end
+                default: begin
+                  aux_cmd_engine_op  = AUX_OP_MAKEHINT;
+                  aux_cmd_src_a_bank = BANK_SCRATCH;
+                  aux_cmd_src_a_poly = SCR_W1P_BASE + {2'b00, ph_a1_q};
+                  aux_cmd_src_b_bank = s1_w_bank;
+                  aux_cmd_src_b_poly = {2'b00, ph_a1_q};
+                  aux_cmd_dst_bank   = BANK_SCRATCH;
+                  aux_cmd_dst_poly   = SCR_H_BASE + {2'b00, ph_a1_q};
+                end
+              endcase
             end
             S1_HINT_CHK: begin
               aux_cmd_valid      = 1'b1;
@@ -1032,172 +1329,49 @@ module ctx_sequencer #(
   end
 
   // ---------------------------------------------------------------------------
-  // Stage-0 Post-Done Combinational Projection (Race-Free S0 -> S1 Promotion)
+  // Handshakes & Stage0 / Promoted-Stage0 Pipeline Post-Event Projection
   // ---------------------------------------------------------------------------
-  s0_state_e   s0_post_state;
-  logic [3:0]  s0_post_i;
-  logic [3:0]  s0_post_j;
-  logic [5:0]  s0_post_mata;
-  logic        s0_ntt_done;
-  logic        s0_pwm_done;
-  logic        s0_k1_done;
+  wire ntt_cmd_fire  = ntt_cmd_valid && ntt_cmd_ready;
+  wire pwm_cmd_fire  = pwm_cmd_valid && pwm_cmd_ready;
+  wire k0_cmd_fire   = k0_cmd_valid  && k0_cmd_ready;
+  wire k1_cmd_fire   = k1_cmd_valid  && k1_cmd_ready;
+  wire aux_cmd_fire  = aux_cmd_valid && aux_cmd_ready;
 
-  assign s0_ntt_done = ntt_inflight_q && ntt_done_valid && (ntt_owner_q == OWNER_S0);
-  assign s0_pwm_done = pwm_inflight_q && pwm_done_valid && (pwm_owner_q == OWNER_S0);
-  assign s0_k1_done  = k1_inflight_q  && k1_done_valid  && (k1_owner_q  == OWNER_S0);
+  // NTT issue events: deferred one cycle after the stage load (registered
+  // owner/kind), so issue counters never sit behind the arbitration cone.
+  wire s1_ntt_iss   = ntt_ld_q && (ntt_ld_own_q == OWN_S1);
+  wire s1_ntt_iss_f = s1_ntt_iss && !ntt_ld_inv_q;
+  wire s1_ntt_iss_i = s1_ntt_iss &&  ntt_ld_inv_q;
+  wire s0_ntt_iss_f = ntt_ld_q && (ntt_ld_own_q == OWN_S0) && !ntt_ld_inv_q;
+  wire s0_ntt_iss_i = ntt_ld_q && (ntt_ld_own_q == OWN_S0) &&  ntt_ld_inv_q;
+  wire prep_ntt_iss = ntt_ld_q && (ntt_ld_own_q == OWN_PREP);
 
+  spipe_t s0p_post;
+  spipe_t finp_post;
   always_comb begin
-    s0_post_state = s0_state_q;
-    s0_post_i     = s0_i_q;
-    s0_post_j     = s0_j_q;
-    s0_post_mata  = s0_mat_a_poly_q;
-
+    s0p_post = s0p_q;
     if (!s0_halt_q) begin
-      case (s0_state_q)
-        S0_EXPAND_MASK: begin
-          if (s0_k1_done) begin
-            if (s0_j_q == (cfg_l - 4'd1)) begin
-              s0_post_j     = 4'd0;
-              s0_post_state = S0_NTT_Y;
-            end else begin
-              s0_post_j = s0_j_q + 4'd1;
-            end
-          end
-        end
-        S0_NTT_Y: begin
-          if (s0_ntt_done) begin
-            if (s0_j_q == (cfg_l - 4'd1)) begin
-              s0_post_j     = 4'd0;
-              s0_post_i     = 4'd0;
-              s0_post_mata  = 6'd0;
-              s0_post_state = S0_MATMUL;
-            end else begin
-              s0_post_j = s0_j_q + 4'd1;
-            end
-          end
-        end
-        S0_MATMUL: begin
-          // One PWM_OP_ROW_MAC per row i (A row base advances by l)
-          if (s0_pwm_done) begin
-            s0_post_mata = s0_mat_a_poly_q + {2'b00, cfg_l};
-            s0_post_j    = 4'd0;
-            if (s0_i_q == (cfg_k - 4'd1)) begin
-              s0_post_i     = 4'd0;
-              s0_post_mata  = 6'd0;
-              s0_post_state = S0_INTT_W;
-            end else begin
-              s0_post_i = s0_i_q + 4'd1;
-            end
-          end
-        end
-        S0_INTT_W: begin
-          if (s0_ntt_done) begin
-            if (s0_i_q == (cfg_k - 4'd1)) begin
-              s0_post_i     = 4'd0;
-              s0_post_state = S0_READY;
-            end else begin
-              s0_post_i = s0_i_q + 4'd1;
-            end
-          end
-        end
-        default: begin
-        end
-      endcase
+      s0p_post = spipe_step(s0p_q, s0_k1_done, s0_ntt_iss_f, s0_ntt_iss_i,
+                            s0_ntt_done_f, s0_ntt_done_i, s0_pwm_done, cfg_l);
     end
+    finp_post = spipe_step(finp_q, s1_k1_done, s1_ntt_iss_f, s1_ntt_iss_i,
+                           s1_ntt_done_f, s1_ntt_done_i, s1_pwm_done, cfg_l);
   end
+
+  wire s0_post_fin  = spipe_fin(s0p_post, cfg_k);
+  wire fin_post_fin = spipe_fin(finp_post, cfg_k);
+  wire s1_in_phase  = (s1_state_q == S1_NTT_C) || (s1_state_q == S1_ZPH) ||
+                      (s1_state_q == S1_S2PH)  || (s1_state_q == S1_CT0PH);
+
+  wire all_engines_idle = (ntt_cnt_q == 2'd0) && !pwm_inflight_q && !k0_inflight_q &&
+                          !k1_inflight_q  && !aux_inflight_q &&
+                          !ntt_rv_q       && !pwm_lock_q     && !k1_lock_q;
 
   // ---------------------------------------------------------------------------
   // Sequential FSM
   // ---------------------------------------------------------------------------
-  wire ntt_cmd_fire = ntt_cmd_valid && ntt_cmd_ready;
-  wire pwm_cmd_fire = pwm_cmd_valid && pwm_cmd_ready;
-  wire k0_cmd_fire  = k0_cmd_valid  && k0_cmd_ready;
-  wire k1_cmd_fire  = k1_cmd_valid  && k1_cmd_ready;
-  wire aux_cmd_fire = aux_cmd_valid && aux_cmd_ready;
-
-  wire s1_ntt_done = ntt_inflight_q && ntt_done_valid && (ntt_owner_q == OWNER_S1);
-  wire s1_pwm_done = pwm_inflight_q && pwm_done_valid && (pwm_owner_q == OWNER_S1);
-  wire s1_k1_done  = k1_inflight_q  && k1_done_valid  && (k1_owner_q  == OWNER_S1);
-
-  wire all_engines_idle = !ntt_inflight_q && !pwm_inflight_q && !k0_inflight_q &&
-                          !k1_inflight_q  && !aux_inflight_q &&
-                          !ntt_lock_q     && !pwm_lock_q     && !k1_lock_q;
-
   always_ff @(posedge clk_sys) begin
-    if (!rst_n) begin
-      state_q             <= ST_IDLE;
-      job_op_q            <= OP_KEYGEN;
-      job_lvl_q           <= LVL_44;
-      job_hedged_q        <= 1'b0;
-      verify_valid_q      <= 1'b0;
-      cache_hit_q         <= 1'b0;
-      final_kappa_q       <= 16'd0;
-      spec_hit_pulse_q    <= 1'b0;
-
-      ntt_inflight_q      <= 1'b0;
-      ntt_owner_q         <= OWNER_S1;
-      ntt_lock_q          <= 1'b0;
-      ntt_lock_owner_q    <= OWNER_S1;
-      pwm_inflight_q      <= 1'b0;
-      pwm_owner_q         <= OWNER_S1;
-      pwm_lock_q          <= 1'b0;
-      pwm_lock_owner_q    <= OWNER_S1;
-      k0_inflight_q       <= 1'b0;
-      k1_inflight_q       <= 1'b0;
-      k1_owner_q          <= OWNER_S1;
-      k1_lock_q           <= 1'b0;
-      k1_lock_owner_q     <= OWNER_S1;
-      aux_inflight_q      <= 1'b0;
-
-      idx_i_q             <= 4'd0;
-      idx_j_q             <= 4'd0;
-      seq_req_vld_q       <= 1'b0;
-      seq_req_we_q        <= 1'b0;
-      seq_req_poly_q      <= META_RHO_POLY;
-      seq_req_word_q      <= 5'd0;
-      seq_rnd_fin_q       <= 1'b0;
-      mat_a_poly_q        <= 6'd0;
-      expand_s_phase_q    <= 1'b0;
-      rho_q               <= 256'd0;
-      meta_req_cnt_q      <= 3'd0;
-      meta_rsp_cnt_q      <= 3'd0;
-      rho_upd_valid_q     <= 1'b0;
-      rho_hit_q           <= 1'b0;
-      rho_hit_vld_q       <= 1'b0;
-      cmp_req_idx_q       <= 5'd0;
-      cmp_rsp_idx_q       <= 5'd0;
-      cmp_buf_q           <= 64'd0;
-      cmp_mismatch_q      <= 1'b0;
-
-      prep_rho_state_q    <= PREP_ZERO_RND;
-      prep_rnd_cnt_q      <= 3'd0;
-      prep_mata_done_q    <= 1'b0;
-      prep_mata_i_q       <= 4'd0;
-      prep_mata_j_q       <= 4'd0;
-      prep_mata_poly_q    <= 6'd0;
-      prep_rhopp_active_q <= 1'b0;
-      prep_rhopp_done_q   <= 1'b0;
-      prep_s1_active_q    <= 1'b0;
-      prep_s1_done_q      <= 1'b0;
-      prep_s1_j_q         <= 4'd0;
-
-      s0_state_q          <= S0_IDLE;
-      s0_halt_q           <= 1'b0;
-      s0_kappa_q          <= 16'd0;
-      s0_i_q              <= 4'd0;
-      s0_j_q              <= 4'd0;
-      s0_mat_a_poly_q     <= 6'd0;
-
-      s1_state_q          <= S1_IDLE;
-      s1_bank_q           <= 1'b0;
-      s1_kappa_q          <= 16'd0;
-      s1_i_q              <= 4'd0;
-      s1_j_q              <= 4'd0;
-      s1_fin_step_q       <= S0_IDLE;
-      s1_fin_i_q          <= 4'd0;
-      s1_fin_j_q          <= 4'd0;
-      s1_fin_mata_q       <= 6'd0;
-    end else if (soft_reset) begin
+    if (!rst_n || soft_reset) begin
       state_q             <= ST_IDLE;
       job_hedged_q        <= 1'b0;
       verify_valid_q      <= 1'b0;
@@ -1205,23 +1379,34 @@ module ctx_sequencer #(
       final_kappa_q       <= 16'd0;
       spec_hit_pulse_q    <= 1'b0;
 
-      ntt_inflight_q      <= 1'b0;
-      ntt_owner_q         <= OWNER_S1;
-      ntt_lock_q          <= 1'b0;
-      ntt_lock_owner_q    <= OWNER_S1;
+      ntt_cnt_q           <= 2'd0;
+      ntt_tag0_q          <= {OWN_S1, 1'b0};
+      ntt_tag1_q          <= {OWN_S1, 1'b0};
+      ntt_rv_q            <= 1'b0;
+      ntt_r_own_q         <= OWN_S1;
+      ntt_r_inv_q         <= 1'b0;
+      ntt_r_sa_b_q        <= 4'd0;
+      ntt_r_sa_p_q        <= 6'd0;
+      ntt_r_d_b_q         <= 4'd0;
+      ntt_r_d_p_q         <= 6'd0;
+      ntt_ld_q            <= 1'b0;
+      ntt_ld_own_q        <= OWN_S1;
+      ntt_ld_inv_q        <= 1'b0;
       pwm_inflight_q      <= 1'b0;
-      pwm_owner_q         <= OWNER_S1;
+      pwm_owner_q         <= OWN_S1;
       pwm_lock_q          <= 1'b0;
-      pwm_lock_owner_q    <= OWNER_S1;
+      pwm_lock_own_q      <= OWN_S1;
       k0_inflight_q       <= 1'b0;
       k1_inflight_q       <= 1'b0;
       k1_owner_q          <= OWNER_S1;
       k1_lock_q           <= 1'b0;
       k1_lock_owner_q     <= OWNER_S1;
       aux_inflight_q      <= 1'b0;
+      aux_kind_q          <= AUXK_A1;
 
       idx_i_q             <= 4'd0;
       idx_j_q             <= 4'd0;
+      v_iss_q             <= 4'd0;
       seq_req_vld_q       <= 1'b0;
       seq_req_we_q        <= 1'b0;
       seq_req_poly_q      <= META_RHO_POLY;
@@ -1247,57 +1432,108 @@ module ctx_sequencer #(
       prep_mata_poly_q    <= 6'd0;
       prep_rhopp_active_q <= 1'b0;
       prep_rhopp_done_q   <= 1'b0;
-      prep_s1_active_q    <= 1'b0;
-      prep_s1_done_q      <= 1'b0;
-      prep_s1_j_q         <= 4'd0;
 
-      s0_state_q          <= S0_IDLE;
+      hat_iss_ph_q        <= 1'b0;
+      hat_iss_idx_q       <= 4'd0;
+      hat_iss_fin_q       <= 1'b1;
+      hat_done_ph_q       <= 1'b0;
+      hat_done_idx_q      <= 4'd0;
+      hat_s1_done_q       <= 1'b0;
+      hat_all_done_q      <= 1'b0;
+
+      s0p_q               <= '0;
+      finp_q              <= '0;
       s0_halt_q           <= 1'b0;
       s0_kappa_q          <= 16'd0;
-      s0_i_q              <= 4'd0;
-      s0_j_q              <= 4'd0;
-      s0_mat_a_poly_q     <= 6'd0;
 
       s1_state_q          <= S1_IDLE;
       s1_bank_q           <= 1'b0;
       s1_kappa_q          <= 16'd0;
       s1_i_q              <= 4'd0;
-      s1_j_q              <= 4'd0;
-      s1_fin_step_q       <= S0_IDLE;
-      s1_fin_i_q          <= 4'd0;
-      s1_fin_j_q          <= 4'd0;
-      s1_fin_mata_q       <= 6'd0;
+      ph_m_q              <= 4'd0;
+      ph_f_iss_q          <= 4'd0;
+      ph_f_done_q         <= 4'd0;
+      ph_i_iss_q          <= 4'd0;
+      ph_i_done_q         <= 4'd0;
+      ph_a1_q             <= 4'd0;
+      ph_a2_q             <= 4'd0;
+      ph_csub_q           <= 2'd0;
+      w1p_hazard_q        <= 1'b0;
+
+      if (!rst_n) begin
+        job_op_q          <= OP_KEYGEN;
+        job_lvl_q         <= LVL_44;
+        rho_q             <= 256'd0;
+      end
     end else begin
       rho_upd_valid_q  <= 1'b0;
       spec_hit_pulse_q <= 1'b0;
 
-      // Engine handshake & lock tracking (default cycle updates; overridden on S0->S1 promote)
-      if (ntt_cmd_fire) begin
-        ntt_inflight_q <= 1'b1;
-        ntt_owner_q    <= ntt_sel_owner;
-        ntt_lock_q     <= 1'b0;
-      end else begin
-        if (ntt_inflight_q && ntt_done_valid) begin
-          ntt_inflight_q <= 1'b0;
+      // -----------------------------------------------------------------------
+      // NTT 2-deep in-order tag FIFO (pop on done, push on fire, promote on
+      // Stage1 reject: S0 -> S1 (promoted work), S1 -> DROP (dead attempt))
+      // -----------------------------------------------------------------------
+      begin
+        logic [2:0] t0, t1, pt;
+        logic [1:0] c;
+        t0 = ntt_tag0_q;
+        t1 = ntt_tag1_q;
+        c  = ntt_cnt_q;
+        pt = {ntt_r_own_q, ntt_r_inv_q};
+        if (ntt_done_any) begin
+          t0 = t1;
+          c  = c - 2'd1;
         end
-        if (ntt_cmd_valid && !ntt_cmd_ready) begin
-          ntt_lock_q       <= 1'b1;
-          ntt_lock_owner_q <= ntt_sel_owner;
+        if (ntt_cmd_fire) begin
+          if (c == 2'd0) begin
+            t0 = pt;
+          end else begin
+            t1 = pt;
+          end
+          c = c + 2'd1;
         end
+        if (s1_reject) begin
+          t0 = {own_promote(t0[2:1]), t0[0]};
+          t1 = {own_promote(t1[2:1]), t1[0]};
+        end
+        ntt_tag0_q <= t0;
+        ntt_tag1_q <= t1;
+        ntt_cnt_q  <= c;
+      end
+
+      // NTT registered command stage: load (only with a free FIFO slot), hold
+      // stable until accepted, re-tag on Stage1 reject (staged Stage1 -> DROP,
+      // staged Stage0 -> promoted Stage1). DROP / halted-Stage0 entries are
+      // cancelled (never presented). Issue counters see ntt_ld_q next cycle.
+      ntt_ld_q <= 1'b0;
+      if (ntt_ld) begin
+        ntt_rv_q     <= 1'b1;
+        ntt_r_own_q  <= s1_reject ? own_promote(ntt_sel_owner) : ntt_sel_owner;
+        ntt_r_inv_q  <= ntt_nx_inv;
+        ntt_r_sa_b_q <= ntt_nx_sa_b;
+        ntt_r_sa_p_q <= ntt_nx_sa_p;
+        ntt_r_d_b_q  <= ntt_nx_d_b;
+        ntt_r_d_p_q  <= ntt_nx_d_p;
+        ntt_ld_q     <= 1'b1;
+        ntt_ld_own_q <= s1_reject ? own_promote(ntt_sel_owner) : ntt_sel_owner;
+        ntt_ld_inv_q <= ntt_nx_inv;
+      end else if (ntt_cmd_fire || (ntt_rv_q && ntt_r_cancel)) begin
+        ntt_rv_q     <= 1'b0;
+      end else if (s1_reject) begin
+        ntt_r_own_q  <= own_promote(ntt_r_own_q);
       end
 
       if (pwm_cmd_fire) begin
         pwm_inflight_q <= 1'b1;
-        pwm_owner_q    <= pwm_sel_owner;
-        pwm_lock_q     <= 1'b0;
-      end else begin
-        if (pwm_inflight_q && pwm_done_valid) begin
-          pwm_inflight_q <= 1'b0;
-        end
-        if (pwm_cmd_valid && !pwm_cmd_ready) begin
-          pwm_lock_q       <= 1'b1;
-          pwm_lock_owner_q <= pwm_sel_owner;
-        end
+        pwm_owner_q    <= s1_reject ? own_promote(pwm_sel_owner) : pwm_sel_owner;
+      end else if (pwm_inflight_q && pwm_done_valid) begin
+        pwm_inflight_q <= 1'b0;
+      end else if (s1_reject) begin
+        pwm_owner_q    <= own_promote(pwm_owner_q);
+      end
+      pwm_lock_q <= pwm_cmd_valid && !pwm_cmd_ready && !(s1_reject && (pwm_sel_owner == OWN_S1));
+      if (pwm_cmd_valid && !pwm_cmd_ready) begin
+        pwm_lock_own_q <= s1_reject ? own_promote(pwm_sel_owner) : pwm_sel_owner;
       end
 
       if (k0_cmd_fire) begin
@@ -1308,28 +1544,79 @@ module ctx_sequencer #(
 
       if (k1_cmd_fire) begin
         k1_inflight_q <= 1'b1;
-        k1_owner_q    <= k1_sel_owner;
-        k1_lock_q     <= 1'b0;
-      end else begin
-        if (k1_inflight_q && k1_done_valid) begin
-          k1_inflight_q <= 1'b0;
-        end
-        if (k1_cmd_valid && !k1_cmd_ready) begin
-          k1_lock_q       <= 1'b1;
-          k1_lock_owner_q <= k1_sel_owner;
-        end
+        k1_owner_q    <= (s1_reject && (k1_sel_owner == OWNER_S0)) ? OWNER_S1 : k1_sel_owner;
+      end else if (k1_inflight_q && k1_done_valid) begin
+        k1_inflight_q <= 1'b0;
+      end else if (s1_reject && (k1_owner_q == OWNER_S0)) begin
+        k1_owner_q    <= OWNER_S1;
+      end
+      k1_lock_q <= k1_cmd_valid && !k1_cmd_ready;
+      if (k1_cmd_valid && !k1_cmd_ready) begin
+        k1_lock_owner_q <= (s1_reject && (k1_sel_owner == OWNER_S0)) ? OWNER_S1 : k1_sel_owner;
       end
 
       if (aux_cmd_fire) begin
         aux_inflight_q <= 1'b1;
-      end else if (aux_inflight_q && aux_done_valid) begin
+        aux_kind_q     <= aux_sel_kind;
+      end else if (aux_done_now) begin
         aux_inflight_q <= 1'b0;
+      end
+
+      // -----------------------------------------------------------------------
+      // Per-job NTT(s1)/NTT(s2) cache track (PREP owner)
+      // -----------------------------------------------------------------------
+      if (prep_ntt_iss) begin
+        if (!hat_iss_ph_q) begin
+          if (hat_iss_idx_q == (cfg_l - 4'd1)) begin
+            hat_iss_idx_q <= 4'd0;
+            if (hat_cache) begin
+              hat_iss_ph_q  <= 1'b1;
+            end else begin
+              hat_iss_fin_q <= 1'b1;
+            end
+          end else begin
+            hat_iss_idx_q <= hat_iss_idx_q + 4'd1;
+          end
+        end else begin
+          if (hat_iss_idx_q == (cfg_k - 4'd1)) begin
+            hat_iss_fin_q <= 1'b1;
+          end else begin
+            hat_iss_idx_q <= hat_iss_idx_q + 4'd1;
+          end
+        end
+      end
+      if (prep_ntt_done) begin
+        if (!hat_done_ph_q) begin
+          if (hat_done_idx_q == (cfg_l - 4'd1)) begin
+            hat_done_idx_q <= 4'd0;
+            hat_s1_done_q  <= 1'b1;
+            if (hat_cache) begin
+              hat_done_ph_q  <= 1'b1;
+            end else begin
+              hat_all_done_q <= 1'b1;
+            end
+          end else begin
+            hat_done_idx_q <= hat_done_idx_q + 4'd1;
+          end
+        end else begin
+          if (hat_done_idx_q == (cfg_k - 4'd1)) begin
+            hat_all_done_q <= 1'b1;
+          end else begin
+            hat_done_idx_q <= hat_done_idx_q + 4'd1;
+          end
+        end
+      end
+
+      // Dropped ct0-phase writes to SCR_W1P must land before the next HighBits
+      if (w1p_hazard_q && !ntt_has_drop && !(pwm_inflight_q && (pwm_owner_q == OWN_DROP))) begin
+        w1p_hazard_q <= 1'b0;
       end
 
       case (state_q)
         ST_IDLE: begin
-          ntt_inflight_q <= 1'b0;
-          ntt_lock_q     <= 1'b0;
+          ntt_cnt_q      <= 2'd0;
+          ntt_rv_q       <= 1'b0;
+          ntt_ld_q       <= 1'b0;
           pwm_inflight_q <= 1'b0;
           pwm_lock_q     <= 1'b0;
           k0_inflight_q  <= 1'b0;
@@ -1338,6 +1625,7 @@ module ctx_sequencer #(
           aux_inflight_q <= 1'b0;
           seq_req_vld_q  <= 1'b0;
           seq_rnd_fin_q  <= 1'b0;
+          w1p_hazard_q   <= 1'b0;
 
           if (job_valid) begin
             job_op_q         <= job_op;
@@ -1348,6 +1636,7 @@ module ctx_sequencer #(
             final_kappa_q    <= 16'd0;
             idx_i_q          <= 4'd0;
             idx_j_q          <= 4'd0;
+            v_iss_q          <= 4'd0;
             mat_a_poly_q     <= 6'd0;
             expand_s_phase_q <= 1'b0;
             meta_req_cnt_q   <= 3'd0;
@@ -1369,18 +1658,21 @@ module ctx_sequencer #(
               prep_mata_poly_q    <= 6'd0;
               prep_rhopp_active_q <= job_hedged;
               prep_rhopp_done_q   <= 1'b0;
-              prep_s1_active_q    <= 1'b1;
-              prep_s1_done_q      <= 1'b0;
-              prep_s1_j_q         <= 4'd0;
-              s0_state_q          <= S0_IDLE;
+              hat_iss_ph_q        <= 1'b0;
+              hat_iss_idx_q       <= 4'd0;
+              hat_iss_fin_q       <= 1'b0;
+              hat_done_ph_q       <= 1'b0;
+              hat_done_idx_q      <= 4'd0;
+              hat_s1_done_q       <= 1'b0;
+              hat_all_done_q      <= 1'b0;
+              s0p_q               <= '0;
+              finp_q              <= '0;
               s0_halt_q           <= 1'b0;
               s0_kappa_q          <= 16'd0;
-              s0_i_q              <= 4'd0;
-              s0_j_q              <= 4'd0;
-              s0_mat_a_poly_q     <= 6'd0;
               s1_state_q          <= S1_IDLE;
               s1_bank_q           <= 1'b0;
               s1_kappa_q          <= 16'd0;
+              s1_i_q              <= 4'd0;
               state_q             <= ST_SG_PREP;
             end else begin
               state_q <= ST_DONE;
@@ -1460,7 +1752,7 @@ module ctx_sequencer #(
         end
 
         // ---------------------------------------------------------------------
-        // KeyGen Straight-Line Pipeline
+        // KeyGen Straight-Line Pipeline (2-slot vector NTT/INTT loops)
         // ---------------------------------------------------------------------
         ST_KG_EXPAND_S: begin
           if (s1_k1_done) begin
@@ -1485,10 +1777,14 @@ module ctx_sequencer #(
         end
 
         ST_KG_NTT_S1: begin
+          if (s1_ntt_iss) begin
+            v_iss_q <= v_iss_q + 4'd1;
+          end
           if (s1_ntt_done) begin
             if (idx_j_q == (cfg_l - 4'd1)) begin
               idx_j_q      <= 4'd0;
               idx_i_q      <= 4'd0;
+              v_iss_q      <= 4'd0;
               mat_a_poly_q <= 6'd0;
               state_q      <= ST_KG_MATMUL;
             end else begin
@@ -1513,9 +1809,13 @@ module ctx_sequencer #(
         end
 
         ST_KG_INTT_AS1: begin
+          if (s1_ntt_iss) begin
+            v_iss_q <= v_iss_q + 4'd1;
+          end
           if (s1_ntt_done) begin
             if (idx_i_q == (cfg_k - 4'd1)) begin
               idx_i_q <= 4'd0;
+              v_iss_q <= 4'd0;
               state_q <= ST_KG_ADD_S2;
             end else begin
               idx_i_q <= idx_i_q + 4'd1;
@@ -1524,7 +1824,7 @@ module ctx_sequencer #(
         end
 
         ST_KG_ADD_S2: begin
-          if (aux_inflight_q && aux_done_valid) begin
+          if (aux_done_now) begin
             if (idx_i_q == (cfg_k - 4'd1)) begin
               idx_i_q <= 4'd0;
               state_q <= ST_KG_P2R;
@@ -1535,7 +1835,7 @@ module ctx_sequencer #(
         end
 
         ST_KG_P2R: begin
-          if (aux_inflight_q && aux_done_valid) begin
+          if (aux_done_now) begin
             if (idx_i_q == (cfg_k - 4'd1)) begin
               idx_i_q <= 4'd0;
               state_q <= ST_KG_HASH_TR;
@@ -1552,10 +1852,10 @@ module ctx_sequencer #(
         end
 
         // ---------------------------------------------------------------------
-        // Verify Straight-Line Pipeline
+        // Verify Straight-Line Pipeline (2-slot vector NTT/INTT loops)
         // ---------------------------------------------------------------------
         ST_VF_NORM_Z: begin
-          if (aux_inflight_q && aux_done_valid) begin
+          if (aux_done_now) begin
             if (aux_done_poly_fail) begin
               verify_valid_q <= 1'b0;
               state_q        <= ST_DONE;
@@ -1571,10 +1871,14 @@ module ctx_sequencer #(
         end
 
         ST_VF_NTT_Z: begin
+          if (s1_ntt_iss) begin
+            v_iss_q <= v_iss_q + 4'd1;
+          end
           if (s1_ntt_done) begin
             if (idx_j_q == (cfg_l - 4'd1)) begin
               idx_j_q      <= 4'd0;
               idx_i_q      <= 4'd0;
+              v_iss_q      <= 4'd0;
               mat_a_poly_q <= 6'd0;
               state_q      <= ST_VF_MATMUL;
             end else begin
@@ -1605,16 +1909,24 @@ module ctx_sequencer #(
         end
 
         ST_VF_NTT_C: begin
+          if (s1_ntt_iss) begin
+            v_iss_q <= v_iss_q + 4'd1;
+          end
           if (s1_ntt_done) begin
             idx_i_q <= 4'd0;
+            v_iss_q <= 4'd0;
             state_q <= ST_VF_NTT_T1;
           end
         end
 
         ST_VF_NTT_T1: begin
+          if (s1_ntt_iss) begin
+            v_iss_q <= v_iss_q + 4'd1;
+          end
           if (s1_ntt_done) begin
             if (idx_i_q == (cfg_k - 4'd1)) begin
               idx_i_q <= 4'd0;
+              v_iss_q <= 4'd0;
               state_q <= ST_VF_MSUB_CT1;
             end else begin
               idx_i_q <= idx_i_q + 4'd1;
@@ -1634,9 +1946,13 @@ module ctx_sequencer #(
         end
 
         ST_VF_INTT_W: begin
+          if (s1_ntt_iss) begin
+            v_iss_q <= v_iss_q + 4'd1;
+          end
           if (s1_ntt_done) begin
             if (idx_i_q == (cfg_k - 4'd1)) begin
               idx_i_q <= 4'd0;
+              v_iss_q <= 4'd0;
               state_q <= ST_VF_USEHINT;
             end else begin
               idx_i_q <= idx_i_q + 4'd1;
@@ -1645,7 +1961,7 @@ module ctx_sequencer #(
         end
 
         ST_VF_USEHINT: begin
-          if (aux_inflight_q && aux_done_valid) begin
+          if (aux_done_now) begin
             if (aux_done_poly_fail) begin
               verify_valid_q <= 1'b0;
               state_q        <= ST_DONE;
@@ -1696,8 +2012,9 @@ module ctx_sequencer #(
         end
 
         // ---------------------------------------------------------------------
-        // Sign Prep: Concurrent (rnd_zero/rho_check/ExpandA) + rho_pp + NTT(s1)
-        //            + Attempt 0 Stage0 (ExpandMask -> NTT(y) -> A*y -> INTT(w))
+        // Sign Prep: Concurrent (rnd_zero/rho_check/ExpandA) + rho_pp
+        //            + NTT(s1)/NTT(s2) cache track (above)
+        //            + Attempt 0 Stage0 pipeline (ExpandMask/NTT(y)/A*y/INTT(w))
         // ---------------------------------------------------------------------
         ST_SG_PREP: begin
           // Track 1: rnd clear -> rho read -> cache check -> ExpandA (if miss)
@@ -1784,42 +2101,22 @@ module ctx_sequencer #(
             end
           endcase
 
-          // Track 2 & 4: rho_pp -> launch Attempt 0 on Stage 0, advance Stage 0 -> launch Stage 1 + Attempt 1
-          if (s0_state_q == S0_READY) begin
-            state_q         <= ST_SG_RUN;
-            s1_state_q      <= S1_HIGHBITS;
-            s1_bank_q       <= 1'b0;
-            s1_kappa_q      <= 16'd0;
-            s1_i_q          <= 4'd0;
-            s1_j_q          <= 4'd0;
-            s0_state_q      <= S0_EXPAND_MASK;
-            s0_kappa_q      <= {12'd0, cfg_l};
-            s0_i_q          <= 4'd0;
-            s0_j_q          <= 4'd0;
-            s0_mat_a_poly_q <= 6'd0;
+          // Track 2 & 4: rho_pp -> attempt 0 Stage0 pipeline -> Stage1 + attempt 1
+          if (s0_post_fin) begin
+            state_q    <= ST_SG_RUN;
+            s1_state_q <= S1_HIGHBITS;
+            s1_bank_q  <= 1'b0;
+            s1_kappa_q <= 16'd0;
+            s1_i_q     <= 4'd0;
+            s0p_q      <= spipe_start();
+            s0_kappa_q <= {12'd0, cfg_l};
           end else if (prep_rhopp_active_q && !prep_rhopp_done_q && s1_k1_done) begin
             prep_rhopp_done_q   <= 1'b1;
             prep_rhopp_active_q <= 1'b0;
-            s0_state_q          <= S0_EXPAND_MASK;
+            s0p_q               <= spipe_start();
             s0_kappa_q          <= 16'd0;
-            s0_i_q              <= 4'd0;
-            s0_j_q              <= 4'd0;
-            s0_mat_a_poly_q     <= 6'd0;
           end else begin
-            s0_state_q      <= s0_post_state;
-            s0_i_q          <= s0_post_i;
-            s0_j_q          <= s0_post_j;
-            s0_mat_a_poly_q <= s0_post_mata;
-          end
-
-          // Track 3: NTT(s1[0..l-1]) in-place in BANK_KEYS
-          if (prep_s1_active_q && !prep_s1_done_q && s1_ntt_done) begin
-            if (prep_s1_j_q == (cfg_l - 4'd1)) begin
-              prep_s1_done_q   <= 1'b1;
-              prep_s1_active_q <= 1'b0;
-            end else begin
-              prep_s1_j_q <= prep_s1_j_q + 4'd1;
-            end
+            s0p_q <= s0p_post;
           end
         end
 
@@ -1827,95 +2124,46 @@ module ctx_sequencer #(
         // Sign 2-Stage Speculative Execution (Stage0: k+1 | Stage1: k)
         // ---------------------------------------------------------------------
         ST_SG_RUN: begin
-          logic s1_reject;
-          logic s1_accept;
-          s1_reject = 1'b0;
-          s1_accept = 1'b0;
-
           // Stage 0 concurrent background advance
-          s0_state_q      <= s0_post_state;
-          s0_i_q          <= s0_post_i;
-          s0_j_q          <= s0_post_j;
-          s0_mat_a_poly_q <= s0_post_mata;
+          s0p_q <= s0p_post;
 
-          // Mirror Stage-0 post state unconditionally while Stage-1 is active
-          // (decouples s1_fin_* CE/D cones from s1_reject and s0_post_state == S0_READY)
+          // Mirror Stage-0 post state while Stage-1 is not finishing a promotion
           if (s1_state_q != S1_FINISH_S0) begin
-            s1_fin_step_q <= s0_post_state;
-            s1_fin_i_q    <= s0_post_i;
-            s1_fin_j_q    <= s0_post_j;
-            s1_fin_mata_q <= s0_post_mata;
+            finp_q <= s0p_post;
+          end
+
+          // Stage1 phase step counters (overridden by phase entry resets below)
+          if (s1_in_phase) begin
+            if (s1_ntt_iss_f) ph_f_iss_q  <= ph_f_iss_q  + 4'd1;
+            if (s1_ntt_iss_i) ph_i_iss_q  <= ph_i_iss_q  + 4'd1;
+            if (s1_ntt_done_f) ph_f_done_q <= ph_f_done_q + 4'd1;
+            if (s1_ntt_done_i) ph_i_done_q <= ph_i_done_q + 4'd1;
+            if (s1_pwm_done)   ph_m_q      <= ph_m_q      + 4'd1;
+            if (aux_done_now && (s1_state_q != S1_CT0PH)) begin
+              if (aux_kind_q == AUXK_A2) begin
+                ph_a2_q <= ph_a2_q + 4'd1;
+              end else begin
+                ph_a1_q <= ph_a1_q + 4'd1;
+              end
+            end
           end
 
           // Stage 1 foreground advance
           case (s1_state_q)
             S1_FINISH_S0: begin
-              case (s1_fin_step_q)
-                S0_EXPAND_MASK: begin
-                  if (s1_k1_done) begin
-                    if (s1_fin_j_q == (cfg_l - 4'd1)) begin
-                      s1_fin_j_q    <= 4'd0;
-                      s1_fin_step_q <= S0_NTT_Y;
-                      // k1 is now free: launch Stage 0 for k+2 if idle
-                      if (s0_state_q == S0_IDLE) begin
-                        s0_state_q      <= S0_EXPAND_MASK;
-                        s0_i_q          <= 4'd0;
-                        s0_j_q          <= 4'd0;
-                        s0_mat_a_poly_q <= 6'd0;
-                      end
-                    end else begin
-                      s1_fin_j_q <= s1_fin_j_q + 4'd1;
-                    end
-                  end
-                end
-                S0_NTT_Y: begin
-                  if (s1_ntt_done) begin
-                    if (s1_fin_j_q == (cfg_l - 4'd1)) begin
-                      s1_fin_j_q    <= 4'd0;
-                      s1_fin_i_q    <= 4'd0;
-                      s1_fin_mata_q <= 6'd0;
-                      s1_fin_step_q <= S0_MATMUL;
-                    end else begin
-                      s1_fin_j_q <= s1_fin_j_q + 4'd1;
-                    end
-                  end
-                end
-                S0_MATMUL: begin
-                  // One PWM_OP_ROW_MAC per row i (A row base advances by l)
-                  if (s1_pwm_done) begin
-                    s1_fin_mata_q <= s1_fin_mata_q + {2'b00, cfg_l};
-                    s1_fin_j_q    <= 4'd0;
-                    if (s1_fin_i_q == (cfg_k - 4'd1)) begin
-                      s1_fin_i_q    <= 4'd0;
-                      s1_fin_mata_q <= 6'd0;
-                      s1_fin_step_q <= S0_INTT_W;
-                    end else begin
-                      s1_fin_i_q <= s1_fin_i_q + 4'd1;
-                    end
-                  end
-                end
-                S0_INTT_W: begin
-                  if (s1_ntt_done) begin
-                    if (s1_fin_i_q == (cfg_k - 4'd1)) begin
-                      s1_fin_i_q <= 4'd0;
-                      s1_i_q     <= 4'd0;
-                      s1_j_q     <= 4'd0;
-                      s1_state_q <= S1_HIGHBITS;
-                    end else begin
-                      s1_fin_i_q <= s1_fin_i_q + 4'd1;
-                    end
-                  end
-                end
-                default: begin
-                  s1_i_q     <= 4'd0;
-                  s1_j_q     <= 4'd0;
-                  s1_state_q <= S1_HIGHBITS;
-                end
-              endcase
+              finp_q <= finp_post;
+              // k1 is free once the promoted ExpandMask completes: launch k+2
+              if (!s0p_q.act && (finp_post.em == cfg_l)) begin
+                s0p_q <= spipe_start();
+              end
+              if (fin_post_fin) begin
+                s1_i_q     <= 4'd0;
+                s1_state_q <= S1_HIGHBITS;
+              end
             end
 
             S1_HIGHBITS: begin
-              if (aux_inflight_q && aux_done_valid) begin
+              if (aux_done_now) begin
                 if (s1_i_q == (cfg_k - 4'd1)) begin
                   s1_i_q     <= 4'd0;
                   s1_state_q <= S1_CTILDE;
@@ -1933,156 +2181,77 @@ module ctx_sequencer #(
 
             S1_SAMPLE_C: begin
               if (s1_k1_done) begin
-                s1_state_q <= S1_NTT_C;
+                ph_m_q      <= 4'd0;
+                ph_f_iss_q  <= 4'd0;
+                ph_f_done_q <= 4'd0;
+                ph_i_iss_q  <= 4'd0;
+                ph_i_done_q <= 4'd0;
+                ph_a1_q     <= 4'd0;
+                ph_a2_q     <= 4'd0;
+                ph_csub_q   <= 2'd0;
+                s1_state_q  <= S1_NTT_C;
               end
             end
 
             S1_NTT_C: begin
               if (s1_ntt_done) begin
-                s1_j_q     <= 4'd0;
-                s1_state_q <= S1_MUL_CS1;
+                ph_m_q      <= 4'd0;
+                ph_f_iss_q  <= 4'd0;
+                ph_f_done_q <= 4'd0;
+                ph_i_iss_q  <= 4'd0;
+                ph_i_done_q <= 4'd0;
+                ph_a1_q     <= 4'd0;
+                ph_a2_q     <= 4'd0;
+                ph_csub_q   <= 2'd0;
+                s1_state_q  <= S1_ZPH;
               end
             end
 
-            S1_MUL_CS1: begin
-              if (s1_pwm_done) begin
-                s1_state_q <= S1_INTT_CS1;
+            S1_ZPH: begin
+              if (aux_done_now && (aux_kind_q == AUXK_A2) && !aux_done_poly_fail &&
+                  (ph_a2_q == (cfg_l - 4'd1))) begin
+                ph_m_q      <= 4'd0;
+                ph_f_iss_q  <= 4'd0;
+                ph_f_done_q <= 4'd0;
+                ph_i_iss_q  <= 4'd0;
+                ph_i_done_q <= 4'd0;
+                ph_a1_q     <= 4'd0;
+                ph_a2_q     <= 4'd0;
+                ph_csub_q   <= 2'd0;
+                s1_state_q  <= S1_S2PH;
               end
             end
 
-            S1_INTT_CS1: begin
-              if (s1_ntt_done) begin
-                s1_state_q <= S1_INTT_Y;
+            S1_S2PH: begin
+              if (aux_done_now && (aux_kind_q == AUXK_A2) && !aux_done_poly_fail &&
+                  (ph_a2_q == (cfg_k - 4'd1))) begin
+                ph_m_q      <= 4'd0;
+                ph_f_iss_q  <= 4'd0;
+                ph_f_done_q <= 4'd0;
+                ph_i_iss_q  <= 4'd0;
+                ph_i_done_q <= 4'd0;
+                ph_a1_q     <= 4'd0;
+                ph_a2_q     <= 4'd0;
+                ph_csub_q   <= 2'd0;
+                s1_state_q  <= S1_CT0PH;
               end
             end
 
-            S1_INTT_Y: begin
-              if (s1_ntt_done) begin
-                s1_state_q <= S1_ADD_Z;
-              end
-            end
-
-            S1_ADD_Z: begin
-              if (aux_inflight_q && aux_done_valid) begin
-                s1_state_q <= S1_NORM_Z;
-              end
-            end
-
-            S1_NORM_Z: begin
-              if (aux_inflight_q && aux_done_valid) begin
-                if (aux_done_poly_fail) begin
-                  s1_reject = 1'b1;
-                end else if (s1_j_q == (cfg_l - 4'd1)) begin
-                  s1_j_q     <= 4'd0;
-                  s1_i_q     <= 4'd0;
-                  s1_state_q <= S1_NTT_S2;
+            S1_CT0PH: begin
+              if (aux_done_now && !s1_reject) begin
+                if (ph_csub_q == 2'd3) begin
+                  ph_csub_q <= 2'd0;
+                  ph_a1_q   <= ph_a1_q + 4'd1;
+                  if (ph_a1_q == (cfg_k - 4'd1)) begin
+                    s1_state_q <= S1_HINT_CHK;
+                  end
                 end else begin
-                  s1_j_q     <= s1_j_q + 4'd1;
-                  s1_state_q <= S1_MUL_CS1;
-                end
-              end
-            end
-
-            S1_NTT_S2: begin
-              if (s1_ntt_done) begin
-                s1_state_q <= S1_MUL_CS2;
-              end
-            end
-
-            S1_MUL_CS2: begin
-              if (s1_pwm_done) begin
-                s1_state_q <= S1_INTT_CS2;
-              end
-            end
-
-            S1_INTT_CS2: begin
-              if (s1_ntt_done) begin
-                s1_state_q <= S1_SUB_WCS2;
-              end
-            end
-
-            S1_SUB_WCS2: begin
-              if (aux_inflight_q && aux_done_valid) begin
-                s1_state_q <= S1_LOWBITS_CHK;
-              end
-            end
-
-            S1_LOWBITS_CHK: begin
-              if (aux_inflight_q && aux_done_valid) begin
-                if (aux_done_poly_fail) begin
-                  s1_reject = 1'b1;
-                end else if (s1_i_q == (cfg_k - 4'd1)) begin
-                  s1_i_q     <= 4'd0;
-                  s1_state_q <= S1_NTT_T0;
-                end else begin
-                  s1_i_q     <= s1_i_q + 4'd1;
-                  s1_state_q <= S1_NTT_S2;
-                end
-              end
-            end
-
-            S1_NTT_T0: begin
-              if (s1_ntt_done) begin
-                s1_state_q <= S1_MUL_CT0;
-              end
-            end
-
-            S1_MUL_CT0: begin
-              if (s1_pwm_done) begin
-                s1_state_q <= S1_INTT_CT0;
-              end
-            end
-
-            S1_INTT_CT0: begin
-              if (s1_ntt_done) begin
-                s1_state_q <= S1_NORM_CT0;
-              end
-            end
-
-            S1_NORM_CT0: begin
-              if (aux_inflight_q && aux_done_valid) begin
-                if (aux_done_poly_fail) begin
-                  s1_reject = 1'b1;
-                end else begin
-                  s1_state_q <= S1_ADD_WCT0;
-                end
-              end
-            end
-
-            S1_ADD_WCT0: begin
-              if (aux_inflight_q && aux_done_valid) begin
-                s1_state_q <= S1_NEG_CT0;
-              end
-            end
-
-            S1_NEG_CT0: begin
-              if (aux_inflight_q && aux_done_valid) begin
-                s1_state_q <= S1_MAKEHINT;
-              end
-            end
-
-            S1_MAKEHINT: begin
-              if (aux_inflight_q && aux_done_valid) begin
-                if (aux_done_poly_fail) begin
-                  s1_reject = 1'b1;
-                end else if (s1_i_q == (cfg_k - 4'd1)) begin
-                  s1_i_q     <= 4'd0;
-                  s1_state_q <= S1_HINT_CHK;
-                end else begin
-                  s1_i_q     <= s1_i_q + 4'd1;
-                  s1_state_q <= S1_NTT_T0;
+                  ph_csub_q <= ph_csub_q + 2'd1;
                 end
               end
             end
 
             S1_HINT_CHK: begin
-              if (aux_inflight_q && aux_done_valid) begin
-                if (aux_done_poly_fail) begin
-                  s1_reject = 1'b1;
-                end else begin
-                  s1_accept = 1'b1;
-                end
-              end
             end
 
             default: begin
@@ -2093,61 +2262,31 @@ module ctx_sequencer #(
           // Speculative Promotion on Stage 1 Reject (Entropy Conservation)
           if (s1_reject) begin
             logic s0_had_work;
-            s0_had_work = (s0_post_state != S0_IDLE) &&
-                          ((s0_post_state != S0_EXPAND_MASK) || (s0_post_j != 4'd0) ||
+            s0_had_work = s0p_q.act &&
+                          ((s0p_post.em != 4'd0) ||
                            (k1_inflight_q && (k1_owner_q == OWNER_S0) && !k1_done_valid) ||
                            (k1_cmd_fire && (k1_sel_owner == OWNER_S0)));
             spec_hit_pulse_q <= s0_had_work;
 
-            s1_bank_q  <= ~s1_bank_q;
-            s1_kappa_q <= s0_kappa_q;
-            s0_kappa_q <= s0_kappa_q + {12'd0, cfg_l};
-            s1_i_q     <= 4'd0;
-            s1_j_q     <= 4'd0;
+            s1_bank_q    <= ~s1_bank_q;
+            s1_kappa_q   <= s0_kappa_q;
+            s0_kappa_q   <= s0_kappa_q + {12'd0, cfg_l};
+            s1_i_q       <= 4'd0;
+            // Dropped ct0-phase NTT/PWM ops may still write SCR_W1P
+            w1p_hazard_q <= (s1_state_q == S1_CT0PH);
 
-            // Transfer ownership of any in-flight or locked Stage0 engine to Stage1
-            if ((ntt_inflight_q && !ntt_done_valid && (ntt_owner_q == OWNER_S0)) ||
-                (ntt_cmd_fire && (ntt_sel_owner == OWNER_S0))) begin
-              ntt_owner_q <= OWNER_S1;
-            end
-            if ((ntt_lock_q && !ntt_cmd_fire && (ntt_lock_owner_q == OWNER_S0)) ||
-                (ntt_cmd_valid && !ntt_cmd_ready && (ntt_sel_owner == OWNER_S0))) begin
-              ntt_lock_owner_q <= OWNER_S1;
-            end
-
-            if ((pwm_inflight_q && !pwm_done_valid && (pwm_owner_q == OWNER_S0)) ||
-                (pwm_cmd_fire && (pwm_sel_owner == OWNER_S0))) begin
-              pwm_owner_q <= OWNER_S1;
-            end
-            if ((pwm_lock_q && !pwm_cmd_fire && (pwm_lock_owner_q == OWNER_S0)) ||
-                (pwm_cmd_valid && !pwm_cmd_ready && (pwm_sel_owner == OWNER_S0))) begin
-              pwm_lock_owner_q <= OWNER_S1;
-            end
-
-            if ((k1_inflight_q && !k1_done_valid && (k1_owner_q == OWNER_S0)) ||
-                (k1_cmd_fire && (k1_sel_owner == OWNER_S0))) begin
-              k1_owner_q <= OWNER_S1;
-            end
-            if ((k1_lock_q && !k1_cmd_fire && (k1_lock_owner_q == OWNER_S0)) ||
-                (k1_cmd_valid && !k1_cmd_ready && (k1_sel_owner == OWNER_S0))) begin
-              k1_lock_owner_q <= OWNER_S1;
-            end
-
-            // Reset s0 indices unconditionally on s1_reject (s1_fin_* already mirrored above)
-            s0_i_q          <= 4'd0;
-            s0_j_q          <= 4'd0;
-            s0_mat_a_poly_q <= 6'd0;
-            if ((s0_state_q == S0_READY) ||
-                (!s0_halt_q && (s0_state_q == S0_INTT_W) && s0_ntt_done && (s0_i_q == (cfg_k - 4'd1)))) begin
-              s1_state_q      <= S1_HIGHBITS;
-              s0_state_q      <= S0_EXPAND_MASK;
+            if (s0_post_fin) begin
+              // Stage0 already complete: straight into Stage1 HighBits, launch k+2
+              s1_state_q <= S1_HIGHBITS;
+              s0p_q      <= spipe_start();
             end else begin
-              s1_state_q      <= S1_FINISH_S0;
-              if ((s0_state_q == S0_EXPAND_MASK) &&
-                  !(!s0_halt_q && s0_k1_done && (s0_j_q == (cfg_l - 4'd1)))) begin
-                s0_state_q <= S0_IDLE;
+              // Stage1 finishes the promoted pipeline (finp_q mirrored above);
+              // launch k+2 now only if the promoted ExpandMask no longer needs k1
+              s1_state_q <= S1_FINISH_S0;
+              if (s0p_post.em == cfg_l) begin
+                s0p_q <= spipe_start();
               end else begin
-                s0_state_q <= S0_EXPAND_MASK;
+                s0p_q <= '0;
               end
             end
           end else if (s1_accept) begin
@@ -2155,22 +2294,22 @@ module ctx_sequencer #(
             final_kappa_q <= s1_kappa_q;
             s0_halt_q     <= 1'b1;
             idx_j_q       <= 4'd0;
-            state_q       <= ST_SG_RESTORE_S1;
+            v_iss_q       <= 4'd0;
+            state_q       <= hat_cache ? ST_SG_DRAIN : ST_SG_RESTORE_S1;
           end
         end
 
         // ---------------------------------------------------------------------
-        // Sign Accept Cleanup: Restore s1 via INTT & Drain Speculative Engines
+        // Sign Accept Cleanup (ML-DSA-87 only): restore s1 via 2-slot INTT
         // ---------------------------------------------------------------------
         ST_SG_RESTORE_S1: begin
-          if (!ntt_lock_q && (s0_state_q != S0_IDLE) &&
-              !(pwm_lock_q && (pwm_lock_owner_q == OWNER_S0)) &&
-              !(k1_lock_q  && (k1_lock_owner_q  == OWNER_S0))) begin
-            s0_state_q <= S0_IDLE;
+          if (s1_ntt_iss) begin
+            v_iss_q <= v_iss_q + 4'd1;
           end
           if (s1_ntt_done) begin
             if (idx_j_q == (cfg_l - 4'd1)) begin
               idx_j_q <= 4'd0;
+              v_iss_q <= 4'd0;
               state_q <= ST_SG_DRAIN;
             end else begin
               idx_j_q <= idx_j_q + 4'd1;
@@ -2178,11 +2317,10 @@ module ctx_sequencer #(
           end
         end
 
+        // Drain halted Stage0 / dropped Stage1 engine ops before ST_DONE
         ST_SG_DRAIN: begin
-          if (!ntt_lock_q && !pwm_lock_q && !k1_lock_q) begin
-            s0_state_q <= S0_IDLE;
-          end
           if (all_engines_idle) begin
+            s0p_q   <= '0;
             state_q <= ST_DONE;
           end
         end
