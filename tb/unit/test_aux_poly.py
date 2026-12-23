@@ -670,6 +670,289 @@ async def cocotb_test_all_levels_acvp_and_wycheproof(dut):
 
 
 # -----------------------------------------------------------------------------
+# Sprint-2 Rank 3.1: Stream-pipeline throughput, in-place aliasing & dense hints
+# -----------------------------------------------------------------------------
+AUX_OP_POLY_ADD = 12
+AUX_OP_POLY_SUB = 13
+AUX_OP_POLY_NEG = 14
+
+CLK_PERIOD_PS = 6666
+
+# Rank 3.1 per-poly aux_busy ceilings (cmd accept -> done_valid, zero stalls).
+# Single-port bus floor = 32 x (reads + writes) per poly (64 / 96) plus fill;
+# MakeHint is compute-bound at 4 half-word slots per word (128) plus fill.
+STREAM_CYC_CEIL = {
+    "HIGHBITS": 85,
+    "LOWBITS_CHK": 85,
+    "POLY_NEG": 85,
+    "DECOMPOSE": 115,
+    "POWER2ROUND": 115,
+    "USEHINT": 115,
+    "POLY_ADD": 115,
+    "POLY_SUB": 115,
+    "MAKEHINT": 150,
+    "NORM_Z": 45,
+}
+
+# HintBitPack (k polys, prefetch-overlapped scan): ~k x (32 + 2) + clear/send fill
+HPK_CYC_CEIL = {LVL_44: 200, LVL_65: 280, LVL_87: 360}
+
+
+def _rand_poly(rng: random.Random, lo: int = 0, hi: int = ref.Q - 1) -> List[int]:
+    return [rng.randint(lo, hi) for _ in range(256)]
+
+
+def _centered_abs(c: int) -> int:
+    c %= ref.Q
+    return min(c, ref.Q - c)
+
+
+async def _timed(coro) -> Tuple[Tuple[int, int, int], int]:
+    from cocotb.utils import get_sim_time
+
+    t0 = get_sim_time("ps")
+    res = await coro
+    t1 = get_sim_time("ps")
+    return res, int(round((t1 - t0) / CLK_PERIOD_PS))
+
+
+async def _stream_op_suite(dut, mem: PolyMemModel, rng: random.Random, lvl: int,
+                           in_place: bool, cyc: Dict[str, int] | None) -> None:
+    """Run every streamed ST_POLY_RUN / ST_NORM_RUN op once, bit-exact vs golden ref."""
+    p = ref.get_params(lvl)
+    g2 = p.gamma2
+    bank = 6
+
+    def run(op, **kw):
+        return _timed(run_aux_cmd(dut, op, lvl, **kw))
+
+    # HIGHBITS
+    a = _rand_poly(rng)
+    mem.load_poly(0, 3, 0, ref.poly_to_words184(a))
+    (fail, _, _), n = await run(AUX_OP_HIGHBITS, src_a_bank=3, src_a_poly=0,
+                                dst_bank=bank, dst_poly=0 if not in_place else 0)
+    assert fail == 0
+    assert mem.read_poly(0, bank, 0) == ref.poly_to_words184([ref.high_bits(c, g2) for c in a]), "HIGHBITS"
+    if cyc is not None:
+        cyc["HIGHBITS"] = n
+
+    # LOWBITS_CHK (in place when requested)
+    a = _rand_poly(rng)
+    src = (bank, 1)
+    dst = (bank, 1) if in_place else (bank, 2)
+    mem.load_poly(0, src[0], src[1], ref.poly_to_words184(a))
+    (fail, _, _), n = await run(AUX_OP_LOWBITS_CHK, src_a_bank=src[0], src_a_poly=src[1],
+                                dst_bank=dst[0], dst_poly=dst[1])
+    r0 = [ref.low_bits(c, g2) for c in a]
+    assert fail == int(any(abs(x) >= g2 - p.beta for x in r0)), "LOWBITS_CHK fail flag"
+    assert mem.read_poly(0, dst[0], dst[1]) == ref.poly_to_words184([x % ref.Q for x in r0]), "LOWBITS_CHK"
+    if cyc is not None:
+        cyc["LOWBITS_CHK"] = n
+
+    # DECOMPOSE (r1 -> dst, r0 -> src_b)
+    a = _rand_poly(rng)
+    mem.load_poly(0, 3, 2, ref.poly_to_words184(a))
+    (fail, _, _), n = await run(AUX_OP_DECOMPOSE, src_a_bank=3, src_a_poly=2,
+                                src_b_bank=bank, src_b_poly=3, dst_bank=bank, dst_poly=4)
+    assert fail == 0
+    assert mem.read_poly(0, bank, 4) == ref.poly_to_words184([ref.decompose(c, g2)[0] for c in a]), "DECOMPOSE r1"
+    assert mem.read_poly(0, bank, 3) == ref.poly_to_words184([ref.decompose(c, g2)[1] % ref.Q for c in a]), "DECOMPOSE r0"
+    if cyc is not None:
+        cyc["DECOMPOSE"] = n
+
+    # POWER2ROUND (t1 -> dst, t0 -> src_b)
+    a = _rand_poly(rng)
+    mem.load_poly(0, 3, 3, ref.poly_to_words184(a))
+    (fail, _, _), n = await run(AUX_OP_POWER2ROUND, src_a_bank=3, src_a_poly=3,
+                                src_b_bank=bank, src_b_poly=5, dst_bank=bank, dst_poly=6)
+    assert fail == 0
+    assert mem.read_poly(0, bank, 6) == ref.poly_to_words184([ref.power2round(c)[0] for c in a]), "P2R t1"
+    assert mem.read_poly(0, bank, 5) == ref.poly_to_words184([ref.power2round(c)[1] % ref.Q for c in a]), "P2R t0"
+    if cyc is not None:
+        cyc["POWER2ROUND"] = n
+
+    # USEHINT(h = src_a, r = src_b)
+    h = [rng.randint(0, 1) for _ in range(256)]
+    r = _rand_poly(rng)
+    mem.load_poly(0, bank, 7, ref.poly_to_words184(h))
+    mem.load_poly(0, bank, 8, ref.poly_to_words184(r))
+    (fail, _, _), n = await run(AUX_OP_USEHINT, src_a_bank=bank, src_a_poly=7,
+                                src_b_bank=bank, src_b_poly=8, dst_bank=bank, dst_poly=9)
+    assert fail == 0
+    assert mem.read_poly(0, bank, 9) == ref.poly_to_words184([ref.use_hint(x, y, g2) for x, y in zip(h, r)]), "USEHINT"
+    if cyc is not None:
+        cyc["USEHINT"] = n
+
+    # MAKEHINT(z = src_a, r = src_b): small z so weight stays near/below omega
+    z = [rng.randint(-40, 40) % ref.Q for _ in range(256)]
+    r = _rand_poly(rng)
+    mem.load_poly(0, bank, 10, ref.poly_to_words184(z))
+    mem.load_poly(0, bank, 11, ref.poly_to_words184(r))
+    (fail, wt, _), n = await run(AUX_OP_MAKEHINT, src_a_bank=bank, src_a_poly=10,
+                                 src_b_bank=bank, src_b_poly=11, dst_bank=bank, dst_poly=12)
+    h_exp = [ref.make_hint(x, y, g2) for x, y in zip(z, r)]
+    assert wt == sum(h_exp), "MAKEHINT weight"
+    assert fail == int(sum(h_exp) > p.omega), "MAKEHINT fail flag"
+    assert mem.read_poly(0, bank, 12) == ref.poly_to_words184(h_exp), "MAKEHINT"
+    if cyc is not None:
+        cyc["MAKEHINT"] = n
+
+    # POLY_ADD (in place: dst == src_b, as ctx_sequencer S1_ADD_Z)
+    a = _rand_poly(rng)
+    b = _rand_poly(rng)
+    mem.load_poly(0, 2, 13, ref.poly_to_words184(a))
+    mem.load_poly(0, bank, 14, ref.poly_to_words184(b))
+    dst_p = 14 if in_place else 15
+    (fail, _, _), n = await run(AUX_OP_POLY_ADD, src_a_bank=2, src_a_poly=13,
+                                src_b_bank=bank, src_b_poly=14, dst_bank=bank, dst_poly=dst_p)
+    assert fail == 0
+    assert mem.read_poly(0, bank, dst_p) == ref.poly_to_words184(ref.poly_add(a, b)), "POLY_ADD"
+    if cyc is not None:
+        cyc["POLY_ADD"] = n
+
+    # POLY_SUB (in place: dst == src_a, as ctx_sequencer S1_SUB_WCS2)
+    a = _rand_poly(rng)
+    b = _rand_poly(rng)
+    mem.load_poly(0, 4, 16, ref.poly_to_words184(a))
+    mem.load_poly(0, bank, 17, ref.poly_to_words184(b))
+    dst = (4, 16) if in_place else (bank, 18)
+    (fail, _, _), n = await run(AUX_OP_POLY_SUB, src_a_bank=4, src_a_poly=16,
+                                src_b_bank=bank, src_b_poly=17, dst_bank=dst[0], dst_poly=dst[1])
+    assert fail == 0
+    assert mem.read_poly(0, dst[0], dst[1]) == ref.poly_to_words184(ref.poly_sub(a, b)), "POLY_SUB"
+    if cyc is not None:
+        cyc["POLY_SUB"] = n
+
+    # POLY_NEG (in place: dst == src_a, as ctx_sequencer S1_NEG_CT0)
+    a = _rand_poly(rng)
+    a[0] = 0  # -(0) mod q == 0 edge
+    mem.load_poly(0, bank, 19, ref.poly_to_words184(a))
+    dst_p = 19 if in_place else 20
+    (fail, _, _), n = await run(AUX_OP_POLY_NEG, src_a_bank=bank, src_a_poly=19,
+                                dst_bank=bank, dst_poly=dst_p)
+    assert fail == 0
+    assert mem.read_poly(0, bank, dst_p) == ref.poly_to_words184(ref.poly_sub([0] * 256, a)), "POLY_NEG"
+    if cyc is not None:
+        cyc["POLY_NEG"] = n
+
+    # NORM_Z (pass case, centered |z| < gamma1 - beta)
+    zb = p.gamma1 - p.beta
+    z = [rng.randint(-(zb - 1), zb - 1) % ref.Q for _ in range(256)]
+    mem.load_poly(0, bank, 21, ref.poly_to_words184(z))
+    (fail, _, rds), n = await run(AUX_OP_NORM_Z, src_a_bank=bank, src_a_poly=21)
+    assert fail == int(any(_centered_abs(c) >= zb for c in z)) and rds == 32, "NORM_Z"
+    if cyc is not None:
+        cyc["NORM_Z"] = n
+
+
+@cocotb.test()
+async def cocotb_test_stream_pipeline_throughput(dut):
+    """Rank 3.1: streamed per-poly aux_busy ceilings (zero stalls), bit-exact vs golden ref."""
+    cocotb.start_soon(Clock(dut.clk_sys, 6.666, units="ns").start())
+    await reset_dut(dut)
+
+    mem = PolyMemModel(dut, stall_prob=0.0, seed=508)
+    mem_task = cocotb.start_soon(mem.run())
+    rng = random.Random(608)
+
+    for lvl, lvl_name in ((LVL_65, "ML-DSA-65"), (LVL_44, "ML-DSA-44"), (LVL_87, "ML-DSA-87")):
+        cyc: Dict[str, int] = {}
+        await _stream_op_suite(dut, mem, rng, lvl, in_place=True, cyc=cyc)
+
+        # HintBitPack with a near-omega random hint vector (Sign-like weight)
+        p = ref.get_params(lvl)
+        h = [[0] * 256 for _ in range(p.k)]
+        while sum(map(sum, h)) < p.omega - 5:
+            h[rng.randrange(p.k)][rng.randrange(256)] = 1
+        for i in range(p.k):
+            mem.load_poly(0, 6, 40 + i, ref.poly_to_words184(h[i]))
+        (packed, fail, hw), n_hpk = await _timed(run_hint_pack(
+            dut, lvl, src_bank=6, src_poly=40, expected_len=p.omega + p.k
+        ))
+        assert fail == 0 and hw == sum(map(sum, h))
+        assert packed == ref.hint_bit_pack(h, p.omega, p.k), f"{lvl_name} HintBitPack bytes"
+        cyc["HINT_PACK"] = n_hpk
+        report = ", ".join(f"{k}={v}" for k, v in cyc.items())
+        dut._log.info("Rank 3.1 %s aux_busy cyc/poly: %s", lvl_name, report)
+        for name, n in cyc.items():
+            ceil = HPK_CYC_CEIL[lvl] if name == "HINT_PACK" else STREAM_CYC_CEIL[name]
+            assert n <= ceil, f"{lvl_name} {name} took {n} cyc > Rank 3.1 ceiling {ceil}"
+
+    mem.stop()
+    await mem_task
+
+
+@cocotb.test()
+async def cocotb_test_stream_pipeline_stalls_in_place(dut):
+    """Rank 3.1: in-place / out-of-place streamed ops under 35% and 70% bus stalls."""
+    cocotb.start_soon(Clock(dut.clk_sys, 6.666, units="ns").start())
+    await reset_dut(dut)
+
+    for stall, seed in ((0.35, 708), (0.70, 709)):
+        mem = PolyMemModel(dut, stall_prob=stall, seed=seed)
+        mem_task = cocotb.start_soon(mem.run())
+        rng = random.Random(seed + 100)
+        for lvl in (LVL_44, LVL_65, LVL_87):
+            for in_place in (True, False):
+                await _stream_op_suite(dut, mem, rng, lvl, in_place=in_place, cyc=None)
+        mem.stop()
+        await mem_task
+        await RisingEdge(dut.clk_sys)
+
+
+@cocotb.test()
+async def cocotb_test_hint_pack_dense_prefetch(dut):
+    """Rank 3.1: HintBitPack prefetch + 2-ones/cycle scan on dense/sparse words, all levels."""
+    cocotb.start_soon(Clock(dut.clk_sys, 6.666, units="ns").start())
+    await reset_dut(dut)
+
+    rng = random.Random(808)
+    for stall, bp in ((0.0, 0.0), (0.35, 0.35)):
+        mem = PolyMemModel(dut, stall_prob=stall, seed=809)
+        mem_task = cocotb.start_soon(mem.run())
+        for lvl in (LVL_44, LVL_65, LVL_87):
+            p = ref.get_params(lvl)
+            for case in range(4):
+                h = [[0] * 256 for _ in range(p.k)]
+                budget = p.omega if case != 3 else p.omega + 5
+                positions = []
+                if case == 0:
+                    # Dense full words (8 ones), split across polys
+                    for i in range(p.k):
+                        positions += [(i, j) for j in range(8 * (i % 4), 8 * (i % 4) + 8)]
+                elif case == 1:
+                    # Odd-count clusters (3, 5, 7 ones) + isolated coefficient 255s
+                    for i in range(p.k):
+                        w = rng.randrange(31)
+                        positions += [(i, 8 * w + t) for t in range(1 + 2 * (i % 4))]
+                        positions.append((i, 255))
+                else:
+                    # Random scatter (case 2 exactly <= omega, case 3 > omega)
+                    positions = [(rng.randrange(p.k), rng.randrange(256)) for _ in range(3 * budget)]
+                uniq = []
+                for pos in positions:
+                    if pos not in uniq:
+                        uniq.append(pos)
+                for (i, j) in uniq[:budget]:
+                    h[i][j] = 1
+                wt = sum(map(sum, h))
+                for i in range(p.k):
+                    mem.load_poly(0, 6, 30 + i, ref.poly_to_words184(h[i]))
+                packed, fail, hw = await run_hint_pack(
+                    dut, lvl, src_bank=6, src_poly=30, expected_len=p.omega + p.k,
+                    bp_prob=bp, rng=rng,
+                )
+                assert hw == wt, f"lvl={lvl} case={case} HintBitPack weight {hw} != {wt}"
+                if wt <= p.omega:
+                    assert fail == 0, f"lvl={lvl} case={case} unexpected HintBitPack fail"
+                    assert packed == ref.hint_bit_pack(h, p.omega, p.k), f"lvl={lvl} case={case} HintBitPack bytes"
+                else:
+                    assert fail == 1, f"lvl={lvl} case={case} weight {wt} > omega not rejected"
+        mem.stop()
+        await mem_task
+        await RisingEdge(dut.clk_sys)
+
+# -----------------------------------------------------------------------------
 # Verilator 4.038 + Cocotb 1.9.2 C++ Harness & Pytest Entrypoint
 # -----------------------------------------------------------------------------
 _VERILATOR_4038_MAIN = r"""
