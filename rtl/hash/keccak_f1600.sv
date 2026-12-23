@@ -5,12 +5,19 @@
 //               - Pure stateless permutation engine (no per-context state).
 //               - Supports 64-bit lane XOR absorb (plus optional simultaneous
 //                 0x80<<56 rate-top padding XOR) and combinational lane read.
+//               - SHIFT_MODE = 1: rate lanes form a rotate ring (lane i <=
+//                 lane i+1, lane RATE-1 <= lane 0 ^ xor_data) so absorb/squeeze
+//                 touch only lane 0 / lane RATE-1 (no 25:1 read mux, no
+//                 per-lane XOR decode). RATE shifts restore lane positions.
+//               - init clears the state one cycle later through per-lane local
+//                 registers (bounded SR fanout, no placer replication).
 //               - Target: XC7A100T-1 @ 150 MHz (0 DSP48E1, 0 BRAM36).
 // =============================================================================
 
 module keccak_f1600 #(
   parameter bit USE_PREDEC_XOR = 1'b0,
-  parameter int RATE_LANES     = 25
+  parameter int RATE_LANES     = 25,
+  parameter bit SHIFT_MODE     = 1'b0
 ) (
   input  logic        clk_sys,
   input  logic        rst_n,
@@ -36,7 +43,11 @@ module keccak_f1600 #(
   input  logic        pad_lane16,
   input  logic        pad_lane20,
 
+  // SHIFT_MODE only: rotate rate lanes by one (lane RATE-1 <= lane 0 ^ xor_data)
+  input  logic        shift_en,
+
   // Lane read port (direct read from state registers; 8 byte-slice lane selectors)
+  // SHIFT_MODE: rd_data is always lane 0 (rd_lane_8x ignored)
   input  logic [39:0] rd_lane_8x,
   output logic [63:0] rd_data
 );
@@ -85,14 +96,19 @@ module keccak_f1600 #(
     endcase
   endfunction
 
-  // State Registers & Round Counter (replicated perm_busy_cell_q cuts fo=1600 -> 32/cell,
-  // and 8x replicated rd_lane_8x cuts rd_lane fanout 8x across the 25:1 lane mux).
+  // State Registers & Round Counter (50 per-half-lane perm_busy_cell_q copies cut
+  // fo=1600 -> 33/cell; 25 per-lane init copies bound the state SR fanout to 64 so
+  // the placer never replicates a 1600-load clear net across CE groups).
   logic [63:0] state_q [0:24];
   logic        perm_busy_q;
 `ifdef SYNTHESIS
-  (* equivalent_register_removal = "no", max_fanout = 32 *)
+  (* equivalent_register_removal = "no" *)
 `endif
   logic [49:0] perm_busy_cell_q;
+`ifdef SYNTHESIS
+  (* equivalent_register_removal = "no" *)
+`endif
+  logic [24:0] init_lane_q;
   logic [4:0]  round_q;
   logic        perm_done_q;
 
@@ -100,9 +116,12 @@ module keccak_f1600 #(
   logic _unused_xor_ports;
   logic _unused_rate_oh;
   assign _unused_rate_oh = (RATE_LANES < 25) ? &{1'b0, xor_lane_oh[24:((RATE_LANES < 25) ? RATE_LANES : 24)]} : 1'b0;
-  assign _unused_xor_ports = (USE_PREDEC_XOR
-                             ? &{1'b0, xor_en, xor_lane, pad_top_en, pad_top_lane}
-                             : &{1'b0, xor_lane_oh, pad_lane16, pad_lane20}) | _unused_rate_oh;
+  assign _unused_xor_ports = (SHIFT_MODE
+                             ? &{1'b0, xor_en, xor_lane, pad_top_en, pad_top_lane,
+                                 xor_lane_oh, pad_lane16, pad_lane20, rd_lane_8x}
+                             : (USE_PREDEC_XOR
+                                ? &{1'b0, xor_en, xor_lane, pad_top_en, pad_top_lane, shift_en}
+                                : &{1'b0, xor_lane_oh, pad_lane16, pad_lane20, shift_en})) | _unused_rate_oh;
   /* verilator lint_on UNUSED */
 
   assign perm_busy = perm_busy_q;
@@ -110,14 +129,18 @@ module keccak_f1600 #(
 
   genvar g_rd;
   generate
-    for (g_rd = 0; g_rd < 8; g_rd++) begin : gen_rd_mux
-      always_comb begin
-        logic [4:0] sel;
-        sel = rd_lane_8x[g_rd*5 +: 5];
-        rd_data[g_rd*8 +: 8] = 8'd0;
-        for (int ln = 0; ln < RATE_LANES; ln++) begin
-          if (sel == ln[4:0]) begin
-            rd_data[g_rd*8 +: 8] = state_q[ln][g_rd*8 +: 8];
+    if (SHIFT_MODE) begin : gen_rd_lane0
+      assign rd_data = state_q[0];
+    end else begin : gen_rd_sel
+      for (g_rd = 0; g_rd < 8; g_rd++) begin : gen_rd_mux
+        always_comb begin
+          logic [4:0] sel;
+          sel = rd_lane_8x[g_rd*5 +: 5];
+          rd_data[g_rd*8 +: 8] = 8'd0;
+          for (int ln = 0; ln < RATE_LANES; ln++) begin
+            if (sel == ln[4:0]) begin
+              rd_data[g_rd*8 +: 8] = state_q[ln][g_rd*8 +: 8];
+            end
           end
         end
       end
@@ -219,41 +242,62 @@ module keccak_f1600 #(
     end
   end
 
+  // Per-lane registered init copies (state clear lands 1 cycle after init; the
+  // sponge never enables lane CE in the cycle after start, so this is invisible).
   always_ff @(posedge clk_sys) begin
-    if (init) begin
-      for (int i = 0; i < 25; i++) begin
-        state_q[i] <= 64'd0;
+    init_lane_q <= {25{init}};
+  end
+
+  always_ff @(posedge clk_sys) begin
+    if (SHIFT_MODE) begin
+      for (int idx = 0; idx < 25; idx++) begin
+        if (init_lane_q[idx]) begin
+          state_q[idx] <= 64'd0;
+        end else if (idx < RATE_LANES) begin
+          logic [63:0] shift_src;
+          shift_src = (idx == RATE_LANES - 1) ? (state_q[0] ^ xor_data)
+                                              : state_q[(idx + 1) % 25];
+          // One CE net per lane (both busy copies are identical); the two copies
+          // only split the 64-bit D-mux select fanout.
+          if (perm_busy_cell_q[2*idx] || shift_en) begin
+            state_q[idx][31:0]  <= perm_busy_cell_q[2*idx]     ? round_next[idx][31:0]
+                                                               : shift_src[31:0];
+            state_q[idx][63:32] <= perm_busy_cell_q[2*idx + 1] ? round_next[idx][63:32]
+                                                               : shift_src[63:32];
+          end
+        end else begin
+          if (perm_busy_cell_q[2*idx]) begin
+            state_q[idx] <= round_next[idx];
+          end
+        end
       end
     end else if (USE_PREDEC_XOR) begin
       for (int idx = 0; idx < 25; idx++) begin
-        if (idx < RATE_LANES) begin
+        if (init_lane_q[idx]) begin
+          state_q[idx] <= 64'd0;
+        end else if (idx < RATE_LANES) begin
           logic hit_xor_i;
           logic hit_pad_i;
           hit_xor_i = xor_lane_oh[idx];
           hit_pad_i = (idx == 16) ? pad_lane16 : ((idx == 20) ? pad_lane20 : 1'b0);
 
-          if (perm_busy_cell_q[2*idx]) begin
-            state_q[idx][31:0] <= round_next[idx][31:0];
-          end else if (hit_xor_i) begin
-            state_q[idx][31:0] <= state_q[idx][31:0] ^ xor_data[31:0];
+          // One CE net per lane for bits [62:0] (+1 for pad-capable bit 63)
+          if (perm_busy_cell_q[2*idx] || hit_xor_i) begin
+            state_q[idx][31:0]  <= perm_busy_cell_q[2*idx]
+                                   ? round_next[idx][31:0]
+                                   : (state_q[idx][31:0] ^ xor_data[31:0]);
+            state_q[idx][62:32] <= perm_busy_cell_q[2*idx + 1]
+                                   ? round_next[idx][62:32]
+                                   : (state_q[idx][62:32] ^ xor_data[62:32]);
           end
-
-          if (perm_busy_cell_q[2*idx + 1]) begin
-            state_q[idx][63:32] <= round_next[idx][63:32];
-          end else begin
-            if (hit_xor_i) begin
-              state_q[idx][62:32] <= state_q[idx][62:32] ^ xor_data[62:32];
-            end
-            if (hit_xor_i || hit_pad_i) begin
-              state_q[idx][63] <= state_q[idx][63] ^ (hit_xor_i ? xor_data[63] : 1'b0) ^ hit_pad_i;
-            end
+          if (perm_busy_cell_q[2*idx] || hit_xor_i || hit_pad_i) begin
+            state_q[idx][63] <= perm_busy_cell_q[2*idx + 1]
+                                ? round_next[idx][63]
+                                : (state_q[idx][63] ^ (hit_xor_i ? xor_data[63] : 1'b0) ^ hit_pad_i);
           end
         end else begin
           if (perm_busy_cell_q[2*idx]) begin
-            state_q[idx][31:0] <= round_next[idx][31:0];
-          end
-          if (perm_busy_cell_q[2*idx + 1]) begin
-            state_q[idx][63:32] <= round_next[idx][63:32];
+            state_q[idx] <= round_next[idx];
           end
         end
       end
@@ -267,18 +311,22 @@ module keccak_f1600 #(
           hit_xor = xor_en && ({27'd0, xor_lane} == idx);
           hit_pad = pad_top_en && ({27'd0, pad_top_lane} == idx);
 
-          if (perm_busy_cell_q[2*idx]) begin
-            state_q[idx][31:0] <= round_next[idx][31:0];
-          end else if (hit_xor || hit_pad) begin
-            state_q[idx][31:0] <= state_q[idx][31:0] ^ (hit_xor ? xor_data[31:0] : 32'd0);
-          end
+          if (init_lane_q[idx]) begin
+            state_q[idx] <= 64'd0;
+          end else begin
+            if (perm_busy_cell_q[2*idx]) begin
+              state_q[idx][31:0] <= round_next[idx][31:0];
+            end else if (hit_xor || hit_pad) begin
+              state_q[idx][31:0] <= state_q[idx][31:0] ^ (hit_xor ? xor_data[31:0] : 32'd0);
+            end
 
-          if (perm_busy_cell_q[2*idx + 1]) begin
-            state_q[idx][63:32] <= round_next[idx][63:32];
-          end else if (hit_xor || hit_pad) begin
-            state_q[idx][63:32] <= state_q[idx][63:32] ^
-                                   (hit_xor ? xor_data[63:32] : 32'd0) ^
-                                   (hit_pad ? 32'h8000_0000 : 32'd0);
+            if (perm_busy_cell_q[2*idx + 1]) begin
+              state_q[idx][63:32] <= round_next[idx][63:32];
+            end else if (hit_xor || hit_pad) begin
+              state_q[idx][63:32] <= state_q[idx][63:32] ^
+                                     (hit_xor ? xor_data[63:32] : 32'd0) ^
+                                     (hit_pad ? 32'h8000_0000 : 32'd0);
+            end
           end
         end
       end

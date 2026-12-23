@@ -10,11 +10,18 @@
 //                 (0x80 at rate_bytes-1), including exact rate-boundary blocks.
 //               - Streaming 64-bit XOF output (out_valid/out_ready) with
 //                 automatic multi-block Keccak-f[1600] permutation.
+//               - SHIFT_MODE = 1 (fixed SHAKE256 rate only): keccak_f1600 runs
+//                 as a rate-lane rotate ring. Absorb XORs every word into the
+//                 ring tail, the final block is padded by rotating the
+//                 remaining lanes (SP_PAD_TAIL), and squeeze pushes lane 0
+//                 into a 2-entry output FIFO whose shift decision depends on
+//                 registered state only (out_ready never reaches the 1088 CEs).
 // =============================================================================
 
 module keccak_sponge #(
   parameter bit CONTIGUOUS_KEEP = 1'b0,
-  parameter int RATE_LANES      = 21
+  parameter int RATE_LANES      = 21,
+  parameter bit SHIFT_MODE      = 1'b0
 ) (
   input  logic        clk_sys,
   input  logic        rst_n,
@@ -44,14 +51,22 @@ module keccak_sponge #(
     SP_ABSORB       = 3'd1,
     SP_ABS_PERM     = 3'd2,
     SP_SQUEEZE_PERM = 3'd3,
-    SP_SQUEEZE      = 3'd4
+    SP_SQUEEZE      = 3'd4,
+    SP_PAD_TAIL     = 3'd5   // SHIFT_MODE only: rotate remaining zero lanes after final pad
   } sp_state_e;
 
   sp_state_e state_q;
   logic      mode_256_q;
 
   logic [4:0] rate_last_lane;
-  assign rate_last_lane = mode_256_q ? 5'd16 : 5'd20;
+  generate
+    if (SHIFT_MODE) begin : gen_rate_fixed
+      // Ring length is fixed at RATE_LANES (mode_shake256 must match)
+      assign rate_last_lane = 5'(RATE_LANES - 1);
+    end else begin : gen_rate_mode
+      assign rate_last_lane = mode_256_q ? 5'd16 : 5'd20;
+    end
+  endgenerate
 
   // 128-bit staging accumulator (keeps unused upper bytes zeroed)
   // + 1-stage compacted input pipeline to break comp_data -> barrel-shift critical path
@@ -101,6 +116,16 @@ module keccak_sponge #(
   logic        k_perm_done;
   logic [63:0] k_xor_data;
   logic [63:0] k_rd_data;
+  logic        k_shift;
+
+  // SHIFT_MODE registered controls
+  logic        k_shift_abs_q;   // absorb / pad-tail ring rotate (pre-registered)
+  logic        k_pad_top_q;     // XOR 0x80 into byte 7 of the lane entering the ring tail
+  logic        sq_shift;        // squeeze ring rotate + FIFO push (registered inputs only)
+  logic [63:0] ob0_q;           // squeeze FIFO head (= out_data)
+  logic [63:0] ob1_q;
+  logic [1:0]  ob_cnt_q;
+  logic        ob_pop;
 
   /* verilator lint_off UNUSED */
   logic _unused_k_perm_busy;
@@ -109,7 +134,8 @@ module keccak_sponge #(
 
   keccak_f1600 #(
     .USE_PREDEC_XOR (1'b1),
-    .RATE_LANES     (RATE_LANES)
+    .RATE_LANES     (RATE_LANES),
+    .SHIFT_MODE     (SHIFT_MODE)
   ) u_keccak_f1600 (
     .clk_sys      (clk_sys),
     .rst_n        (rst_n),
@@ -126,6 +152,7 @@ module keccak_sponge #(
     .xor_lane_oh  (k_xor_lane_oh_q),
     .pad_lane16   (k_pad16_q),
     .pad_lane20   (k_pad20_q),
+    .shift_en     (k_shift),
     .rd_lane_8x   (lane_idx_rd_q),
     .rd_data      (k_rd_data)
   );
@@ -174,15 +201,23 @@ module keccak_sponge #(
   // ---------------------------------------------------------------------------
   // Remove start from k_xor_en/k_start_perm (keccak_f1600 init has priority);
   // eliminates sp_start (fo=1799) -> state_q/CE path completely.
+  assign sq_shift = SHIFT_MODE && (state_q == SP_SQUEEZE) && (ob_cnt_q != 2'd2);
+  assign k_shift  = SHIFT_MODE && (k_shift_abs_q || sq_shift);
+  assign ob_pop   = SHIFT_MODE && out_valid && out_ready;
+
   always_comb begin
     in_ready     = 1'b0;
     out_valid    = 1'b0;
-    out_data     = out_data_q;
+    out_data     = SHIFT_MODE ? ob0_q : out_data_q;
     busy         = (state_q != SP_IDLE);
 
     k_init       = start;
     k_start_perm = 1'b0;
     k_xor_data   = acc_q[63:0];
+
+    if (SHIFT_MODE) begin
+      out_valid = !start && (ob_cnt_q != 2'd0);
+    end
 
     case (state_q)
       SP_ABSORB: begin
@@ -194,13 +229,23 @@ module keccak_sponge #(
         end else if (!pend_vld_q && last_seen_q) begin
           // Apply SHAKE padding (0x1F at acc_len_q, 0x80 at rate_last_lane[63:56])
           k_xor_data   = acc_q[63:0] ^ pad_word;
+          k_start_perm = !SHIFT_MODE || (lane_idx_q == rate_last_lane);
+        end
+      end
+
+      SP_PAD_TAIL: begin
+        if (lane_idx_q == rate_last_lane) begin
           k_start_perm = 1'b1;
         end
       end
 
       SP_SQUEEZE: begin
-        out_valid = !start;
-        if (out_ready && (lane_idx_q == rate_last_lane)) begin
+        if (!SHIFT_MODE) begin
+          out_valid = !start;
+          if (out_ready && (lane_idx_q == rate_last_lane)) begin
+            k_start_perm = 1'b1;
+          end
+        end else if (sq_shift && (lane_idx_q == rate_last_lane)) begin
           k_start_perm = 1'b1;
         end
       end
@@ -208,6 +253,10 @@ module keccak_sponge #(
       default: begin
       end
     endcase
+
+    if (SHIFT_MODE) begin
+      k_xor_data[63] = k_xor_data[63] ^ k_pad_top_q;
+    end
   end
 
   // ---------------------------------------------------------------------------
@@ -226,6 +275,9 @@ module keccak_sponge #(
       k_xor_lane_oh_q <= 25'd0;
       k_pad16_q       <= 1'b0;
       k_pad20_q       <= 1'b0;
+      k_shift_abs_q   <= 1'b0;
+      k_pad_top_q     <= 1'b0;
+      ob_cnt_q        <= 2'd0;
     end else if (start) begin
       state_q         <= SP_ABSORB;
       mode_256_q      <= mode_shake256;
@@ -238,6 +290,9 @@ module keccak_sponge #(
       k_xor_lane_oh_q <= 25'd0;
       k_pad16_q       <= 1'b0;
       k_pad20_q       <= 1'b0;
+      k_shift_abs_q   <= 1'b0;
+      k_pad_top_q     <= 1'b0;
+      ob_cnt_q        <= 2'd0;
     end else begin
       sp_state_e  nxt_state;
       logic       nxt_mode_256;
@@ -281,12 +336,19 @@ module keccak_sponge #(
             end
           end else if (!pend_vld_q && last_seen_q) begin
             nxt_acc_len   = 4'd0;
-            nxt_lane_idx  = 5'd0;
-            nxt_state     = SP_SQUEEZE_PERM;
             acc_len_q     <= 4'd0;
-            lane_idx_q    <= 5'd0;
             lane_idx_rd_q <= 40'd0;
-            state_q       <= SP_SQUEEZE_PERM;
+            if (!SHIFT_MODE || (lane_idx_q == rate_last_lane)) begin
+              nxt_lane_idx = 5'd0;
+              nxt_state    = SP_SQUEEZE_PERM;
+              lane_idx_q   <= 5'd0;
+              state_q      <= SP_SQUEEZE_PERM;
+            end else begin
+              nxt_lane_idx = lane_idx_q + 5'd1;
+              nxt_state    = SP_PAD_TAIL;
+              lane_idx_q   <= nxt_lane_idx;
+              state_q      <= SP_PAD_TAIL;
+            end
           end else begin
             if (pend_vld_q) begin
               nxt_acc_len   = acc_len_q + pend_cnt_q;
@@ -323,8 +385,32 @@ module keccak_sponge #(
           end
         end
 
+        SP_PAD_TAIL: begin
+          if (lane_idx_q == rate_last_lane) begin
+            nxt_lane_idx = 5'd0;
+            nxt_state    = SP_SQUEEZE_PERM;
+            lane_idx_q   <= 5'd0;
+            state_q      <= SP_SQUEEZE_PERM;
+          end else begin
+            nxt_lane_idx = lane_idx_q + 5'd1;
+            lane_idx_q   <= nxt_lane_idx;
+          end
+        end
+
         SP_SQUEEZE: begin
-          if (out_ready) begin
+          if (SHIFT_MODE) begin
+            if (sq_shift) begin
+              if (lane_idx_q == rate_last_lane) begin
+                nxt_lane_idx = 5'd0;
+                nxt_state    = SP_SQUEEZE_PERM;
+                lane_idx_q   <= 5'd0;
+                state_q      <= SP_SQUEEZE_PERM;
+              end else begin
+                nxt_lane_idx = lane_idx_q + 5'd1;
+                lane_idx_q   <= nxt_lane_idx;
+              end
+            end
+          end else if (out_ready) begin
             if (lane_idx_q == rate_last_lane) begin
               nxt_lane_idx  = 5'd0;
               nxt_state     = SP_SQUEEZE_PERM;
@@ -349,14 +435,25 @@ module keccak_sponge #(
       nxt_xor_absorb = (nxt_state == SP_ABSORB) && nxt_acc_len[3];
       nxt_xor_pad    = (nxt_state == SP_ABSORB) && !nxt_acc_len[3] && !nxt_pend_vld && nxt_last_seen;
       for (int i = 0; i < 25; i++) begin
-        if (i < RATE_LANES) begin
+        if ((i < RATE_LANES) && !SHIFT_MODE) begin
           k_xor_lane_oh_q[i] <= (nxt_xor_absorb || nxt_xor_pad) && (nxt_lane_idx == i[4:0]);
         end else begin
           k_xor_lane_oh_q[i] <= 1'b0;
         end
       end
-      k_pad16_q <= nxt_xor_pad && nxt_mode_256;
-      k_pad20_q <= nxt_xor_pad && !nxt_mode_256;
+      k_pad16_q <= !SHIFT_MODE && nxt_xor_pad && nxt_mode_256;
+      k_pad20_q <= !SHIFT_MODE && nxt_xor_pad && !nxt_mode_256;
+
+      if (SHIFT_MODE) begin
+        k_shift_abs_q <= nxt_xor_absorb || nxt_xor_pad || (nxt_state == SP_PAD_TAIL);
+        k_pad_top_q   <= (nxt_xor_pad || (nxt_state == SP_PAD_TAIL)) &&
+                         (nxt_lane_idx == rate_last_lane);
+        case ({sq_shift, ob_pop})
+          2'b10:   ob_cnt_q <= ob_cnt_q + 2'd1;
+          2'b01:   ob_cnt_q <= ob_cnt_q - 2'd1;
+          default: ob_cnt_q <= ob_cnt_q;
+        endcase
+      end
     end
   end
 
@@ -386,13 +483,13 @@ module keccak_sponge #(
         end
 
         SP_SQUEEZE_PERM: begin
-          if (k_perm_done) begin
+          if (!SHIFT_MODE && k_perm_done) begin
             out_data_q <= k_rd_data;
           end
         end
 
         SP_SQUEEZE: begin
-          if (out_ready && (lane_idx_q != rate_last_lane)) begin
+          if (!SHIFT_MODE && out_ready && (lane_idx_q != rate_last_lane)) begin
             out_data_q <= k_rd_data;
           end
         end
@@ -400,6 +497,20 @@ module keccak_sponge #(
         default: begin
         end
       endcase
+    end
+  end
+
+  // SHIFT_MODE squeeze FIFO data (unreset; ob_cnt_q qualifies validity)
+  always_ff @(posedge clk_sys) begin
+    if (SHIFT_MODE) begin
+      if ((sq_shift && ((ob_cnt_q == 2'd0) || ((ob_cnt_q == 2'd1) && ob_pop)))) begin
+        ob0_q <= k_rd_data;
+      end else if (ob_pop) begin
+        ob0_q <= ob1_q;
+      end
+      if (sq_shift && (ob_cnt_q == 2'd1) && !ob_pop) begin
+        ob1_q <= k_rd_data;
+      end
     end
   end
 

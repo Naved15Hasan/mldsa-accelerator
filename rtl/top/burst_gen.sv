@@ -38,7 +38,7 @@ module burst_gen (
   assign sys_busy       = (state != BG_IDLE);
   assign core_job_valid = (state == BG_DISPATCH);
 
-  always_ff @(posedge clk_sys or negedge rst_n) begin
+  always_ff @(posedge clk_sys) begin
     if (!rst_n) begin
       state          <= BG_IDLE;
       remaining_cnt  <= 32'd0;

@@ -367,7 +367,7 @@ module packer_8mode #(
   // ---------------------------------------------------------------------------
   // Sequential Control & Datapath
   // ---------------------------------------------------------------------------
-  always_ff @(posedge clk_sys or negedge rst_n) begin
+  always_ff @(posedge clk_sys) begin
     if (!rst_n) begin
       state          <= ST_IDLE;
       ctx_id_q       <= '0;

@@ -120,7 +120,7 @@ module mcsa_csr_hpm (
   wire [31:0] wr_data = w_latched  ? w_data_latched  : s_axi_wdata;
   wire [3:0]  wr_strb = w_latched  ? w_strb_latched  : s_axi_wstrb;
 
-  always_ff @(posedge clk_sys or negedge rst_n) begin
+  always_ff @(posedge clk_sys) begin
     if (!rst_n) begin
       aw_latched       <= 1'b0;
       aw_addr_latched  <= 16'h0000;
@@ -189,7 +189,7 @@ module mcsa_csr_hpm (
   // ---------------------------------------------------------------------------
   // Status Latching
   // ---------------------------------------------------------------------------
-  always_ff @(posedge clk_sys or negedge rst_n) begin
+  always_ff @(posedge clk_sys) begin
     if (!rst_n) begin
       done_latched         <= 1'b0;
       verify_valid_latched <= 1'b0;
@@ -211,7 +211,7 @@ module mcsa_csr_hpm (
   // ---------------------------------------------------------------------------
   // 64-bit Hardware Performance Monitor (HPM) Counters
   // ---------------------------------------------------------------------------
-  always_ff @(posedge clk_sys or negedge rst_n) begin
+  always_ff @(posedge clk_sys) begin
     if (!rst_n) begin
       hpm_total_cyc <= 64'd0;
       hpm_ntt_busy  <= 64'd0;
@@ -235,7 +235,7 @@ module mcsa_csr_hpm (
   // ---------------------------------------------------------------------------
   assign s_axi_arready = !s_axi_rvalid;
 
-  always_ff @(posedge clk_sys or negedge rst_n) begin
+  always_ff @(posedge clk_sys) begin
     if (!rst_n) begin
       s_axi_rvalid        <= 1'b0;
       s_axi_rresp         <= 2'b00;

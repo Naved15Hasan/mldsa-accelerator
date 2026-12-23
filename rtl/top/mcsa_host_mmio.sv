@@ -196,13 +196,14 @@ module mcsa_host_mmio #(
   assign s_axi_awready = !aw_latched && !s_axi_bvalid;
   assign s_axi_wready  = !w_latched  && !s_axi_bvalid;
 
-  wire wr_fire = (aw_latched || (s_axi_awvalid && s_axi_awready)) &&
-                 (w_latched  || (s_axi_wvalid  && s_axi_wready))  &&
-                 !s_axi_bvalid;
+  // Register-to-register write decode: AW/W beats are always latched first and the
+  // register write fires from the local latches one cycle later (cuts the
+  // uart_axi_bridge -> 16-bit address decode -> CSR CE fabric path).
+  wire wr_fire = aw_latched && w_latched && !s_axi_bvalid;
 
-  wire [15:0] wr_addr = aw_latched ? aw_addr_latched : s_axi_awaddr;
-  wire [31:0] wr_data = w_latched  ? w_data_latched  : s_axi_wdata;
-  wire [3:0]  wr_strb = w_latched  ? w_strb_latched  : s_axi_wstrb;
+  wire [15:0] wr_addr = aw_addr_latched;
+  wire [31:0] wr_data = w_data_latched;
+  wire [3:0]  wr_strb = w_strb_latched;
 
   /* verilator lint_off UNUSED */
   logic _unused_wstrb;
@@ -233,7 +234,7 @@ module mcsa_host_mmio #(
   // ---------------------------------------------------------------------------
   // Main Sequential State
   // ---------------------------------------------------------------------------
-  always_ff @(posedge clk_sys or negedge rst_n) begin
+  always_ff @(posedge clk_sys) begin
     if (!rst_n) begin
       aw_latched          <= 1'b0;
       aw_addr_latched     <= 16'd0;
@@ -531,7 +532,7 @@ module mcsa_host_mmio #(
   end
 
   // Dedicated Port 0 Output Pipeline Register Slice (breaks AXI -> u_mem_pool routing)
-  always_ff @(posedge clk_sys or negedge rst_n) begin
+  always_ff @(posedge clk_sys) begin
     if (!rst_n) begin
       host_mem_req_valid   <= 1'b0;
       host_mem_slice_vld_q <= 4'd0;
@@ -556,7 +557,7 @@ module mcsa_host_mmio #(
   // ---------------------------------------------------------------------------
   assign s_axi_arready = !s_axi_rvalid;
 
-  always_ff @(posedge clk_sys or negedge rst_n) begin
+  always_ff @(posedge clk_sys) begin
     if (!rst_n) begin
       s_axi_rvalid <= 1'b0;
       s_axi_rresp  <= 2'b00;

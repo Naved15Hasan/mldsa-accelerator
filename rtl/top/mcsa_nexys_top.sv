@@ -21,6 +21,10 @@ module mcsa_nexys_top #(
 
   logic clk_sys;
   logic sys_rst_n;
+  // Per-block registered synchronous reset copies (one extra pipeline stage after
+  // the 2-FF synchronizer) keep every reset net local to its consumer block so the
+  // placer never replicates a design-wide reset net across control sets.
+  logic rst_uart_n, rst_csr_n, rst_burst_n, rst_mmio_n, rst_core_n;
 
 `ifdef SYNTHESIS
   logic clk_150m_unbuf;
@@ -67,9 +71,32 @@ module mcsa_nexys_top #(
     end
   end
   assign sys_rst_n = rst_sync2;
+
+  (* equivalent_register_removal = "no" *) logic rst_uart_n_q;
+  (* equivalent_register_removal = "no" *) logic rst_csr_n_q;
+  (* equivalent_register_removal = "no" *) logic rst_burst_n_q;
+  (* equivalent_register_removal = "no" *) logic rst_mmio_n_q;
+  (* equivalent_register_removal = "no" *) logic rst_core_n_q;
+  always_ff @(posedge clk_sys) begin
+    rst_uart_n_q  <= sys_rst_n;
+    rst_csr_n_q   <= sys_rst_n;
+    rst_burst_n_q <= sys_rst_n;
+    rst_mmio_n_q  <= sys_rst_n;
+    rst_core_n_q  <= sys_rst_n;
+  end
+  assign rst_uart_n  = rst_uart_n_q;
+  assign rst_csr_n   = rst_csr_n_q;
+  assign rst_burst_n = rst_burst_n_q;
+  assign rst_mmio_n  = rst_mmio_n_q;
+  assign rst_core_n  = rst_core_n_q;
 `else
-  assign clk_sys   = clk_100m;
-  assign sys_rst_n = rst_n;
+  assign clk_sys     = clk_100m;
+  assign sys_rst_n   = rst_n;
+  assign rst_uart_n  = sys_rst_n;
+  assign rst_csr_n   = sys_rst_n;
+  assign rst_burst_n = sys_rst_n;
+  assign rst_mmio_n  = sys_rst_n;
+  assign rst_core_n  = sys_rst_n;
 `endif
 
   // ---------------------------------------------------------------------------
@@ -128,7 +155,7 @@ module mcsa_nexys_top #(
     .BAUD_RATE   (BAUD_RATE)
   ) u_uart_axi_bridge (
     .clk_sys       (clk_sys),
-    .rst_n         (sys_rst_n),
+    .rst_n         (rst_uart_n),
     .uart_rx       (uart_rx),
     .uart_tx       (uart_tx),
     .m_axi_awaddr  (axi_awaddr),
@@ -182,7 +209,7 @@ module mcsa_nexys_top #(
 
   mcsa_csr_hpm u_csr_hpm (
     .clk_sys          (clk_sys),
-    .rst_n            (sys_rst_n),
+    .rst_n            (rst_csr_n),
     .s_axi_awaddr     (axi_awaddr),
     .s_axi_awvalid    (csr_awvalid),
     .s_axi_awready    (csr_awready),
@@ -222,7 +249,7 @@ module mcsa_nexys_top #(
 
   burst_gen u_burst_gen (
     .clk_sys          (clk_sys),
-    .rst_n            (sys_rst_n),
+    .rst_n            (rst_burst_n),
     .start_job_pulse  (start_job_pulse),
     .soft_reset_pulse (soft_reset_pulse),
     .burst_mode_en    (burst_mode_en),
@@ -306,7 +333,7 @@ module mcsa_nexys_top #(
     .WORD_W (WORD_W)
   ) u_host_mmio (
     .clk_sys                 (clk_sys),
-    .rst_n                   (sys_rst_n),
+    .rst_n                   (rst_mmio_n),
     .s_axi_awaddr            (axi_awaddr),
     .s_axi_awvalid           (mmio_awvalid),
     .s_axi_awready           (mmio_awready),
@@ -418,7 +445,7 @@ module mcsa_nexys_top #(
     .PIPE_RST_FANOUT    (1'b1)
   ) u_core (
     .clk_sys                 (clk_sys),
-    .rst_n                   (sys_rst_n),
+    .rst_n                   (rst_core_n),
     .soft_reset              (soft_reset_pulse),
     .job_valid               (core_job_valid),
     .job_ready               (core_job_ready),
