@@ -49,6 +49,7 @@ module mcsa_csr_hpm (
   input  logic        cache_hit,
   input  logic [15:0] final_kappa,
   input  logic [31:0] burst_done_cnt,
+  input  logic [31:0] burst_valid_cnt,
 
   // HPM Event Inputs
   input  logic        hpm_active,
@@ -63,6 +64,7 @@ module mcsa_csr_hpm (
   localparam logic [15:0] ADDR_STATUS         = 16'h0008;
   localparam logic [15:0] ADDR_BURST_CNT      = 16'h0010;
   localparam logic [15:0] ADDR_BURST_DONE_CNT = 16'h0014;
+  localparam logic [15:0] ADDR_BURST_VALID_CNT = 16'h0018; // RO: Mode-2 jobs with verify_valid=1
   localparam logic [15:0] ADDR_HPM_TOTAL_LO   = 16'h0020;
   localparam logic [15:0] ADDR_HPM_TOTAL_HI   = 16'h0024;
   localparam logic [15:0] ADDR_HPM_NTT_LO     = 16'h0028;
@@ -265,6 +267,9 @@ module mcsa_csr_hpm (
           end
           ADDR_BURST_DONE_CNT: begin
             s_axi_rdata <= burst_done_cnt;
+          end
+          ADDR_BURST_VALID_CNT: begin
+            s_axi_rdata <= burst_valid_cnt;
           end
           ADDR_HPM_TOTAL_LO: begin
             s_axi_rdata         <= hpm_total_cyc[31:0];

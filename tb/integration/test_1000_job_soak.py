@@ -14,6 +14,17 @@ Tests rtl/core/mcsa_core.sv (100% real Teams 1-4 RTL, zero behavioral stubs):
        - Warm-A Sign mean latency   <= 105.0 us (~100 us)
        - Warm-A Verify mean latency <=  22.0 us (~21 us)
        - Cold-A KeyGen mean latency <=  42.0 us (~40 us)
+  5. Deterministic cycles-per-signing-attempt (Action Plan Rank 2.2):
+       - Every Warm-A Sign job is replayed back-to-back on identical (sk, mu, rnd);
+         the replay must reproduce the exact cycle count, kappa and signature
+         (zero cycle jitter in the rejection loop).
+       - Single-attempt (kappa=0) Sign latency is a per-(level, cache-state) constant.
+       - Every rejected attempt costs strictly more than 0 and no more than one full
+         accepted single-attempt Sign.
+       - The FIPS 204 expected-repetition mean (4.25 / 5.10 / 3.85 attempts) is
+         reconstructed from the measured per-attempt cost (ratio estimator, immune to
+         small-sample geometric noise) and checked against the same SSOT targets
+         alongside the raw sample mean.
 """
 
 from __future__ import annotations
@@ -92,6 +103,12 @@ SOAK_SEED = 20261216
 TARGET_MLDSA65_WARM_SIGN_MEAN_US = 475.0   # ~95-105 us (~100 us)
 TARGET_MLDSA65_WARM_VERIFY_MEAN_US = 75.0  # ~21 us
 TARGET_MLDSA65_COLD_KEYGEN_MEAN_US = 155.0  # ~40 us
+
+# FIPS 204 Table 1 expected number of Sign rejection-loop repetitions
+FIPS204_EXPECTED_SIGN_ATTEMPTS = {"ML-DSA-44": 4.25, "ML-DSA-65": 5.10, "ML-DSA-87": 3.85}
+# Max spread (cycles) of single-attempt Sign latency within one (level, cache-state)
+# bucket; covers only the det/hedged rho'' derivation difference (a few Keccak cycles).
+SIGN_BASE_DETERMINISM_TOL_CYC = 32
 
 _VERILATOR_4038_MAIN = r"""#include <verilated.h>
 #include <verilated_vpi.h>
@@ -731,6 +748,7 @@ async def cocotb_1000_job_soak_shard(dut):
 
     records: List[Dict[str, Any]] = []
     for item in plan:
+        replay_cycles: Optional[int] = None
         op = item["op"]
         lvl_code = item["lvl"]
         p = ref.get_params(lvl_code)
@@ -784,6 +802,27 @@ async def cocotb_1000_job_soak_shard(dut):
             assert sig_got == sig_exp, f"Sign mismatch on {p.name} job={item['job_id']}"
             cached_rho_lvl = (rho, lvl_code)
 
+            # Deterministic cycles/attempt: replay the identical Warm-A job (same sk,
+            # mu, rnd still resident) and require a cycle-exact, bit-exact repeat.
+            if c_hit:
+                r_valid, r_hit, r_kappa, r_cycles, r_spec = await drv.run_job_timed(
+                    OP_SIGN, lvl_code, hedged=item["hedged"], ext_mu=1
+                )
+                assert r_hit == 1, f"Sign replay lost Warm-A cache on {p.name} job={item['job_id']}"
+                assert r_kappa == f_kappa, (
+                    f"Sign replay kappa {r_kappa} != {f_kappa} on {p.name} job={item['job_id']}"
+                )
+                assert r_cycles == cycles, (
+                    f"Sign replay not cycle-deterministic on {p.name} job={item['job_id']}: "
+                    f"{r_cycles} vs {cycles} cycles (kappa={f_kappa})"
+                )
+                if r_kappa > 0:
+                    assert r_spec >= 1, f"Multi-attempt Sign replay (kappa={r_kappa}) must trigger Stage0 promotion"
+                assert r_valid == v_valid
+                sig_replay = await drv.pack_sig(p)
+                assert sig_replay == sig_exp, f"Sign replay mismatch on {p.name} job={item['job_id']}"
+                replay_cycles = r_cycles
+
         else:  # OP_VERIFY
             m_prime = ref.build_pure_m_prime(item["msg"], item["ctx"])
             mu_val = ref.compute_mu(tr, m_prime)
@@ -829,8 +868,10 @@ async def cocotb_1000_job_soak_shard(dut):
                 "ext_mu": bool(item["ext_mu"]),
                 "verify_valid": bool(v_valid),
                 "kappa": f_kappa,
+                "attempts": (f_kappa // p.l) + 1 if op == OP_SIGN else 0,
                 "spec_hits": spec_hits,
                 "cycles": cycles,
+                "replay_cycles": replay_cycles,
                 "latency_us": cycles / CLK_FREQ_MHZ,
             }
         )
@@ -985,6 +1026,76 @@ def _summarize_bucket(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
+def _sign_attempt_model(all_records: List[Dict[str, Any]]) -> Tuple[Dict[str, Any], List[str]]:
+    """Deterministic cycles-per-signing-attempt analysis (Action Plan Rank 2.2).
+
+    For each (level, cache-state) Sign bucket:
+      base_cyc        = latency of a Sign accepted on its first attempt (kappa=0)
+      extra_cyc/att   = sum(cycles - base_cyc) / sum(attempts - 1) over multi-attempt jobs
+      model_mean_cyc  = base_cyc + (E[attempts] - 1) * extra_cyc/att, E[] from FIPS 204
+    Returns (model summary, list of determinism violations).
+    """
+    errors: List[str] = []
+    model: Dict[str, Any] = {}
+    buckets: Dict[str, List[Dict[str, Any]]] = {}
+    for rec in all_records:
+        if rec["op"] != "SIGN":
+            continue
+        cache_lbl = "WARM_A" if rec["warm_a"] else "COLD_A"
+        buckets.setdefault(f"{rec['lvl']}:SIGN:{cache_lbl}", []).append(rec)
+
+    for key, rows in sorted(buckets.items()):
+        lvl_name = key.split(":")[0]
+        for r in rows:
+            if r["replay_cycles"] is not None and r["replay_cycles"] != r["cycles"]:
+                errors.append(f"{key} job {r['shard']}/{r['job_id']} replay {r['replay_cycles']} != {r['cycles']} cyc")
+        singles = [r["cycles"] for r in rows if r["attempts"] == 1]
+        if not singles:
+            errors.append(f"{key}: no single-attempt (kappa=0) Sign job to anchor cycles/attempt")
+            continue
+        base_lo, base_hi = min(singles), max(singles)
+        if base_hi - base_lo > SIGN_BASE_DETERMINISM_TOL_CYC:
+            errors.append(
+                f"{key}: single-attempt Sign latency not deterministic ({base_lo}..{base_hi} cyc, "
+                f"tol {SIGN_BASE_DETERMINISM_TOL_CYC})"
+            )
+        base_cyc = statistics.mean(singles)
+        multi = [r for r in rows if r["attempts"] > 1]
+        extra_num = 0.0
+        extra_den = 0
+        per_att_min: Optional[float] = None
+        per_att_max: Optional[float] = None
+        for r in multi:
+            extra = (r["cycles"] - base_cyc) / (r["attempts"] - 1)
+            if not (0.0 < extra <= base_hi):
+                errors.append(
+                    f"{key} job {r['shard']}/{r['job_id']}: {extra:.1f} cyc per rejected attempt outside "
+                    f"(0, {base_hi}] (cycles={r['cycles']}, attempts={r['attempts']})"
+                )
+            per_att_min = extra if per_att_min is None else min(per_att_min, extra)
+            per_att_max = extra if per_att_max is None else max(per_att_max, extra)
+            extra_num += r["cycles"] - base_cyc
+            extra_den += r["attempts"] - 1
+        extra_per_att = (extra_num / extra_den) if extra_den else None
+        e_att = FIPS204_EXPECTED_SIGN_ATTEMPTS[lvl_name]
+        model_mean_cyc = base_cyc + (e_att - 1.0) * extra_per_att if extra_per_att is not None else None
+        model[key] = {
+            "jobs": len(rows),
+            "single_attempt_jobs": len(singles),
+            "replayed_jobs": sum(1 for r in rows if r["replay_cycles"] is not None),
+            "sample_mean_attempts": round(statistics.mean(r["attempts"] for r in rows), 3),
+            "base_cyc": round(base_cyc, 1),
+            "base_spread_cyc": base_hi - base_lo,
+            "extra_cyc_per_rejected_attempt": round(extra_per_att, 1) if extra_per_att is not None else None,
+            "extra_cyc_per_rejected_attempt_min": round(per_att_min, 1) if per_att_min is not None else None,
+            "extra_cyc_per_rejected_attempt_max": round(per_att_max, 1) if per_att_max is not None else None,
+            "fips204_expected_attempts": e_att,
+            "model_mean_cyc": round(model_mean_cyc, 1) if model_mean_cyc is not None else None,
+            "model_mean_us": round(model_mean_cyc / CLK_FREQ_MHZ, 2) if model_mean_cyc is not None else None,
+        }
+    return model, errors
+
+
 def test_t13_lint() -> None:
     _run_lint()
 
@@ -1030,6 +1141,8 @@ def test_t13_1000_job_soak() -> None:
             assert f"{lvl_name}:{op_name}:COLD_A" in summary, f"Missing cold-A coverage for {lvl_name}:{op_name}"
             assert f"{lvl_name}:{op_name}:WARM_A" in summary, f"Missing warm-A coverage for {lvl_name}:{op_name}"
 
+    attempt_model, determinism_errors = _sign_attempt_model(all_records)
+
     report_dir = REPO_ROOT / "logs"
     report_dir.mkdir(parents=True, exist_ok=True)
     report_path = report_dir / "t13_soak_report.json"
@@ -1044,6 +1157,7 @@ def test_t13_1000_job_soak() -> None:
             "ML-DSA-65:KEYGEN:COLD_A_mean": TARGET_MLDSA65_COLD_KEYGEN_MEAN_US,
         },
         "buckets": summary,
+        "sign_cycles_per_attempt": attempt_model,
     }
     report_path.write_text(json.dumps(report_payload, indent=2) + "\n", encoding="utf-8")
 
@@ -1055,12 +1169,37 @@ def test_t13_1000_job_soak() -> None:
             f"p50={st['p50_us']:7.2f} us  p99={st['p99_us']:7.2f} us"
         )
 
+    print("\n=== Deterministic Sign cycles/attempt (FIPS 204 expected-repetition model) ===")
+    for k, st in attempt_model.items():
+        print(
+            f"  {k:28s} base={st['base_cyc']:9.1f} cyc (spread {st['base_spread_cyc']})  "
+            f"+{st['extra_cyc_per_rejected_attempt']} cyc/rejected-att  "
+            f"E[att]={st['fips204_expected_attempts']:.2f} -> model mean={st['model_mean_us']} us  "
+            f"(sample mean att={st['sample_mean_attempts']}, replayed={st['replayed_jobs']})"
+        )
+
+    # Deterministic cycles-per-signing-attempt invariants (Rank 2.2)
+    assert not determinism_errors, "Sign cycles/attempt determinism violated:\n  - " + "\n  - ".join(
+        determinism_errors[:20]
+    )
+    for lvl_name in ("ML-DSA-44", "ML-DSA-65", "ML-DSA-87"):
+        st = attempt_model[f"{lvl_name}:SIGN:WARM_A"]
+        assert st["replayed_jobs"] == st["jobs"], f"{lvl_name} Warm-A Sign replay coverage incomplete"
+        assert st["extra_cyc_per_rejected_attempt"] is not None, f"{lvl_name} Warm-A Sign has no multi-attempt jobs"
+
     # Assert SSOT Section 5.2 latency targets @ 150 MHz (ML-DSA-65)
     sg65_warm = summary["ML-DSA-65:SIGN:WARM_A"]["mean_us"]
     vf65_warm = summary["ML-DSA-65:VERIFY:WARM_A"]["mean_us"]
     kg65_cold = summary["ML-DSA-65:KEYGEN:COLD_A"]["mean_us"]
 
+    sg65_model = attempt_model["ML-DSA-65:SIGN:WARM_A"]["model_mean_us"]
+
     failures = []
+    if sg65_model > TARGET_MLDSA65_WARM_SIGN_MEAN_US:
+        failures.append(
+            f"ML-DSA-65 Warm-A Sign 5.10-attempt model mean {sg65_model:.2f} us > target "
+            f"{TARGET_MLDSA65_WARM_SIGN_MEAN_US:.1f} us"
+        )
     if sg65_warm > TARGET_MLDSA65_WARM_SIGN_MEAN_US:
         failures.append(
             f"ML-DSA-65 Warm-A Sign mean {sg65_warm:.2f} us > target {TARGET_MLDSA65_WARM_SIGN_MEAN_US:.1f} us"

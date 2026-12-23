@@ -30,6 +30,7 @@ CSR_JOB_CFG = 0x004
 CSR_STATUS = 0x008
 CSR_BURST_CNT = 0x010
 CSR_BURST_DONE_CNT = 0x014
+CSR_BURST_VALID_CNT = 0x018  # RO: Mode-2 jobs that finished with verify_valid=1
 CSR_HPM_TOTAL_LO = 0x020
 CSR_HPM_TOTAL_HI = 0x024
 CSR_HPM_NTT_LO = 0x028
@@ -53,6 +54,17 @@ RESP_ACK = 0x06
 RESP_NAK = 0x15
 
 CLK_FREQ_MHZ = 150.0
+
+# Mode-2 Sign reference: FIPS 204 Table 1 expected ML-DSA-65 repetitions = 5.10, so the
+# burst is seeded with a deterministic NIST ACVP vector whose rejection loop runs exactly
+# 5 attempts (final kappa = 4 * l = 20) instead of a lucky short vector.
+MODE2_LVL = 65
+MODE2_SIGN_ATTEMPTS = 5
+MODE2_EXPECTED_ATTEMPTS = 5.10
+MODE2_BURST_JOBS = 10000
+# Burst jobs vs. the Mode-1 reference job of the identical vector: allowed per-job cycle
+# delta (burst_gen BG_WAIT_DONE -> BG_DISPATCH turnaround only).
+MODE2_DET_TOL_CYC_PER_JOB = 4
 
 # ---------------------------------------------------------------------------
 # Host MMIO Map (0x1000..0x10AF, rtl/top/mcsa_host_mmio.sv)
@@ -283,11 +295,13 @@ class UartAxiClient:
         self.write_csr(CSR_CTRL, CTRL_BURST_EN | CTRL_START)
         st = self.wait_done(timeout_s=timeout_s)
         done_cnt = self.read_csr(CSR_BURST_DONE_CNT)
+        valid_cnt = self.read_csr(CSR_BURST_VALID_CNT)
         hpm = self.read_hpm()
         mean_us = (hpm["elapsed_us"] / done_cnt) if done_cnt > 0 else 0.0
         return {
             "status": st,
             "burst_done_cnt": done_cnt,
+            "burst_valid_cnt": valid_cnt,
             "hpm": hpm,
             "mean_job_us": mean_us,
         }
@@ -305,6 +319,7 @@ class MockSerialTransport:
             CSR_STATUS: 0,
             CSR_BURST_CNT: 10000,
             CSR_BURST_DONE_CNT: 0,
+            CSR_BURST_VALID_CNT: 0,
         }
         self.hpm = {
             "total": 0,
@@ -327,6 +342,7 @@ class MockSerialTransport:
                 self.hpm["spec"] += 1
         self.regs[CSR_BURST_DONE_CNT] = n_jobs
         verify_valid = 1 if op == 2 else 0
+        self.regs[CSR_BURST_VALID_CNT] = n_jobs if verify_valid else 0
         cache_hit = 1 if ((cfg >> 4) & 0x3) else 0
         kappa = lvl + 1
         self.regs[CSR_STATUS] = (
@@ -350,6 +366,7 @@ class MockSerialTransport:
                     if val & CTRL_SOFT_RST:
                         self.regs[CSR_STATUS] = 0
                         self.regs[CSR_BURST_DONE_CNT] = 0
+                        self.regs[CSR_BURST_VALID_CNT] = 0
                         self.hpm = {"total": 0, "ntt": 0, "pwm": 0, "spec": 0}
                     if val & CTRL_HPM_CLR:
                         self.hpm = {"total": 0, "ntt": 0, "pwm": 0, "spec": 0}
@@ -405,6 +422,53 @@ class MockSerialTransport:
         return out
 
 
+def select_mode2_sign_vector(sg_data: Dict[str, object], attempts: int = MODE2_SIGN_ATTEMPTS) -> Dict[str, object]:
+    """Pick the first deterministic ML-DSA-65 NIST ACVP SigGen vector whose rejection loop
+    takes exactly `attempts` iterations (final kappa = (attempts-1)*l), as computed by the
+    bit-exact golden model (the golden signature must equal the ACVP signature).
+
+    ExternalMu (internal-interface, 64-byte mu) vectors are preferred so the UART only has to
+    stream mu; pure external and internal-message groups are fallbacks (mu derived on host).
+    """
+    p = ref.get_params(f"ML-DSA-{MODE2_LVL}")
+    target_kappa = (attempts - 1) * p.l
+    groups = [
+        g for g in sg_data["testGroups"]  # type: ignore[index]
+        if g["parameterSet"] == p.name and g.get("deterministic", False)
+        and (g["signatureInterface"] == "internal" or g.get("preHash") == "pure")
+    ]
+    groups.sort(key=lambda g: (0 if g.get("externalMu") else 1, 0 if g["signatureInterface"] == "internal" else 1))
+    for g in groups:
+        for tc in g["tests"]:
+            sk = bytes.fromhex(tc["sk"])
+            tr = ref.sk_decode(sk, p, strict=True)[2]
+            if g.get("externalMu"):
+                mu = bytes.fromhex(tc["mu"])
+            elif g["signatureInterface"] == "internal":
+                mu = ref.compute_mu(tr, bytes.fromhex(tc["message"]))
+            else:
+                m_prime = ref.build_pure_m_prime(bytes.fromhex(tc["message"]), bytes.fromhex(tc.get("context", "")))
+                mu = ref.compute_mu(tr, m_prime)
+            trace: Dict[str, object] = {}
+            sig = ref.sign_internal(sk, mu, b"\x00" * 32, p, trace=trace)
+            if trace["final_kappa"] != target_kappa:
+                continue
+            if sig != bytes.fromhex(tc["signature"]):
+                raise RuntimeError(f"Golden model disagrees with ACVP SigGen tcId={tc['tcId']}")
+            return {
+                "tcId": tc["tcId"],
+                "tgId": g["tgId"],
+                "params": p,
+                "sk": sk,
+                "pk": bytes.fromhex(tc["pk"]),
+                "mu": mu,
+                "sig": sig,
+                "final_kappa": trace["final_kappa"],
+                "attempts": attempts,
+            }
+    raise RuntimeError(f"No deterministic {p.name} ACVP SigGen vector with {attempts} attempts (kappa={target_kappa})")
+
+
 def run_self_test() -> int:
     transport = MockSerialTransport()
     client = UartAxiClient(transport)
@@ -421,11 +485,32 @@ def run_self_test() -> int:
     # 3. Verify Mode 2 10k-job burst
     res2 = client.run_burst(count=10000, op="sign", lvl=65, ext_mu=True)
     assert res2["burst_done_cnt"] == 10000
+    assert res2["burst_valid_cnt"] == 0
     assert res2["hpm"]["spec_hits"] == 10000
     assert res2["hpm"]["ntt_busy"] > 0
     assert res2["hpm"]["pwm_busy"] > 0
 
-    print("host/demo_cli.py --self-test: PASS (Mode 1 + Mode 2 10k-job burst + 64b HPM)")
+    # 4. Mode 2 Verify burst: BURST_VALID_CNT (0x018) must account for every job
+    res3 = client.run_burst(count=10000, op="verify", lvl=65, ext_mu=True)
+    assert res3["burst_done_cnt"] == 10000 and res3["burst_valid_cnt"] == 10000
+    assert res3["status"].verify_valid
+    # BURST_VALID_CNT is read-only
+    try:
+        client.write_csr(CSR_BURST_VALID_CNT, 0)
+        raise AssertionError("BURST_VALID_CNT write must NAK")
+    except RuntimeError:
+        pass
+
+    # 5. Mode-2 Sign reference vector: golden model selects a 5-attempt (kappa=20) ACVP vector
+    acvp_path = REPO_ROOT / "golden" / "vectors" / "acvp" / "ML-DSA-sigGen-FIPS204.json"
+    vec = select_mode2_sign_vector(json.loads(acvp_path.read_text(encoding="utf-8")))
+    assert vec["final_kappa"] == (MODE2_SIGN_ATTEMPTS - 1) * vec["params"].l == 20
+    assert ref.verify_internal(vec["pk"], vec["mu"], vec["sig"], vec["params"])
+
+    print(
+        "host/demo_cli.py --self-test: PASS (Mode 1 + Mode 2 10k-job Sign/Verify burst + "
+        f"BURST_VALID_CNT + 64b HPM; Mode-2 Sign ref tcId={vec['tcId']} kappa={vec['final_kappa']})"
+    )
     return 0
 
 
@@ -466,18 +551,25 @@ def find_digilent_port(baud: int = 3_000_000) -> str:
     if not candidates:
         raise RuntimeError("No Digilent USB-UART device (VID:PID 0403:6010) found")
 
-    for dev in candidates:
-        try:
-            ser = open_serial(dev, baud, timeout=0.25)
+    # Right after JTAG configuration the FT2232 UART channel can deliver a stale/garbled
+    # first frame, so keep probing for a short settle window before giving up.
+    deadline = time.monotonic() + 10.0
+    while True:
+        for dev in candidates:
             try:
-                ser.reset_input_buffer()
-                client = UartAxiClient(ser)
-                _ = client.read_csr(MMIO_STATUS)
-                return dev
-            finally:
-                ser.close()
-        except Exception:
-            continue
+                ser = open_serial(dev, baud, timeout=0.25)
+                try:
+                    ser.reset_input_buffer()
+                    client = UartAxiClient(ser)
+                    _ = client.read_csr(MMIO_STATUS)
+                    return dev
+                finally:
+                    ser.close()
+            except Exception:
+                continue
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(0.5)
     raise RuntimeError(f"Digilent ports found ({candidates}) but none responded to UART-AXI probe at {baud} bps")
 
 
@@ -648,6 +740,18 @@ class McsaBoardDriver:
             self.client.write_csr(MMIO_AUX_OUT_CTRL, 0x1)
         return res["status"], res["hpm"]
 
+    def drain_hint_fifo(self) -> List[int]:
+        beats: List[int] = []
+        while True:
+            ctrl = self.client.read_csr(MMIO_AUX_OUT_CTRL)
+            if not (ctrl & 0x1):
+                break
+            lo = self.client.read_csr(MMIO_AUX_OUT_LO)
+            hi = self.client.read_csr(MMIO_AUX_OUT_HI)
+            beats.append((hi << 32) | lo)
+            self.client.write_csr(MMIO_AUX_OUT_CTRL, 0x1)
+        return beats
+
     def pack_pk(self, p: ref.MLDSAParams) -> bytes:
         rho = self.host_read_bytes(BANK_META, META_RHO_POLY, 32)
         t1 = [self.packer_pack_poly(MODE_W10, 0, BANK_KEYS, KEYS_T1_BASE + i, p.sec_lvl_code) for i in range(p.k)]
@@ -718,6 +822,133 @@ class McsaBoardDriver:
             self.packer_unpack_poly(sig[off : off + z_step], z_mode, 1, BANK_SCRATCH, SCR_Z_BASE + j, p.sec_lvl_code, strict=0)
             off += z_step
         return self.run_hint_unpack(sig[off:], p.sec_lvl_code) == 0
+
+
+def run_mode2_bursts(drv: "McsaBoardDriver", sg_data: Dict[str, object], count: int = MODE2_BURST_JOBS) -> Dict[str, object]:
+    """Mode-2 Burst Generator: 10,000x ML-DSA-65 Warm-A Sign and Verify with honest telemetry.
+
+    Sign is seeded with a deterministic 5-attempt (kappa=20) NIST ACVP vector, checked
+    cycle-exact against a Mode-1 run of the same vector and bit-exact after the burst.
+    Verify unpacks the matching ACVP pk/sig and requires BURST_VALID_CNT == count.
+    """
+    client = drv.client
+    vec = select_mode2_sign_vector(sg_data)
+    p: ref.MLDSAParams = vec["params"]  # type: ignore[assignment]
+    sig_ref: bytes = vec["sig"]  # type: ignore[assignment]
+    kappa_ref = int(vec["final_kappa"])  # type: ignore[arg-type]
+    out: Dict[str, object] = {"sign_vector": {"tgId": vec["tgId"], "tcId": vec["tcId"], "kappa": kappa_ref,
+                                              "attempts": vec["attempts"], "fips204_expected_attempts": MODE2_EXPECTED_ATTEMPTS}}
+
+    # ---------------- Sign ----------------
+    assert drv.unpack_sk(vec["sk"], p, strict=1), "Mode-2 sk unpack failed"  # type: ignore[arg-type]
+    drv.stream_mu_gen(vec["mu"], ext_mu_mode=1)  # type: ignore[arg-type]
+    # Mode-1 reference runs: first may be Cold-A, second must be Warm-A (burst condition)
+    for warm_pass in (False, True):
+        st, hpm_ref = drv.run_job("sign", MODE2_LVL, hedged=False, ext_mu=True)
+        assert st.final_kappa == kappa_ref, f"Mode-1 ref Sign kappa={st.final_kappa}, expected {kappa_ref}"
+        assert drv.pack_sig(p) == sig_ref, "Mode-1 ref Sign signature mismatch vs NIST ACVP"
+        if warm_pass:
+            assert st.cache_hit, "Mode-1 ref Sign expected Warm-A cache hit"
+    ref_cyc = int(hpm_ref["total_cyc"])
+    ref_spec = int(hpm_ref["spec_hits"])
+    assert ref_spec >= 1, "5-attempt Sign must trigger Stage0 speculative promotions"
+
+    client.write_csr(MMIO_AUX_OUT_CTRL, 0x2)  # clear hint FIFO; burst jobs 1..2 refill it
+    res = client.run_burst(count=count, op="sign", lvl=MODE2_LVL, ext_mu=True, timeout_s=120.0)
+    st = res["status"]
+    hpm = res["hpm"]
+    assert res["burst_done_cnt"] == count, f"Sign burst done {res['burst_done_cnt']} != {count}"
+    assert res["burst_valid_cnt"] == 0, "Sign burst must not count verify_valid"
+    assert st.final_kappa == kappa_ref, f"Sign burst final kappa={st.final_kappa}, expected {kappa_ref}"
+    assert st.cache_hit, "Sign burst expected Warm-A cache hit"
+    assert hpm["ntt_busy"] > 0 and hpm["pwm_busy"] > 0
+    assert hpm["spec_hits"] == count * ref_spec, (
+        f"Sign burst Stage0 promotions {hpm['spec_hits']} != {count} x {ref_spec}"
+    )
+    delta_cyc = int(hpm["total_cyc"]) - count * ref_cyc
+    assert abs(delta_cyc) <= count * MODE2_DET_TOL_CYC_PER_JOB, (
+        f"Sign burst not cycle-deterministic: total {hpm['total_cyc']} vs {count} x {ref_cyc} (delta {delta_cyc})"
+    )
+    # Bit-exact check of the burst output: c_tilde/z of job #count, hint of jobs #1/#2
+    beats = drv.drain_hint_fifo()
+    hint_words = (p.omega + p.k + 7) // 8
+    assert len(beats) >= hint_words, f"Sign burst left {len(beats)} hint beats, need {hint_words}"
+    if len(beats) >= 2 * hint_words:
+        assert beats[:hint_words] == beats[hint_words : 2 * hint_words], "Burst jobs #1/#2 hints differ"
+    drv.last_hint_beats = beats[:hint_words]
+    assert drv.pack_sig(p) == sig_ref, "Sign burst final signature mismatch vs NIST ACVP"
+
+    mean_cyc = hpm["total_cyc"] / count
+    cyc_per_att = mean_cyc / int(vec["attempts"])  # type: ignore[arg-type]
+    ops_per_s = count / (hpm["elapsed_us"] / 1e6)
+    print(
+        f"[MODE 2] Burst {count:,}x {p.name} SIGN (ACVP tcId={vec['tcId']}, kappa={kappa_ref}, "
+        f"{vec['attempts']} attempts vs FIPS 204 mean {MODE2_EXPECTED_ATTEMPTS:.2f}): "
+        f"total_cyc={hpm['total_cyc']:,}, mean={res['mean_job_us']:.2f} us/job ({mean_cyc:,.1f} cyc, "
+        f"ref job {ref_cyc:,} cyc, delta {delta_cyc:+d}), {cyc_per_att:,.1f} cyc/attempt, {ops_per_s:,.1f} ops/s, "
+        f"NTT={100.0 * hpm['ntt_busy'] / hpm['total_cyc']:.1f}%, PWM={100.0 * hpm['pwm_busy'] / hpm['total_cyc']:.1f}%, "
+        f"spec_hits={hpm['spec_hits']:,}, sig bit-exact"
+    )
+    out["sign"] = {
+        "burst_done_cnt": res["burst_done_cnt"], "final_kappa": st.final_kappa, "mean_job_us": res["mean_job_us"],
+        "mean_job_cyc": mean_cyc, "ref_job_cyc": ref_cyc, "burst_delta_cyc": delta_cyc,
+        "cyc_per_attempt": cyc_per_att, "ops_per_sec": ops_per_s,
+        "ntt_util_pct": 100.0 * hpm["ntt_busy"] / hpm["total_cyc"],
+        "pwm_util_pct": 100.0 * hpm["pwm_busy"] / hpm["total_cyc"], **hpm,
+    }
+
+    # ---------------- Verify ----------------
+    assert drv.unpack_pk_and_sig_for_verify(vec["pk"], sig_ref, p, compute_tr=False), "Mode-2 pk/sig unpack failed"  # type: ignore[arg-type]
+    drv.stream_mu_gen(vec["mu"], ext_mu_mode=1)  # type: ignore[arg-type]
+    st, hpm_ref = drv.run_job("verify", MODE2_LVL, hedged=False, ext_mu=True)
+    assert st.verify_valid, "Mode-1 ref Verify of matching ACVP pk/sig returned verify_valid=0"
+    assert st.cache_hit, "Mode-1 ref Verify expected Warm-A cache hit"
+    ref_cyc = int(hpm_ref["total_cyc"])
+
+    res = client.run_burst(count=count, op="verify", lvl=MODE2_LVL, ext_mu=True, timeout_s=60.0)
+    st = res["status"]
+    hpm = res["hpm"]
+    assert res["burst_done_cnt"] == count, f"Verify burst done {res['burst_done_cnt']} != {count}"
+    assert res["burst_valid_cnt"] == count, (
+        f"Verify burst: only {res['burst_valid_cnt']}/{count} jobs returned verify_valid=1"
+    )
+    assert st.verify_valid and st.cache_hit, f"Verify burst final status {st}"
+    assert hpm["ntt_busy"] > 0 and hpm["pwm_busy"] > 0
+    delta_cyc = int(hpm["total_cyc"]) - count * ref_cyc
+    assert abs(delta_cyc) <= count * MODE2_DET_TOL_CYC_PER_JOB, (
+        f"Verify burst not cycle-deterministic: total {hpm['total_cyc']} vs {count} x {ref_cyc} (delta {delta_cyc})"
+    )
+    mean_cyc = hpm["total_cyc"] / count
+    ops_per_s = count / (hpm["elapsed_us"] / 1e6)
+    print(
+        f"[MODE 2] Burst {count:,}x {p.name} VERIFY (ACVP tcId={vec['tcId']} pk/sig): "
+        f"verify_valid={res['burst_valid_cnt']:,}/{count:,}, total_cyc={hpm['total_cyc']:,}, "
+        f"mean={res['mean_job_us']:.2f} us/job ({mean_cyc:,.1f} cyc, ref job {ref_cyc:,} cyc, delta {delta_cyc:+d}), "
+        f"{ops_per_s:,.1f} ops/s, NTT={100.0 * hpm['ntt_busy'] / hpm['total_cyc']:.1f}%, "
+        f"PWM={100.0 * hpm['pwm_busy'] / hpm['total_cyc']:.1f}%"
+    )
+    out["verify"] = {
+        "burst_done_cnt": res["burst_done_cnt"], "burst_valid_cnt": res["burst_valid_cnt"],
+        "mean_job_us": res["mean_job_us"], "mean_job_cyc": mean_cyc, "ref_job_cyc": ref_cyc,
+        "burst_delta_cyc": delta_cyc, "ops_per_sec": ops_per_s,
+        "ntt_util_pct": 100.0 * hpm["ntt_busy"] / hpm["total_cyc"],
+        "pwm_util_pct": 100.0 * hpm["pwm_busy"] / hpm["total_cyc"], **hpm,
+    }
+
+    # Negative control: a tampered c_tilde must give BURST_VALID_CNT == 0 (counter not stuck)
+    bad = bytearray(sig_ref)
+    bad[0] ^= 0x01
+    assert drv.unpack_pk_and_sig_for_verify(vec["pk"], bytes(bad), p, compute_tr=False)  # type: ignore[arg-type]
+    drv.stream_mu_gen(vec["mu"], ext_mu_mode=1)  # type: ignore[arg-type]
+    n_neg = 100
+    res = client.run_burst(count=n_neg, op="verify", lvl=MODE2_LVL, ext_mu=True, timeout_s=10.0)
+    assert res["burst_done_cnt"] == n_neg and res["burst_valid_cnt"] == 0, (
+        f"Tampered Verify burst: valid {res['burst_valid_cnt']}/{res['burst_done_cnt']} (expected 0/{n_neg})"
+    )
+    assert not res["status"].verify_valid
+    print(f"[MODE 2] Negative control {n_neg}x tampered-c_tilde VERIFY: verify_valid=0/{n_neg} (PASS)")
+    out["verify_negative"] = {"burst_done_cnt": res["burst_done_cnt"], "burst_valid_cnt": res["burst_valid_cnt"]}
+    return out
 
 
 def run_live_board(port: str, baud: int, json_out: Optional[str] = None) -> int:
@@ -812,44 +1043,12 @@ def run_live_board(port: str, baud: int, json_out: Optional[str] = None) -> int:
         telemetry["mode1_acvp"]["sigver_passed"] = sv_passed
 
         # --- Mode 2: 10,000-Job Hardware Burst Generator (Sign & Verify ML-DSA-65) ---
-        # Seed ML-DSA-65 sk + mu for realistic Warm-A signing burst
-        for g in sg_data["testGroups"]:
-            if g["parameterSet"] == "ML-DSA-65" and g["signatureInterface"] == "external" and g.get("preHash") == "pure":
-                p65 = ref.get_params("ML-DSA-65")
-                tc65 = g["tests"][0]
-                drv.unpack_sk(bytes.fromhex(tc65["sk"]), p65, strict=1)
-                drv.stream_mu_gen(bytes.fromhex(tc65.get("context", "")) + bytes.fromhex(tc65["message"]), ext_mu_mode=0, ctx_len=len(bytes.fromhex(tc65.get("context", ""))))
-                break
-
-        for op_name in ("sign", "verify"):
-            res = client.run_burst(count=10000, op=op_name, lvl=65, ext_mu=True, timeout_s=60.0)
-            assert res["burst_done_cnt"] == 10000
-            hpm = res["hpm"]
-            assert hpm["total_cyc"] > 0 and hpm["ntt_busy"] > 0 and hpm["pwm_busy"] > 0
-            if op_name == "sign":
-                assert hpm["spec_hits"] > 0
-            ops_per_s = 10000.0 / (hpm["elapsed_us"] / 1e6)
-            ntt_pct = 100.0 * hpm["ntt_busy"] / hpm["total_cyc"]
-            pwm_pct = 100.0 * hpm["pwm_busy"] / hpm["total_cyc"]
-            print(
-                f"[MODE 2] Burst 10,000x ML-DSA-65 {op_name.upper()}: "
-                f"total_cyc={hpm['total_cyc']:,}, mean={res['mean_job_us']:.2f} us/job, "
-                f"{ops_per_s:,.1f} ops/s, NTT={ntt_pct:.1f}%, PWM={pwm_pct:.1f}%, "
-                f"spec_hits={hpm['spec_hits']:,}"
-            )
-            telemetry["mode2_burst"][op_name] = {
-                "burst_done_cnt": res["burst_done_cnt"],
-                "mean_job_us": res["mean_job_us"],
-                "ops_per_sec": ops_per_s,
-                "ntt_util_pct": ntt_pct,
-                "pwm_util_pct": pwm_pct,
-                **hpm,
-            }
+        telemetry["mode2_burst"] = run_mode2_bursts(drv, sg_data)
 
         if json_out:
             Path(json_out).write_text(json.dumps(telemetry, indent=2), encoding="utf-8")
             print(f"[LIVE] Telemetry saved to {json_out}")
-        print("host/demo_cli.py --live-board: PASS (Mode-1 ACVP + Mode-2 10k-job Burst HPM)")
+        print("host/demo_cli.py --live-board: PASS (Mode-1 ACVP + Mode-2 10k-job 5-attempt Sign / 10k-valid Verify Burst HPM)")
         return 0
     finally:
         ser.close()

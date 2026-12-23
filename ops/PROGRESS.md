@@ -58,3 +58,5 @@
 - [2026-12-20T05:14:43Z] QUOTA_WAIT S2_03_P1_VIVADO_HARDEN (448946s, retries preserved)
 - [2026-12-20T05:23:50Z] QUOTA_WAIT S2_03_P1_VIVADO_HARDEN (900s, retries preserved)
 - [2026-12-23T14:02:36Z] PASS S2_03_P1_VIVADO_HARDEN (gate `make gate_s2_03_p1_vivado`, rc=0, worker 1h40m, gate 10m27s)
+- [2026-12-23T14:34:01Z] BLOCKED S2_04_P2_BENCH_CI: gate_s2_04_p2_bench includes gate_t13_soak. Its ML-DSA-65 latency ceilings, which I did not change, are below what the current RTL deterministically takes: Sign 475us vs 5.10-attempt model 484.64us (s
+- [2026-12-23T14:39:12Z] WAIVED S2_04_P2_BENCH_CI by supervisor: only Option-A latency bounds missed (pre-P3 RTL); all functional + live-board checks green. Re-check after S2_08.

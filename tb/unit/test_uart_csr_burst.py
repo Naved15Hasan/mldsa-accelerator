@@ -7,6 +7,7 @@ Verifies:
   3. Mode 1 single-job dispatch, status latching, and 64-bit HPM counters + clear
   4. Mode 2 10,000-job back-to-back Burst Generator at full clk_sys line rate
   5. Edge cases: BURST_CNT == 0 immediate completion and mid-burst Soft Reset
+  6. Mode 2 BURST_VALID_CNT (0x018): per-job verify_valid accounting over a burst
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ ADDR_JOB_CFG = 0x0004
 ADDR_STATUS = 0x0008
 ADDR_BURST_CNT = 0x0010
 ADDR_BURST_DONE_CNT = 0x0014
+ADDR_BURST_VALID_CNT = 0x0018
 ADDR_HPM_TOTAL_LO = 0x0020
 ADDR_HPM_TOTAL_HI = 0x0024
 ADDR_HPM_NTT_LO = 0x0028
@@ -125,9 +127,12 @@ async def uart_read_hpm64(dut, lo_addr: int, hi_addr: int) -> int:
 class CoreResponderModel:
     """Behavioral ML-DSA core responder for mcsa_wrapper verification."""
 
-    def __init__(self, dut, job_latency: int = 8) -> None:
+    def __init__(self, dut, job_latency: int = 8, invalid_every: int = 0) -> None:
         self.dut = dut
         self.job_latency = job_latency
+        # When > 0, every invalid_every-th Verify job reports verify_valid=0
+        self.invalid_every = invalid_every
+        self.valid_jobs = 0
         self.running = True
         self.jobs_seen = 0
         self.soft_reset_seen = 0
@@ -144,6 +149,14 @@ class CoreResponderModel:
         self.dut.core_ntt_busy.value = 0
         self.dut.core_pwm_busy.value = 0
         self.dut.core_spec_hit_pulse.value = 0
+
+        def verify_result() -> int:
+            if self.last_cfg[0] != 2:
+                return 0
+            if self.invalid_every > 0 and (self.jobs_seen % self.invalid_every) == 0:
+                return 0
+            self.valid_jobs += 1
+            return 1
 
         while self.running:
             await RisingEdge(self.dut.clk_sys)
@@ -173,7 +186,7 @@ class CoreResponderModel:
                     )
                     if self.job_latency <= 1:
                         self.dut.core_job_done.value = 1
-                        self.dut.core_verify_valid.value = 1 if self.last_cfg[0] == 2 else 0
+                        self.dut.core_verify_valid.value = verify_result()
                         self.dut.core_cache_hit.value = self.last_cfg[2] | self.last_cfg[3]
                         self.dut.core_final_kappa.value = self.last_cfg[1] + 1
                         self.dut.core_spec_hit_pulse.value = 1
@@ -195,7 +208,7 @@ class CoreResponderModel:
                     cnt = 0
                     self.dut.core_job_ready.value = 1
                     self.dut.core_job_done.value = 1
-                    self.dut.core_verify_valid.value = 1 if self.last_cfg[0] == 2 else 0
+                    self.dut.core_verify_valid.value = verify_result()
                     self.dut.core_cache_hit.value = self.last_cfg[2] | self.last_cfg[3]
                     self.dut.core_final_kappa.value = self.last_cfg[1] + 3
                     self.dut.core_ntt_busy.value = 0
@@ -364,6 +377,61 @@ async def cocotb_test_mode2_10k_burst_line_rate(dut):
     assert hpm_total == 20000, f"Expected exact line-rate 20000 cycles, got {hpm_total}"
     assert hpm_spec == 10000, f"Expected 10000 spec hits, got {hpm_spec}"
 
+    responder.running = False
+
+
+@cocotb.test()
+async def cocotb_test_mode2_verify_valid_cnt(dut):
+    """Verify BURST_VALID_CNT counts exactly the Mode-2 Verify jobs that returned verify_valid=1."""
+    cocotb.start_soon(Clock(dut.clk_sys, 6666, units="ps").start())
+    await reset_dut(dut)
+
+    for n_jobs, invalid_every, latency in ((1000, 0, 1), (1000, 97, 1), (64, 5, 12)):
+        responder = CoreResponderModel(dut, job_latency=latency, invalid_every=invalid_every)
+        cocotb.start_soon(responder.run())
+        # Verify ML-DSA-65 (op=2, lvl=1)
+        assert await uart_write_csr(dut, ADDR_JOB_CFG, 0x06) == RESP_ACK
+        assert await uart_write_csr(dut, ADDR_BURST_CNT, n_jobs) == RESP_ACK
+        assert await uart_write_csr(dut, ADDR_CTRL, 0x5) == RESP_ACK
+        for _ in range(n_jobs * (latency + 4) + 5000):
+            if int(dut.sys_busy.value) == 0 and responder.jobs_seen == n_jobs:
+                break
+            await RisingEdge(dut.clk_sys)
+        else:
+            raise TimeoutError(f"verify burst timed out at {responder.jobs_seen} jobs")
+
+        ack, done_cnt = await uart_read_csr(dut, ADDR_BURST_DONE_CNT)
+        assert ack == RESP_ACK and done_cnt == n_jobs, f"BURST_DONE_CNT={done_cnt}, expected {n_jobs}"
+        ack, valid_cnt = await uart_read_csr(dut, ADDR_BURST_VALID_CNT)
+        assert ack == RESP_ACK
+        assert valid_cnt == responder.valid_jobs, (
+            f"BURST_VALID_CNT={valid_cnt}, responder reported {responder.valid_jobs} valid verifies"
+        )
+        if invalid_every == 0:
+            assert valid_cnt == n_jobs
+        else:
+            assert valid_cnt == n_jobs - (n_jobs // invalid_every)
+        responder.running = False
+        await wait_cycles(dut, 4)
+
+    # A Sign burst must never count as a valid verify; start_job clears the counter
+    responder = CoreResponderModel(dut, job_latency=1)
+    cocotb.start_soon(responder.run())
+    assert await uart_write_csr(dut, ADDR_JOB_CFG, 0x05) == RESP_ACK
+    assert await uart_write_csr(dut, ADDR_BURST_CNT, 100) == RESP_ACK
+    assert await uart_write_csr(dut, ADDR_CTRL, 0x5) == RESP_ACK
+    for _ in range(5000):
+        if int(dut.sys_busy.value) == 0 and responder.jobs_seen == 100:
+            break
+        await RisingEdge(dut.clk_sys)
+    ack, valid_cnt = await uart_read_csr(dut, ADDR_BURST_VALID_CNT)
+    assert ack == RESP_ACK and valid_cnt == 0, f"Sign burst BURST_VALID_CNT={valid_cnt}, expected 0"
+
+    # Soft reset clears the counter; the register is read-only (SLVERR -> NAK on write)
+    assert await uart_write_csr(dut, ADDR_BURST_VALID_CNT, 0x1234) == RESP_NAK
+    assert await uart_write_csr(dut, ADDR_CTRL, 0x2) == RESP_ACK
+    ack, valid_cnt = await uart_read_csr(dut, ADDR_BURST_VALID_CNT)
+    assert ack == RESP_ACK and valid_cnt == 0
     responder.running = False
 
 
