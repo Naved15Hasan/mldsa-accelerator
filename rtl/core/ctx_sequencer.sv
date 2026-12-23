@@ -54,6 +54,32 @@
 //                 next attempt's HighBits (w1p_hazard_q); dropped SCR_Z/SCR_H
 //                 writes are ordered ahead of the next attempt by the in-order
 //                 NTT FIFO and the single in-flight PWM.
+//
+//               S2_08 (Action Plan Rank 3.4) KeyGen / Verify stage overlap:
+//               - KeyGen and Verify are no longer one-engine-at-a-time state
+//                 chains. After SeedExpand (KeyGen) / NORM_Z pass (Verify) a
+//                 per-engine dataflow pipeline ("kv tracks", kv_*_q counters)
+//                 runs concurrently with the rho read / cache check / ExpandA
+//                 (K0) states:
+//                   KeyGen: K1   RejBounded s1[0..l-1], s2[0..k-1]
+//                           NTT  NTT(s1[j]) as soon as s1[j] is sampled,
+//                                then INTT(w[i]) as soon as row i is done
+//                           PWM  ROW_MAC row i as soon as all s1^ are done and
+//                                Matrix-A row i is expanded (or cached)
+//                           AUX  ADD_S2[i] -> P2R[i] as soon as INTT(w[i]) and
+//                                s2[i] are done; HASH_TR after the last P2R
+//                   Verify: K1   SampleInBall(c)
+//                           NTT  NTT(z[j]), NTT(t1[i]) -> W_PONG, NTT(c),
+//                                then INTT(w[i]) as soon as MSUB row i is done
+//                           PWM  ROW_MAC row i (all z^ done, A row i ready),
+//                                then MSUB_SH13 row i (c^ and all t1^ done)
+//                           AUX  UseHint[i] as soon as INTT(w[i]) is done;
+//                                C_TILDE / compare after the last UseHint
+//                 Every edge is a RAW dependency on a done counter between
+//                 disjoint poly slots (no slot is rewritten while a consumer
+//                 may still read it).
+//               - A UseHint poly_fail stops new kv issues and drains in-flight
+//                 / locked engine commands (ST_VF_DRAIN) before ST_DONE.
 // =============================================================================
 
 module ctx_sequencer #(
@@ -325,30 +351,25 @@ module ctx_sequencer #(
     ST_KV_READ_RHO    = 5'd2,
     ST_KV_CHECK_RHO   = 5'd3,
     ST_KV_EXPAND_A    = 5'd4,
-    ST_KG_EXPAND_S    = 5'd5,
-    ST_KG_NTT_S1      = 5'd6,
-    ST_KG_MATMUL      = 5'd7,
-    ST_KG_INTT_AS1    = 5'd8,
-    ST_KG_ADD_S2      = 5'd9,
-    ST_KG_P2R         = 5'd10,
-    ST_KG_HASH_TR     = 5'd11,
-    ST_VF_NORM_Z      = 5'd12,
-    ST_VF_NTT_Z       = 5'd13,
-    ST_VF_MATMUL      = 5'd14,
-    ST_VF_SAMPLE_C    = 5'd15,
-    ST_VF_NTT_C       = 5'd16,
-    ST_VF_NTT_T1      = 5'd17,
-    ST_VF_MSUB_CT1    = 5'd18,
-    ST_VF_INTT_W      = 5'd19,
-    ST_VF_USEHINT     = 5'd20,
-    ST_VF_CTILDE      = 5'd21,
-    ST_VF_CMP_CTILDE  = 5'd22,
-    ST_DONE           = 5'd23,
-    ST_SG_PREP        = 5'd24,
-    ST_SG_RUN         = 5'd25,
-    ST_SG_RESTORE_S1  = 5'd26, // ML-DSA-87 only (S2_07)
-    ST_SG_DRAIN       = 5'd27
+    ST_KG_PIPE        = 5'd5,  // S2_08: wait for the KeyGen kv tracks (last P2R)
+    ST_KG_HASH_TR     = 5'd6,
+    ST_VF_NORM_Z      = 5'd7,
+    ST_VF_PIPE        = 5'd8,  // S2_08: wait for the Verify kv tracks (last UseHint)
+    ST_VF_DRAIN       = 5'd9,  // S2_08: UseHint fail -> drain kv engine ops
+    ST_VF_CTILDE      = 5'd10,
+    ST_VF_CMP_CTILDE  = 5'd11,
+    ST_DONE           = 5'd12,
+    ST_SG_PREP        = 5'd13,
+    ST_SG_RUN         = 5'd14,
+    ST_SG_RESTORE_S1  = 5'd15, // ML-DSA-87 only (S2_07)
+    ST_SG_DRAIN       = 5'd16
   } fsm_state_e;
+
+  // kv NTT forward-stream phases (issue side kv_nph_q, done side kv_dph_q)
+  localparam logic [1:0] KVN_P0   = 2'd0; // KeyGen NTT(s1[j]) / Verify NTT(z[j])
+  localparam logic [1:0] KVN_T1   = 2'd1; // Verify NTT(t1[i]) -> W_PONG[i]
+  localparam logic [1:0] KVN_C    = 2'd2; // Verify NTT(c) in place
+  localparam logic [1:0] KVN_FIN  = 2'd3;
 
   // Sign Stage-1 (Attempt k) Sub-FSM States (S2_07 pipelined phases)
   typedef enum logic [3:0] {
@@ -447,6 +468,7 @@ module ctx_sequencer #(
   logic [3:0]   cfg_k;
   logic [3:0]   cfg_l;
   logic [3:0]   cfg_c_tilde_words; // 4 (44), 6 (65), 8 (87)
+  logic [3:0]   cfg_lk;            // l + k (KeyGen RejBounded polys)
   logic         hat_cache;         // out-of-place s1^/s2^ cache (44/65)
 
   always_comb begin
@@ -455,18 +477,21 @@ module ctx_sequencer #(
         cfg_k             = 4'd4;
         cfg_l             = 4'd4;
         cfg_c_tilde_words = 4'd4;
+        cfg_lk            = 4'd8;
         hat_cache         = 1'b1;
       end
       LVL_65: begin
         cfg_k             = 4'd6;
         cfg_l             = 4'd5;
         cfg_c_tilde_words = 4'd6;
+        cfg_lk            = 4'd11;
         hat_cache         = 1'b1;
       end
       default: begin // LVL_87
         cfg_k             = 4'd8;
         cfg_l             = 4'd7;
         cfg_c_tilde_words = 4'd8;
+        cfg_lk            = 4'd15;
         hat_cache         = 1'b0;
       end
     endcase
@@ -504,7 +529,25 @@ module ctx_sequencer #(
   logic [3:0]   idx_j_q;
   logic [3:0]   v_iss_q;          // vector NTT loop issue count
   logic [5:0]   mat_a_poly_q;
-  logic         expand_s_phase_q; // 0 = s1 (l polys), 1 = s2 (k polys)
+
+  // S2_08 KeyGen / Verify kv dataflow tracks (shared; job_op_q selects use)
+  logic         kv_act_q;         // tracks launched (SeedExpand / NORM_Z done)
+  logic         kv_stop_q;        // Verify UseHint fail: no new kv issues
+  logic [3:0]   kv_k1_q;          // K1 ops done (KeyGen: s1/s2 polys, Verify: c)
+  logic [3:0]   kv_arow_q;        // Matrix-A rows expanded (k on cache hit)
+  logic [1:0]   kv_nph_q;         // NTT fwd stream: next issue phase / index
+  logic [3:0]   kv_nidx_q;
+  logic [1:0]   kv_dph_q;         // NTT fwd stream: next done phase / index
+  logic [3:0]   kv_didx_q;
+  logic [3:0]   kv_nii_q;         // INTT(w[i]) issued / done
+  logic [3:0]   kv_ndi_q;
+  logic         kv_mph_q;         // PWM stream: 0 = ROW_MAC, 1 = MSUB (Verify)
+  logic         kv_mfin_q;        // PWM stream finished
+  logic [3:0]   kv_midx_q;        // PWM row of the next / in-flight command
+  logic [5:0]   kv_mata_q;        // Matrix-A row base of the next ROW_MAC
+  logic [3:0]   kv_mdone_q;       // PWM rows ready for INTT (ROW_MAC / MSUB)
+  logic [3:0]   kv_xrow_q;        // Aux stream row (ADD_S2/P2R or UseHint)
+  logic         kv_xp2r_q;        // KeyGen: 0 = ADD_S2[row] next, 1 = P2R[row]
 
   // Metadata Read / Compare & rho_tag Registers
   logic [255:0] rho_q;
@@ -679,6 +722,38 @@ module ctx_sequencer #(
   end
 
   // ---------------------------------------------------------------------------
+  // S2_08 KeyGen / Verify kv Track Readiness (registered counters only)
+  // ---------------------------------------------------------------------------
+  wire kv_kg = (job_op_q == OP_KEYGEN);
+
+  logic kv_k1_want, kv_nf_want, kv_ni_want, kv_pwm_want, kv_aux_want;
+
+  always_comb begin
+    // K1: KeyGen RejBounded s1[0..l-1] then s2[0..k-1]; Verify SampleInBall(c).
+    // A locked (valid, not yet accepted) command stays valid after a stop.
+    kv_k1_want  = kv_act_q && (!kv_stop_q || k1_lock_q) &&
+                  (kv_kg ? (kv_k1_q < cfg_lk) : (kv_k1_q == 4'd0));
+    // NTT forward stream: KeyGen NTT(s1[j]) once s1[j] is sampled;
+    // Verify NTT(z[j]), NTT(t1[i]), then NTT(c) once c is sampled
+    kv_nf_want  = kv_act_q && !kv_stop_q && (kv_nph_q != KVN_FIN) &&
+                  (kv_kg ? (kv_k1_q > kv_nidx_q)
+                         : ((kv_nph_q != KVN_C) || (kv_k1_q != 4'd0)));
+    // INTT(w[i]) once PWM row i (KeyGen ROW_MAC / Verify MSUB) is done
+    kv_ni_want  = kv_act_q && !kv_stop_q && (kv_nii_q < kv_mdone_q);
+    // PWM: ROW_MAC row i needs every NTT(s1)/NTT(z) done and A row i ready;
+    // Verify MSUB_SH13 row i needs the whole forward stream (t1^, c^) done
+    kv_pwm_want = kv_act_q && !kv_mfin_q && (!kv_stop_q || pwm_lock_q) &&
+                  (!kv_mph_q ? ((kv_dph_q != KVN_P0) && (kv_arow_q > kv_midx_q))
+                             : (kv_dph_q == KVN_FIN));
+    // Aux: KeyGen ADD_S2[i] (INTT(w[i]) and s2[i] done) -> P2R[i];
+    // Verify UseHint[i] (INTT(w[i]) done)
+    kv_aux_want = kv_act_q && !kv_stop_q && (kv_xrow_q < cfg_k) &&
+                  (kv_kg ? (kv_xp2r_q ||
+                            ((kv_ndi_q > kv_xrow_q) && (kv_k1_q > (cfg_l + kv_xrow_q))))
+                         : (kv_ndi_q > kv_xrow_q));
+  end
+
+  // ---------------------------------------------------------------------------
   // Stage1 Accept / Reject Decode (Aux poly_fail_flag, polynomial granular)
   // ---------------------------------------------------------------------------
   logic s1_reject;
@@ -729,46 +804,6 @@ module ctx_sequencer #(
     s1n_d_p     = 6'd0;
 
     case (state_q)
-      ST_KG_NTT_S1: begin
-        ntt_s1_want = (v_iss_q < cfg_l);
-        s1n_inv     = 1'b0;
-        s1n_sa_b    = BANK_KEYS;
-        s1n_sa_p    = KEYS_S1_BASE + {2'b00, v_iss_q};
-        s1n_d_b     = BANK_Y_PING;
-        s1n_d_p     = {2'b00, v_iss_q};
-      end
-      ST_KG_INTT_AS1, ST_VF_INTT_W: begin
-        ntt_s1_want = (v_iss_q < cfg_k);
-        s1n_inv     = 1'b1;
-        s1n_sa_b    = BANK_W_PING;
-        s1n_sa_p    = {2'b00, v_iss_q};
-        s1n_d_b     = BANK_W_PING;
-        s1n_d_p     = {2'b00, v_iss_q};
-      end
-      ST_VF_NTT_Z: begin
-        ntt_s1_want = (v_iss_q < cfg_l);
-        s1n_inv     = 1'b0;
-        s1n_sa_b    = BANK_SCRATCH;
-        s1n_sa_p    = SCR_Z_BASE + {2'b00, v_iss_q};
-        s1n_d_b     = BANK_Y_PING;
-        s1n_d_p     = {2'b00, v_iss_q};
-      end
-      ST_VF_NTT_C: begin
-        ntt_s1_want = (v_iss_q == 4'd0);
-        s1n_inv     = 1'b0;
-        s1n_sa_b    = BANK_SCRATCH;
-        s1n_sa_p    = SCR_C_POLY;
-        s1n_d_b     = BANK_SCRATCH;
-        s1n_d_p     = SCR_C_POLY;
-      end
-      ST_VF_NTT_T1: begin
-        ntt_s1_want = (v_iss_q < cfg_k);
-        s1n_inv     = 1'b0;
-        s1n_sa_b    = BANK_KEYS;
-        s1n_sa_p    = KEYS_T1_BASE + {2'b00, v_iss_q};
-        s1n_d_b     = BANK_W_PONG;
-        s1n_d_p     = {2'b00, v_iss_q};
-      end
       ST_SG_RESTORE_S1: begin
         ntt_s1_want = (v_iss_q < cfg_l);
         s1n_inv     = 1'b1;
@@ -851,6 +886,38 @@ module ctx_sequencer #(
         endcase
       end
       default: begin
+        // S2_08 KeyGen / Verify kv NTT stream (forward stream first)
+        if (kv_nf_want) begin
+          ntt_s1_want = 1'b1;
+          s1n_inv     = 1'b0;
+          case (kv_nph_q)
+            KVN_T1: begin
+              s1n_sa_b = BANK_KEYS;
+              s1n_sa_p = KEYS_T1_BASE + {2'b00, kv_nidx_q};
+              s1n_d_b  = BANK_W_PONG;
+              s1n_d_p  = {2'b00, kv_nidx_q};
+            end
+            KVN_C: begin
+              s1n_sa_b = BANK_SCRATCH;
+              s1n_sa_p = SCR_C_POLY;
+              s1n_d_b  = BANK_SCRATCH;
+              s1n_d_p  = SCR_C_POLY;
+            end
+            default: begin // KVN_P0
+              s1n_sa_b = kv_kg ? BANK_KEYS : BANK_SCRATCH;
+              s1n_sa_p = (kv_kg ? KEYS_S1_BASE : SCR_Z_BASE) + {2'b00, kv_nidx_q};
+              s1n_d_b  = BANK_Y_PING;
+              s1n_d_p  = {2'b00, kv_nidx_q};
+            end
+          endcase
+        end else if (kv_ni_want) begin
+          ntt_s1_want = 1'b1;
+          s1n_inv     = 1'b1;
+          s1n_sa_b    = BANK_W_PING;
+          s1n_sa_p    = {2'b00, kv_nii_q};
+          s1n_d_b     = BANK_W_PING;
+          s1n_d_p     = {2'b00, kv_nii_q};
+        end
       end
     endcase
 
@@ -928,9 +995,6 @@ module ctx_sequencer #(
     pwm_cmd_dst_poly   = 6'd0;
 
     case (state_q)
-      ST_KG_MATMUL, ST_VF_MATMUL, ST_VF_MSUB_CT1: begin
-        pwm_s1_want = 1'b1;
-      end
       ST_SG_RUN: begin
         case (s1_state_q)
           S1_FINISH_S0: pwm_s1_want = finr[1];
@@ -941,6 +1005,7 @@ module ctx_sequencer #(
         endcase
       end
       default: begin
+        pwm_s1_want = kv_pwm_want;
       end
     endcase
 
@@ -964,24 +1029,6 @@ module ctx_sequencer #(
       pwm_cmd_dst_poly   = {2'b00, s0p_q.mm};
     end else begin
       case (state_q)
-        ST_KG_MATMUL, ST_VF_MATMUL: begin
-          pwm_cmd_engine_op  = PWM_OP_ROW_MAC;
-          pwm_cmd_src_a_bank = BANK_MAT_A;
-          pwm_cmd_src_a_poly = mat_a_poly_q;
-          pwm_cmd_src_b_bank = BANK_Y_PING;
-          pwm_cmd_src_b_poly = 6'd0;
-          pwm_cmd_dst_bank   = BANK_W_PING;
-          pwm_cmd_dst_poly   = {2'b00, idx_i_q};
-        end
-        ST_VF_MSUB_CT1: begin
-          pwm_cmd_engine_op  = PWM_OP_MSUB_SH13;
-          pwm_cmd_src_a_bank = BANK_SCRATCH;
-          pwm_cmd_src_a_poly = SCR_C_POLY;
-          pwm_cmd_src_b_bank = BANK_W_PONG;
-          pwm_cmd_src_b_poly = {2'b00, idx_i_q};
-          pwm_cmd_dst_bank   = BANK_W_PING;
-          pwm_cmd_dst_poly   = {2'b00, idx_i_q};
-        end
         ST_SG_RUN: begin
           case (s1_state_q)
             S1_FINISH_S0: begin
@@ -1021,6 +1068,24 @@ module ctx_sequencer #(
           endcase
         end
         default: begin
+          // S2_08 kv PWM stream
+          if (!kv_mph_q) begin
+            pwm_cmd_engine_op  = PWM_OP_ROW_MAC;
+            pwm_cmd_src_a_bank = BANK_MAT_A;
+            pwm_cmd_src_a_poly = kv_mata_q;
+            pwm_cmd_src_b_bank = BANK_Y_PING;
+            pwm_cmd_src_b_poly = 6'd0;
+            pwm_cmd_dst_bank   = BANK_W_PING;
+            pwm_cmd_dst_poly   = {2'b00, kv_midx_q};
+          end else begin
+            pwm_cmd_engine_op  = PWM_OP_MSUB_SH13;
+            pwm_cmd_src_a_bank = BANK_SCRATCH;
+            pwm_cmd_src_a_poly = SCR_C_POLY;
+            pwm_cmd_src_b_bank = BANK_W_PONG;
+            pwm_cmd_src_b_poly = {2'b00, kv_midx_q};
+            pwm_cmd_dst_bank   = BANK_W_PING;
+            pwm_cmd_dst_poly   = {2'b00, kv_midx_q};
+          end
         end
       endcase
     end
@@ -1051,8 +1116,7 @@ module ctx_sequencer #(
 
     // ======================= Keccak-1 (Samplers & Hash) =======================
     k1_s1_want = 1'b0;
-    if ((state_q == ST_KG_SEED_EXPAND) || (state_q == ST_KG_EXPAND_S) ||
-        (state_q == ST_KG_HASH_TR)     || (state_q == ST_VF_SAMPLE_C) ||
+    if ((state_q == ST_KG_SEED_EXPAND) || (state_q == ST_KG_HASH_TR) ||
         (state_q == ST_VF_CTILDE)) begin
       k1_s1_want = 1'b1;
     end else if ((state_q == ST_SG_PREP) && prep_rhopp_active_q && !prep_rhopp_done_q) begin
@@ -1062,6 +1126,8 @@ module ctx_sequencer #(
           ((s1_state_q == S1_FINISH_S0) && finr[3])) begin
         k1_s1_want = 1'b1;
       end
+    end else if (!in_sign) begin
+      k1_s1_want = kv_k1_want;
     end
 
     k1_s0_want = (!s0_halt_q || (k1_lock_q && (k1_lock_owner_q == OWNER_S0))) &&
@@ -1099,19 +1165,6 @@ module ctx_sequencer #(
           k1_cmd_dst_bank   = BANK_META;
           k1_cmd_dst_poly   = META_RHO_POLY;
         end
-        ST_KG_EXPAND_S: begin
-          k1_cmd_engine_op  = K1_OP_REJ_BOUNDED;
-          k1_cmd_src_a_bank = BANK_META;
-          k1_cmd_src_a_poly = META_RHOP_POLY;
-          k1_cmd_dst_bank   = BANK_KEYS;
-          if (!expand_s_phase_q) begin
-            k1_cmd_dst_poly = KEYS_S1_BASE + {2'b00, idx_j_q};
-            k1_cmd_nonce    = {12'd0, idx_j_q};
-          end else begin
-            k1_cmd_dst_poly = KEYS_S2_BASE + {2'b00, idx_i_q};
-            k1_cmd_nonce    = {12'd0, cfg_l + idx_i_q};
-          end
-        end
         ST_KG_HASH_TR: begin
           k1_cmd_engine_op  = K1_OP_HASH_TR;
           k1_cmd_src_a_bank = BANK_META;
@@ -1120,13 +1173,6 @@ module ctx_sequencer #(
           k1_cmd_src_b_poly = KEYS_T1_BASE;
           k1_cmd_dst_bank   = BANK_META;
           k1_cmd_dst_poly   = META_TR_POLY;
-        end
-        ST_VF_SAMPLE_C: begin
-          k1_cmd_engine_op  = K1_OP_SAMPLE_BALL;
-          k1_cmd_src_a_bank = BANK_META;
-          k1_cmd_src_a_poly = META_CTILDE_POLY;
-          k1_cmd_dst_bank   = BANK_SCRATCH;
-          k1_cmd_dst_poly   = SCR_C_POLY;
         end
         ST_VF_CTILDE: begin
           k1_cmd_engine_op  = K1_OP_C_TILDE;
@@ -1172,6 +1218,22 @@ module ctx_sequencer #(
           end
         end
         default: begin
+          // S2_08 kv K1 track (KeyGen RejBounded / Verify SampleInBall)
+          if (kv_kg) begin
+            k1_cmd_engine_op  = K1_OP_REJ_BOUNDED;
+            k1_cmd_src_a_bank = BANK_META;
+            k1_cmd_src_a_poly = META_RHOP_POLY;
+            k1_cmd_dst_bank   = BANK_KEYS;
+            k1_cmd_dst_poly   = (kv_k1_q < cfg_l) ? (KEYS_S1_BASE + {2'b00, kv_k1_q})
+                                                  : (KEYS_S2_BASE + {2'b00, kv_k1_q - cfg_l});
+            k1_cmd_nonce      = {12'd0, kv_k1_q};
+          end else begin
+            k1_cmd_engine_op  = K1_OP_SAMPLE_BALL;
+            k1_cmd_src_a_bank = BANK_META;
+            k1_cmd_src_a_poly = META_CTILDE_POLY;
+            k1_cmd_dst_bank   = BANK_SCRATCH;
+            k1_cmd_dst_poly   = SCR_C_POLY;
+          end
         end
       endcase
     end
@@ -1190,41 +1252,11 @@ module ctx_sequencer #(
 
     if (!aux_inflight_q) begin
       case (state_q)
-        ST_KG_ADD_S2: begin
-          aux_cmd_valid      = 1'b1;
-          aux_cmd_engine_op  = AUX_OP_POLY_ADD;
-          aux_cmd_src_a_bank = BANK_W_PING;
-          aux_cmd_src_a_poly = {2'b00, idx_i_q};
-          aux_cmd_src_b_bank = BANK_KEYS;
-          aux_cmd_src_b_poly = KEYS_S2_BASE + {2'b00, idx_i_q};
-          aux_cmd_dst_bank   = BANK_W_PING;
-          aux_cmd_dst_poly   = {2'b00, idx_i_q};
-        end
-        ST_KG_P2R: begin
-          aux_cmd_valid      = 1'b1;
-          aux_cmd_engine_op  = AUX_OP_POWER2ROUND;
-          aux_cmd_src_a_bank = BANK_W_PING;
-          aux_cmd_src_a_poly = {2'b00, idx_i_q};
-          aux_cmd_src_b_bank = BANK_KEYS;
-          aux_cmd_src_b_poly = KEYS_T0_BASE + {2'b00, idx_i_q};
-          aux_cmd_dst_bank   = BANK_KEYS;
-          aux_cmd_dst_poly   = KEYS_T1_BASE + {2'b00, idx_i_q};
-        end
         ST_VF_NORM_Z: begin
           aux_cmd_valid      = 1'b1;
           aux_cmd_engine_op  = AUX_OP_NORM_Z;
           aux_cmd_src_a_bank = BANK_SCRATCH;
           aux_cmd_src_a_poly = SCR_Z_BASE + {2'b00, idx_j_q};
-        end
-        ST_VF_USEHINT: begin
-          aux_cmd_valid      = 1'b1;
-          aux_cmd_engine_op  = AUX_OP_USEHINT;
-          aux_cmd_src_a_bank = BANK_SCRATCH;
-          aux_cmd_src_a_poly = SCR_H_BASE + {2'b00, idx_i_q};
-          aux_cmd_src_b_bank = BANK_W_PING;
-          aux_cmd_src_b_poly = {2'b00, idx_i_q};
-          aux_cmd_dst_bank   = BANK_SCRATCH;
-          aux_cmd_dst_poly   = SCR_W1P_BASE + {2'b00, idx_i_q};
         end
         ST_SG_RUN: begin
           case (s1_state_q)
@@ -1323,6 +1355,35 @@ module ctx_sequencer #(
           endcase
         end
         default: begin
+          // S2_08 kv Aux track
+          if (!in_sign && kv_aux_want) begin
+            aux_cmd_valid = 1'b1;
+            if (!kv_kg) begin
+              aux_cmd_engine_op  = AUX_OP_USEHINT;
+              aux_cmd_src_a_bank = BANK_SCRATCH;
+              aux_cmd_src_a_poly = SCR_H_BASE + {2'b00, kv_xrow_q};
+              aux_cmd_src_b_bank = BANK_W_PING;
+              aux_cmd_src_b_poly = {2'b00, kv_xrow_q};
+              aux_cmd_dst_bank   = BANK_SCRATCH;
+              aux_cmd_dst_poly   = SCR_W1P_BASE + {2'b00, kv_xrow_q};
+            end else if (!kv_xp2r_q) begin
+              aux_cmd_engine_op  = AUX_OP_POLY_ADD;
+              aux_cmd_src_a_bank = BANK_W_PING;
+              aux_cmd_src_a_poly = {2'b00, kv_xrow_q};
+              aux_cmd_src_b_bank = BANK_KEYS;
+              aux_cmd_src_b_poly = KEYS_S2_BASE + {2'b00, kv_xrow_q};
+              aux_cmd_dst_bank   = BANK_W_PING;
+              aux_cmd_dst_poly   = {2'b00, kv_xrow_q};
+            end else begin
+              aux_cmd_engine_op  = AUX_OP_POWER2ROUND;
+              aux_cmd_src_a_bank = BANK_W_PING;
+              aux_cmd_src_a_poly = {2'b00, kv_xrow_q};
+              aux_cmd_src_b_bank = BANK_KEYS;
+              aux_cmd_src_b_poly = KEYS_T0_BASE + {2'b00, kv_xrow_q};
+              aux_cmd_dst_bank   = BANK_KEYS;
+              aux_cmd_dst_poly   = KEYS_T1_BASE + {2'b00, kv_xrow_q};
+            end
+          end
         end
       endcase
     end
@@ -1413,7 +1474,23 @@ module ctx_sequencer #(
       seq_req_word_q      <= 5'd0;
       seq_rnd_fin_q       <= 1'b0;
       mat_a_poly_q        <= 6'd0;
-      expand_s_phase_q    <= 1'b0;
+      kv_act_q            <= 1'b0;
+      kv_stop_q           <= 1'b0;
+      kv_k1_q             <= 4'd0;
+      kv_arow_q           <= 4'd0;
+      kv_nph_q            <= KVN_P0;
+      kv_nidx_q           <= 4'd0;
+      kv_dph_q            <= KVN_P0;
+      kv_didx_q           <= 4'd0;
+      kv_nii_q            <= 4'd0;
+      kv_ndi_q            <= 4'd0;
+      kv_mph_q            <= 1'b0;
+      kv_mfin_q           <= 1'b0;
+      kv_midx_q           <= 4'd0;
+      kv_mata_q           <= 6'd0;
+      kv_mdone_q          <= 4'd0;
+      kv_xrow_q           <= 4'd0;
+      kv_xp2r_q           <= 1'b0;
       meta_req_cnt_q      <= 3'd0;
       meta_rsp_cnt_q      <= 3'd0;
       rho_upd_valid_q     <= 1'b0;
@@ -1607,6 +1684,101 @@ module ctx_sequencer #(
         end
       end
 
+      // -----------------------------------------------------------------------
+      // S2_08 KeyGen / Verify kv track progress (every engine op outside Sign
+      // is owner S1; HASH_TR / C_TILDE K1 ops start after the kv K1 track)
+      // -----------------------------------------------------------------------
+      if (kv_act_q) begin
+        if (s1_k1_done && (state_q != ST_KG_HASH_TR) && (state_q != ST_VF_CTILDE)) begin
+          kv_k1_q <= kv_k1_q + 4'd1;
+        end
+        // NTT forward stream: issue side
+        if (s1_ntt_iss_f) begin
+          case (kv_nph_q)
+            KVN_P0: begin
+              if (kv_nidx_q == (cfg_l - 4'd1)) begin
+                kv_nidx_q <= 4'd0;
+                kv_nph_q  <= kv_kg ? KVN_FIN : KVN_T1;
+              end else begin
+                kv_nidx_q <= kv_nidx_q + 4'd1;
+              end
+            end
+            KVN_T1: begin
+              if (kv_nidx_q == (cfg_k - 4'd1)) begin
+                kv_nidx_q <= 4'd0;
+                kv_nph_q  <= KVN_C;
+              end else begin
+                kv_nidx_q <= kv_nidx_q + 4'd1;
+              end
+            end
+            default: begin
+              kv_nph_q <= KVN_FIN;
+            end
+          endcase
+        end
+        // NTT forward stream: done side (in-order tag FIFO)
+        if (s1_ntt_done_f) begin
+          case (kv_dph_q)
+            KVN_P0: begin
+              if (kv_didx_q == (cfg_l - 4'd1)) begin
+                kv_didx_q <= 4'd0;
+                kv_dph_q  <= kv_kg ? KVN_FIN : KVN_T1;
+              end else begin
+                kv_didx_q <= kv_didx_q + 4'd1;
+              end
+            end
+            KVN_T1: begin
+              if (kv_didx_q == (cfg_k - 4'd1)) begin
+                kv_didx_q <= 4'd0;
+                kv_dph_q  <= KVN_C;
+              end else begin
+                kv_didx_q <= kv_didx_q + 4'd1;
+              end
+            end
+            default: begin
+              kv_dph_q <= KVN_FIN;
+            end
+          endcase
+        end
+        if (s1_ntt_iss_i) begin
+          kv_nii_q <= kv_nii_q + 4'd1;
+        end
+        if (s1_ntt_done_i) begin
+          kv_ndi_q <= kv_ndi_q + 4'd1;
+        end
+        // PWM stream: ROW_MAC rows, then (Verify) MSUB_SH13 rows
+        if (s1_pwm_done) begin
+          if (kv_kg || kv_mph_q) begin
+            kv_mdone_q <= kv_mdone_q + 4'd1;
+          end
+          if (!kv_mph_q) begin
+            kv_mata_q <= kv_mata_q + {2'b00, cfg_l};
+          end
+          if (kv_midx_q == (cfg_k - 4'd1)) begin
+            kv_midx_q <= 4'd0;
+            if (kv_kg || kv_mph_q) begin
+              kv_mfin_q <= 1'b1;
+            end else begin
+              kv_mph_q  <= 1'b1;
+            end
+          end else begin
+            kv_midx_q <= kv_midx_q + 4'd1;
+          end
+        end
+        // Aux stream: KeyGen ADD_S2[i] -> P2R[i]; Verify UseHint[i] (a fail is
+        // handled in ST_VF_PIPE and never advances the row)
+        if (aux_done_now) begin
+          if (kv_kg) begin
+            kv_xp2r_q <= !kv_xp2r_q;
+            if (kv_xp2r_q) begin
+              kv_xrow_q <= kv_xrow_q + 4'd1;
+            end
+          end else if (!aux_done_poly_fail) begin
+            kv_xrow_q <= kv_xrow_q + 4'd1;
+          end
+        end
+      end
+
       // Dropped ct0-phase writes to SCR_W1P must land before the next HighBits
       if (w1p_hazard_q && !ntt_has_drop && !(pwm_inflight_q && (pwm_owner_q == OWN_DROP))) begin
         w1p_hazard_q <= 1'b0;
@@ -1638,7 +1810,23 @@ module ctx_sequencer #(
             idx_j_q          <= 4'd0;
             v_iss_q          <= 4'd0;
             mat_a_poly_q     <= 6'd0;
-            expand_s_phase_q <= 1'b0;
+            kv_act_q         <= 1'b0;
+            kv_stop_q        <= 1'b0;
+            kv_k1_q          <= 4'd0;
+            kv_arow_q        <= 4'd0;
+            kv_nph_q         <= KVN_P0;
+            kv_nidx_q        <= 4'd0;
+            kv_dph_q         <= KVN_P0;
+            kv_didx_q        <= 4'd0;
+            kv_nii_q         <= 4'd0;
+            kv_ndi_q         <= 4'd0;
+            kv_mph_q         <= 1'b0;
+            kv_mfin_q        <= 1'b0;
+            kv_midx_q        <= 4'd0;
+            kv_mata_q        <= 6'd0;
+            kv_mdone_q       <= 4'd0;
+            kv_xrow_q        <= 4'd0;
+            kv_xp2r_q        <= 1'b0;
             meta_req_cnt_q   <= 3'd0;
             meta_rsp_cnt_q   <= 3'd0;
             cmp_req_idx_q    <= 5'd0;
@@ -1687,6 +1875,7 @@ module ctx_sequencer #(
           if (s1_k1_done) begin
             meta_req_cnt_q <= 3'd0;
             meta_rsp_cnt_q <= 3'd0;
+            kv_act_q       <= 1'b1; // launch the KeyGen kv tracks (rho' ready)
             state_q        <= ST_KV_READ_RHO;
           end
         end
@@ -1719,11 +1908,11 @@ module ctx_sequencer #(
             idx_i_q          <= 4'd0;
             idx_j_q          <= 4'd0;
             mat_a_poly_q     <= 6'd0;
-            expand_s_phase_q <= 1'b0;
 
             if (rho_hit_q) begin
               cache_hit_q <= 1'b1;
-              state_q     <= (job_op_q == OP_KEYGEN) ? ST_KG_EXPAND_S : ST_VF_NTT_Z;
+              kv_arow_q   <= cfg_k; // every Matrix-A row cached
+              state_q     <= kv_kg ? ST_KG_PIPE : ST_VF_PIPE;
             end else begin
               cache_hit_q <= 1'b0;
               state_q     <= ST_KV_EXPAND_A;
@@ -1735,13 +1924,13 @@ module ctx_sequencer #(
           if (k0_inflight_q && k0_done_valid) begin
             mat_a_poly_q <= mat_a_poly_q + 6'd1;
             if (idx_j_q == (cfg_l - 4'd1)) begin
-              idx_j_q <= 4'd0;
+              idx_j_q   <= 4'd0;
+              kv_arow_q <= kv_arow_q + 4'd1; // Matrix-A row i ready for ROW_MAC
               if (idx_i_q == (cfg_k - 4'd1)) begin
                 idx_i_q          <= 4'd0;
                 mat_a_poly_q     <= 6'd0;
-                expand_s_phase_q <= 1'b0;
                 rho_upd_valid_q  <= 1'b1;
-                state_q          <= (job_op_q == OP_KEYGEN) ? ST_KG_EXPAND_S : ST_VF_NTT_Z;
+                state_q          <= kv_kg ? ST_KG_PIPE : ST_VF_PIPE;
               end else begin
                 idx_i_q <= idx_i_q + 4'd1;
               end
@@ -1752,96 +1941,12 @@ module ctx_sequencer #(
         end
 
         // ---------------------------------------------------------------------
-        // KeyGen Straight-Line Pipeline (2-slot vector NTT/INTT loops)
+        // KeyGen kv Dataflow Join (S2_08): K1 s1/s2, NTT(s1), ROW_MAC, INTT,
+        // ADD_S2, P2R tracks run from SeedExpand on (overlapping ExpandA)
         // ---------------------------------------------------------------------
-        ST_KG_EXPAND_S: begin
-          if (s1_k1_done) begin
-            if (!expand_s_phase_q) begin
-              if (idx_j_q == (cfg_l - 4'd1)) begin
-                idx_j_q          <= 4'd0;
-                idx_i_q          <= 4'd0;
-                expand_s_phase_q <= 1'b1;
-              end else begin
-                idx_j_q <= idx_j_q + 4'd1;
-              end
-            end else begin
-              if (idx_i_q == (cfg_k - 4'd1)) begin
-                idx_i_q <= 4'd0;
-                idx_j_q <= 4'd0;
-                state_q <= ST_KG_NTT_S1;
-              end else begin
-                idx_i_q <= idx_i_q + 4'd1;
-              end
-            end
-          end
-        end
-
-        ST_KG_NTT_S1: begin
-          if (s1_ntt_iss) begin
-            v_iss_q <= v_iss_q + 4'd1;
-          end
-          if (s1_ntt_done) begin
-            if (idx_j_q == (cfg_l - 4'd1)) begin
-              idx_j_q      <= 4'd0;
-              idx_i_q      <= 4'd0;
-              v_iss_q      <= 4'd0;
-              mat_a_poly_q <= 6'd0;
-              state_q      <= ST_KG_MATMUL;
-            end else begin
-              idx_j_q <= idx_j_q + 4'd1;
-            end
-          end
-        end
-
-        ST_KG_MATMUL: begin
-          // One PWM_OP_ROW_MAC per row i (A row base advances by l)
-          if (s1_pwm_done) begin
-            mat_a_poly_q <= mat_a_poly_q + {2'b00, cfg_l};
-            idx_j_q      <= 4'd0;
-            if (idx_i_q == (cfg_k - 4'd1)) begin
-              idx_i_q      <= 4'd0;
-              mat_a_poly_q <= 6'd0;
-              state_q      <= ST_KG_INTT_AS1;
-            end else begin
-              idx_i_q <= idx_i_q + 4'd1;
-            end
-          end
-        end
-
-        ST_KG_INTT_AS1: begin
-          if (s1_ntt_iss) begin
-            v_iss_q <= v_iss_q + 4'd1;
-          end
-          if (s1_ntt_done) begin
-            if (idx_i_q == (cfg_k - 4'd1)) begin
-              idx_i_q <= 4'd0;
-              v_iss_q <= 4'd0;
-              state_q <= ST_KG_ADD_S2;
-            end else begin
-              idx_i_q <= idx_i_q + 4'd1;
-            end
-          end
-        end
-
-        ST_KG_ADD_S2: begin
-          if (aux_done_now) begin
-            if (idx_i_q == (cfg_k - 4'd1)) begin
-              idx_i_q <= 4'd0;
-              state_q <= ST_KG_P2R;
-            end else begin
-              idx_i_q <= idx_i_q + 4'd1;
-            end
-          end
-        end
-
-        ST_KG_P2R: begin
-          if (aux_done_now) begin
-            if (idx_i_q == (cfg_k - 4'd1)) begin
-              idx_i_q <= 4'd0;
-              state_q <= ST_KG_HASH_TR;
-            end else begin
-              idx_i_q <= idx_i_q + 4'd1;
-            end
+        ST_KG_PIPE: begin
+          if (kv_xrow_q == cfg_k) begin
+            state_q <= ST_KG_HASH_TR;
           end
         end
 
@@ -1863,6 +1968,7 @@ module ctx_sequencer #(
               idx_j_q        <= 4'd0;
               meta_req_cnt_q <= 3'd0;
               meta_rsp_cnt_q <= 3'd0;
+              kv_act_q       <= 1'b1; // launch the Verify kv tracks
               state_q        <= ST_KV_READ_RHO;
             end else begin
               idx_j_q <= idx_j_q + 4'd1;
@@ -1870,107 +1976,22 @@ module ctx_sequencer #(
           end
         end
 
-        ST_VF_NTT_Z: begin
-          if (s1_ntt_iss) begin
-            v_iss_q <= v_iss_q + 4'd1;
-          end
-          if (s1_ntt_done) begin
-            if (idx_j_q == (cfg_l - 4'd1)) begin
-              idx_j_q      <= 4'd0;
-              idx_i_q      <= 4'd0;
-              v_iss_q      <= 4'd0;
-              mat_a_poly_q <= 6'd0;
-              state_q      <= ST_VF_MATMUL;
-            end else begin
-              idx_j_q <= idx_j_q + 4'd1;
-            end
+        // Verify kv Dataflow Join (S2_08): SampleInBall, NTT(z/t1/c), ROW_MAC,
+        // MSUB, INTT(w), UseHint tracks run from the NORM_Z pass on
+        ST_VF_PIPE: begin
+          if (aux_done_now && aux_done_poly_fail) begin
+            kv_stop_q <= 1'b1;
+            state_q   <= ST_VF_DRAIN;
+          end else if (kv_xrow_q == cfg_k) begin
+            state_q   <= ST_VF_CTILDE;
           end
         end
 
-        ST_VF_MATMUL: begin
-          // One PWM_OP_ROW_MAC per row i (A row base advances by l)
-          if (s1_pwm_done) begin
-            mat_a_poly_q <= mat_a_poly_q + {2'b00, cfg_l};
-            idx_j_q      <= 4'd0;
-            if (idx_i_q == (cfg_k - 4'd1)) begin
-              idx_i_q      <= 4'd0;
-              mat_a_poly_q <= 6'd0;
-              state_q      <= ST_VF_SAMPLE_C;
-            end else begin
-              idx_i_q <= idx_i_q + 4'd1;
-            end
-          end
-        end
-
-        ST_VF_SAMPLE_C: begin
-          if (s1_k1_done) begin
-            state_q <= ST_VF_NTT_C;
-          end
-        end
-
-        ST_VF_NTT_C: begin
-          if (s1_ntt_iss) begin
-            v_iss_q <= v_iss_q + 4'd1;
-          end
-          if (s1_ntt_done) begin
-            idx_i_q <= 4'd0;
-            v_iss_q <= 4'd0;
-            state_q <= ST_VF_NTT_T1;
-          end
-        end
-
-        ST_VF_NTT_T1: begin
-          if (s1_ntt_iss) begin
-            v_iss_q <= v_iss_q + 4'd1;
-          end
-          if (s1_ntt_done) begin
-            if (idx_i_q == (cfg_k - 4'd1)) begin
-              idx_i_q <= 4'd0;
-              v_iss_q <= 4'd0;
-              state_q <= ST_VF_MSUB_CT1;
-            end else begin
-              idx_i_q <= idx_i_q + 4'd1;
-            end
-          end
-        end
-
-        ST_VF_MSUB_CT1: begin
-          if (s1_pwm_done) begin
-            if (idx_i_q == (cfg_k - 4'd1)) begin
-              idx_i_q <= 4'd0;
-              state_q <= ST_VF_INTT_W;
-            end else begin
-              idx_i_q <= idx_i_q + 4'd1;
-            end
-          end
-        end
-
-        ST_VF_INTT_W: begin
-          if (s1_ntt_iss) begin
-            v_iss_q <= v_iss_q + 4'd1;
-          end
-          if (s1_ntt_done) begin
-            if (idx_i_q == (cfg_k - 4'd1)) begin
-              idx_i_q <= 4'd0;
-              v_iss_q <= 4'd0;
-              state_q <= ST_VF_USEHINT;
-            end else begin
-              idx_i_q <= idx_i_q + 4'd1;
-            end
-          end
-        end
-
-        ST_VF_USEHINT: begin
-          if (aux_done_now) begin
-            if (aux_done_poly_fail) begin
-              verify_valid_q <= 1'b0;
-              state_q        <= ST_DONE;
-            end else if (idx_i_q == (cfg_k - 4'd1)) begin
-              idx_i_q <= 4'd0;
-              state_q <= ST_VF_CTILDE;
-            end else begin
-              idx_i_q <= idx_i_q + 4'd1;
-            end
+        // UseHint poly_fail: let in-flight / locked kv engine ops retire
+        ST_VF_DRAIN: begin
+          if (all_engines_idle) begin
+            verify_valid_q <= 1'b0;
+            state_q        <= ST_DONE;
           end
         end
 
@@ -2326,7 +2347,8 @@ module ctx_sequencer #(
         end
 
         ST_DONE: begin
-          state_q <= ST_IDLE;
+          kv_act_q <= 1'b0;
+          state_q  <= ST_IDLE;
         end
 
         default: begin
