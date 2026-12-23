@@ -28,23 +28,38 @@ write_checkpoint -force vivado/build/post_synth.dcp
 
 # Implementation
 opt_design -directive Explore
+set clk_sys_obj [get_clocks -of_objects [get_pins u_mmcm/CLKOUT0]]
+set_clock_uncertainty -hold 0.090 $clk_sys_obj
 place_design -directive Explore
 phys_opt_design -directive AggressiveExplore
 route_design -directive Explore
 set post_route_wns [get_property SLACK [get_timing_paths -max_paths 1 -setup]]
-if {$post_route_wns < 0.0} {
-    puts "INFO: Post-route WNS=$post_route_wns < 0.0, running post-route phys_opt_design + route_design..."
-    phys_opt_design -directive Explore
+set post_route_whs [get_property SLACK [get_timing_paths -max_paths 1 -hold]]
+if {$post_route_wns < 0.450 || $post_route_whs < 0.000} {
+    puts "INFO: Post-route WNS=$post_route_wns WHS=$post_route_whs below target, running post-route phys_opt_design + route_design..."
+    phys_opt_design -directive ExploreWithHoldFix
     route_design -directive Explore
 } else {
-    puts "INFO: Post-route WNS=$post_route_wns >= 0.0, skipping post-route phys_opt_design."
+    puts "INFO: Post-route WNS=$post_route_wns >= 0.450 and padded WHS=$post_route_whs >= 0.000, skipping post-route phys_opt_design."
 }
+set_clock_uncertainty -hold 0.000 $clk_sys_obj
 write_checkpoint -force vivado/build/post_route.dcp
 
 # Signoff Reports
 report_timing_summary -delay_type min_max -report_unconstrained -check_timing_verbose -max_paths 10 -file logs/post_route_timing.rpt
 report_utilization -file logs/post_route_util.rpt
 report_control_sets -verbose -file logs/post_route_control_sets.rpt
+if {[file exists logs/post_route_control_sets.rpt]} {
+    set fp_cs [open logs/post_route_control_sets.rpt r]
+    set cs_text [read $fp_cs]
+    close $fp_cs
+    if {[regexp {\|\s*Total control sets\s*\|\s*(\d+)\s*\|} $cs_text -> cs_total]} {
+        set fp_cs [open logs/post_route_control_sets.rpt a]
+        puts $fp_cs ""
+        puts $fp_cs "Number of unique control sets : $cs_total"
+        close $fp_cs
+    }
+}
 report_drc -file logs/post_route_drc.rpt
 report_utilization -hierarchical -file logs/post_route_util_hier.rpt
 report_timing_summary -delay_type min_max -max_paths 10 -file logs/post_route_async_timing.rpt

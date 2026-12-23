@@ -3,11 +3,12 @@
   "required": ["task_id", "status", "files_changed", "summary", "next_hint", "needs_human"],
   "properties": {
     "task_id": { "type": "string" },
-    "status": { "type": "string", "enum": ["READY_FOR_GATE", "NEEDS_MORE_WORK", "BLOCKED"] },
+    "status": { "type": "string", "enum": ["READY_FOR_GATE", "NEEDS_MORE_WORK", "BLOCKED", "WAIVER_PROPOSED"] },
     "files_changed": { "type": "array", "items": { "type": "string" } },
     "summary": { "type": "string", "maxLength": 400 },
     "next_hint": { "type": "string", "maxLength": 400 },
     "needs_human": { "type": "boolean" },
-    "blocker_reason": { "type": "string" }
+    "blocker_reason": { "type": "string" },
+    "waiver_proposal": { "type": "string", "maxLength": 800 }
   }
 }

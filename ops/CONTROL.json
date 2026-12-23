@@ -1,11 +1,16 @@
 {
   "mode": "RUN",
-  "default_model": "gemini-4-hydrogen",
+  "default_model": "claude-opus-5-5",
   "force_model": "",
   "max_hourly_burn_pct": 100.0,
-  "min_5h_floor_pct": 0.5,
-  "min_weekly_floor_pct": 0.1,
+  "min_5h_floor_pct": 0.0,
+  "min_weekly_floor_pct": 0.0,
   "max_retries_per_task": 4,
   "agy_timeout_s": 1800,
-  "cooldown_between_turns_s": 20
+  "cooldown_between_turns_s": 20,
+  "worker": "claude",
+  "worker_timeout_s": 5400,
+  "worker_timeout_timing_s": 10800,
+  "waiver_min_attempts": 2,
+  "heartbeat_hours": 3
 }
