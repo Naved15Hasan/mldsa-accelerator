@@ -1,4 +1,4 @@
-You are in **AUTONOMOUS FAILURE RECOVERY MODE** (Attempt {{ATTEMPT}}/3) for task `{{TASK_ID}}`.
+You are in **AUTONOMOUS FAILURE RECOVERY MODE** (Recovery attempt {{ATTEMPT}}; previous hint: see below) for task `{{TASK_ID}}`.
 
 ## Objective
 Fix the failing verification gate `{{GATE_CMD}}` without relaxing any FIPS 204, ACVP, Wycheproof, latency, or resource assertion.
@@ -20,3 +20,11 @@ Fix the failing verification gate `{{GATE_CMD}}` without relaxing any FIPS 204, 
 - Never weaken assertions, skip test vectors, or hardcode expected outputs.
 - Re-run `{{GATE_CMD}}` locally to confirm it passes before finishing.
 - Return ONLY the JSON object conforming to `ops/prompts/04_handoff_schema.json`. Set `status` to `READY_FOR_GATE` once `{{GATE_CMD}}` passes locally.
+
+## Infeasible Thresholds (Propose-and-Continue Policy)
+- Gate thresholds are immutable: never edit Makefile thresholds, `ops/check_vivado_signoff.py`, or test assertions to make a gate pass.
+- If, after genuine structural attempts, you have hard evidence that a specific metric threshold is physically unreachable on this device/architecture without violating the SSOT (e.g. an OOC synthesis floor for a module), fill `waiver_proposal` with: the metric, the best achieved value, the evidence (report numbers, OOC experiments), and the proposed new threshold. Set `status` to `WAIVER_PROPOSED`. Still leave the RTL in its best functionally bit-exact state (`make gate_t12_acvp_full` must pass); the orchestrator only soft-passes metric misses when the functional gate is green, and a human reviews every waiver.
+- Use `BLOCKED`/`needs_human=true` only for things you truly cannot proceed on (missing hardware, missing tools, contradictory spec).
+
+## Previous Attempt Hint
+{{PREV_HINT}}
