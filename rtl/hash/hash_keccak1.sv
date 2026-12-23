@@ -133,9 +133,15 @@ module hash_keccak1 #(
   assign _unused_sp_busy = sp_busy;
   /* verilator lint_on UNUSED */
 
+  // SHAKE256-only rotate-ring sponge; hierarchy kept so cross-boundary k1 FSM
+  // logic is never folded into (and mis-attributed to) the sponge.
+`ifdef SYNTHESIS
+  (* keep_hierarchy = "yes" *)
+`endif
   keccak_sponge #(
     .CONTIGUOUS_KEEP (1'b1),
-    .RATE_LANES      (17)
+    .RATE_LANES      (17),
+    .SHIFT_MODE      (1'b1)
   ) u_k1_sponge (
     .clk_sys       (clk_sys),
     .rst_n         (rst_n),

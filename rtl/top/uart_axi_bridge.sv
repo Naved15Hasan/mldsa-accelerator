@@ -70,7 +70,7 @@ module uart_axi_bridge #(
   logic [7:0]         rx_data;
   logic               rx_valid;
 
-  always_ff @(posedge clk_sys or negedge rst_n) begin
+  always_ff @(posedge clk_sys) begin
     if (!rst_n) begin
       rx_sync1 <= 1'b1;
       rx_sync2 <= 1'b1;
@@ -80,7 +80,7 @@ module uart_axi_bridge #(
     end
   end
 
-  always_ff @(posedge clk_sys or negedge rst_n) begin
+  always_ff @(posedge clk_sys) begin
     if (!rst_n) begin
       rx_state   <= RX_IDLE;
       rx_clk_cnt <= '0;
@@ -165,7 +165,7 @@ module uart_axi_bridge #(
 
   assign tx_ready = (tx_state == TX_IDLE);
 
-  always_ff @(posedge clk_sys or negedge rst_n) begin
+  always_ff @(posedge clk_sys) begin
     if (!rst_n) begin
       tx_state   <= TX_IDLE;
       tx_clk_cnt <= '0;
@@ -266,7 +266,7 @@ module uart_axi_bridge #(
     end
   end
 
-  always_ff @(posedge clk_sys or negedge rst_n) begin
+  always_ff @(posedge clk_sys) begin
     if (!rst_n) begin
       state         <= ST_CMD;
       cmd_is_write  <= 1'b0;

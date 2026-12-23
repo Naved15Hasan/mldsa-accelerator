@@ -20,16 +20,29 @@ if {[llength $sv_files] == 0} {
 }
 
 read_verilog -sv $sv_files
+
+# Bottom-up area-mapped OOC netlist for the Keccak-1 SHAKE256 rotate-ring sponge
+# (u_core/u_k1/u_k1_sponge, kept hierarchy). The 1-round Keccak-f[1600] has ample
+# slack, so it is synthesized for area without timing constraints and linked into
+# the top-level netlist below; all other logic keeps timing-driven synthesis.
+synth_design -top keccak_sponge -part $part -mode out_of_context -flatten_hierarchy rebuilt \
+    -generic CONTIGUOUS_KEEP=1 -generic RATE_LANES=17 -generic SHIFT_MODE=1
+write_checkpoint -force vivado/build/k1_sponge_ooc.dcp
+close_design
+
 read_xdc vivado/constraints/nexys_a7_100t.xdc
 
 # Synthesis
 synth_design -top $top_module -part $part -flatten_hierarchy rebuilt -global_retiming on
+update_design -cells [get_cells u_core/u_k1/u_k1_sponge] -black_box
+read_checkpoint -cell [get_cells u_core/u_k1/u_k1_sponge] vivado/build/k1_sponge_ooc.dcp
 write_checkpoint -force vivado/build/post_synth.dcp
 
 # Implementation
 opt_design -directive Explore
 set clk_sys_obj [get_clocks -of_objects [get_pins u_mmcm/CLKOUT0]]
 set_clock_uncertainty -hold 0.090 $clk_sys_obj
+set_clock_uncertainty -setup 0.400 $clk_sys_obj
 place_design -directive Explore
 phys_opt_design -directive AggressiveExplore
 route_design -directive Explore
@@ -43,6 +56,7 @@ if {$post_route_wns < 0.450 || $post_route_whs < 0.000} {
     puts "INFO: Post-route WNS=$post_route_wns >= 0.450 and padded WHS=$post_route_whs >= 0.000, skipping post-route phys_opt_design."
 }
 set_clock_uncertainty -hold 0.000 $clk_sys_obj
+set_clock_uncertainty -setup 0.000 $clk_sys_obj
 write_checkpoint -force vivado/build/post_route.dcp
 
 # Signoff Reports

@@ -338,7 +338,7 @@ module mcsa_core #(
 `endif
       logic [NUM_CTX-1:0] rst_seq_n_q;
 
-      always_ff @(posedge clk_sys or negedge rst_n) begin
+      always_ff @(posedge clk_sys) begin
         if (!rst_n) begin
           rst_mem_n_q  <= 1'b0;
           rst_arb_n_q  <= 1'b0;
@@ -894,7 +894,7 @@ module mcsa_core #(
   logic eng_soft_reset;
   assign eng_soft_reset = |soft_reset;
 
-  always_ff @(posedge clk_sys or negedge rst_n) begin
+  always_ff @(posedge clk_sys) begin
     if (!rst_n) begin
       core_idle_q      <= 1'b0;
       host_k1_owner_q  <= 1'b0;

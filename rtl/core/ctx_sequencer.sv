@@ -1123,7 +1123,7 @@ module ctx_sequencer #(
                           !k1_inflight_q  && !aux_inflight_q &&
                           !ntt_lock_q     && !pwm_lock_q     && !k1_lock_q;
 
-  always_ff @(posedge clk_sys or negedge rst_n) begin
+  always_ff @(posedge clk_sys) begin
     if (!rst_n) begin
       state_q             <= ST_IDLE;
       job_op_q            <= OP_KEYGEN;

@@ -84,7 +84,7 @@ module engine_arbiter #(
       assign ctx_done_poly_fail[0] = eng_done_poly_fail[0];
 
       logic pt_inflight_q;
-      always_ff @(posedge clk_sys or negedge rst_n) begin
+      always_ff @(posedge clk_sys) begin
         if (!rst_n) begin
           pt_inflight_q <= 1'b0;
         end else if (soft_reset[0]) begin
@@ -202,7 +202,7 @@ module engine_arbiter #(
           end
         end
 
-        always_ff @(posedge clk_sys or negedge rst_n) begin
+        always_ff @(posedge clk_sys) begin
           if (!rst_n) begin
             rr_ctx_ptr_q <= {CTX_W{1'b0}};
             rr_eng_ptr_q <= {ENG_W{1'b0}};
@@ -266,7 +266,7 @@ module engine_arbiter #(
           end
         end
 
-        always_ff @(posedge clk_sys or negedge rst_n) begin
+        always_ff @(posedge clk_sys) begin
           if (!rst_n) begin
             rr_ctx_ptr_q <= {CTX_W{1'b0}};
             rr_eng_ptr_q <= {ENG_W{1'b0}};
