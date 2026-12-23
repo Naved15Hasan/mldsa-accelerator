@@ -3,6 +3,9 @@
 // Project     : MCSA-Lite v2.0 (FIPS 204 ML-DSA Accelerator)
 // Description : Mode 1 (single job) & Mode 2 (10k+ back-to-back job Burst
 //               Generator) dispatcher at full clk_sys (150 MHz) line rate.
+//               burst_valid_cnt counts jobs whose core_verify_valid was set
+//               at core_job_done, so the host can prove every one of the
+//               10,000 Mode-2 Verify jobs accepted (Action Plan Rank 2.1).
 // =============================================================================
 
 module burst_gen (
@@ -19,11 +22,13 @@ module burst_gen (
   output logic        sys_busy,
   output logic        sys_done_pulse,
   output logic [31:0] burst_done_cnt,
+  output logic [31:0] burst_valid_cnt,
 
   // Core Job Handshake
   output logic        core_job_valid,
   input  logic        core_job_ready,
-  input  logic        core_job_done
+  input  logic        core_job_done,
+  input  logic        core_verify_valid
 );
 
   typedef enum logic [1:0] {
@@ -43,11 +48,13 @@ module burst_gen (
       state          <= BG_IDLE;
       remaining_cnt  <= 32'd0;
       burst_done_cnt <= 32'd0;
+      burst_valid_cnt <= 32'd0;
       sys_done_pulse <= 1'b0;
     end else if (soft_reset_pulse) begin
       state          <= BG_IDLE;
       remaining_cnt  <= 32'd0;
       burst_done_cnt <= 32'd0;
+      burst_valid_cnt <= 32'd0;
       sys_done_pulse <= 1'b0;
     end else begin
       sys_done_pulse <= 1'b0;
@@ -55,7 +62,8 @@ module burst_gen (
       case (state)
         BG_IDLE: begin
           if (start_job_pulse) begin
-            burst_done_cnt <= 32'd0;
+            burst_done_cnt  <= 32'd0;
+            burst_valid_cnt <= 32'd0;
             if (burst_mode_en) begin
               if (burst_cnt == 32'd0) begin
                 sys_done_pulse <= 1'b1;
@@ -79,6 +87,9 @@ module burst_gen (
         BG_WAIT_DONE: begin
           if (core_job_done) begin
             burst_done_cnt <= burst_done_cnt + 32'd1;
+            if (core_verify_valid) begin
+              burst_valid_cnt <= burst_valid_cnt + 32'd1;
+            end
             if (remaining_cnt <= 32'd1) begin
               remaining_cnt  <= 32'd0;
               sys_done_pulse <= 1'b1;

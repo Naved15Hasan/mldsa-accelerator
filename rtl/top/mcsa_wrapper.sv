@@ -65,6 +65,7 @@ module mcsa_wrapper #(
   logic [31:0] burst_cnt;
   logic        sys_done_pulse;
   logic [31:0] burst_done_cnt;
+  logic [31:0] burst_valid_cnt;
 
   assign core_soft_reset = soft_reset_pulse;
 
@@ -129,6 +130,7 @@ module mcsa_wrapper #(
     .cache_hit        (core_cache_hit),
     .final_kappa      (core_final_kappa),
     .burst_done_cnt   (burst_done_cnt),
+    .burst_valid_cnt  (burst_valid_cnt),
     .hpm_active       (sys_busy),
     .ntt_busy         (core_ntt_busy),
     .pwm_busy         (core_pwm_busy),
@@ -145,9 +147,11 @@ module mcsa_wrapper #(
     .sys_busy         (sys_busy),
     .sys_done_pulse   (sys_done_pulse),
     .burst_done_cnt   (burst_done_cnt),
+    .burst_valid_cnt  (burst_valid_cnt),
     .core_job_valid   (core_job_valid),
     .core_job_ready   (core_job_ready),
-    .core_job_done    (core_job_done)
+    .core_job_done    (core_job_done),
+    .core_verify_valid(core_verify_valid)
   );
 
 endmodule : mcsa_wrapper
