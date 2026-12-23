@@ -1,7 +1,8 @@
 // =============================================================================
 // File        : rtl/aux/aux_poly_units.sv
 // Project     : MCSA-Lite v2.0 (FIPS 204 ML-DSA Accelerator)
-// Description : Pipelined Auxiliary Polynomial & Norm-Check Engine (T08).
+// Description : Stream-Pipelined Auxiliary Polynomial & Norm-Check Engine
+//               (T08, Sprint-2 Rank 3.1).
 //               Implements:
 //                 - Power2Round (FIPS 204 Alg 35)
 //                 - Decompose / HighBits / LowBits (FIPS 204 Alg 36-38)
@@ -10,11 +11,32 @@
 //                 - HintBitUnpack w/ Wycheproof malformed-hint rejection (Alg 21)
 //                 - HintBitPack (FIPS 204 Alg 20)
 //                 - Post-coeff-255 poly_fail_flag norm checker (z, r0, ct0)
+//                 - Mod-q POLY_ADD / POLY_SUB / POLY_NEG
+//
+//               Rank 3.1 streaming micro-architecture (ST_POLY_RUN):
+//                 Three fully decoupled, continuously overlapped sub-pipelines
+//                 linked by word-indexed 32-deep distributed-RAM word buffers
+//                 (one polynomial deep, so no back-pressure / credits needed):
+//                   1. Read issue  : rd_word_idx (src_a / src_b alternation),
+//                                    1 request per cycle, writes have priority.
+//                   2. Compute     : 2 half-word slots per word (4 for
+//                                    MakeHint) through S0 -> S1 -> S1B -> S2
+//                                    -> S3 (or the 2-stage mod-q vector unit),
+//                                    started as soon as a word has landed.
+//                   3. Write issue : wr word index (dst / src_b alternation)
+//                                    as soon as a word's results have landed.
+//                 Bus-bound at 32 x (reads + writes) cycles/poly
+//                 (~64-96 + ~12 fill), MakeHint compute-bound at ~128 + fill.
+//               ST_NORM_RUN streams 1 read/cycle (~36 cyc/poly).
+//               HintBitPack prefetches words into a 32 x 9-bit ring while
+//               ST_HPK_SCAN consumes up to 2 set hint bits/cycle (1 cyc/word
+//               for words with <= 2 ones), overlapping memory reads with scan.
 //
 //               Architectural Guarantees:
 //                 - Pure stateless datapath (carries ctx_id per SSOT Sec 4).
 //                 - 0 DSP48E1 (exact shift-and-add division by 93 & 1023), 0 BRAM36.
-//                 - Deterministic 2-cycle BRAM read latency on poly_mem_if.
+//                 - Latency-agnostic in-order consumption of the deterministic
+//                   2-cycle BRAM read latency on poly_mem_if.
 //                 - poly_fail_flag evaluated strictly after coefficient 255 /
 //                   full hint block (never asserted early).
 //
@@ -111,8 +133,6 @@ module aux_poly_units #(
   localparam logic [3:0] AUX_OP_POLY_NEG    = 4'd14;
 
   // Field & Threshold Constants
-  localparam logic [23:0] Q_MOD_24    = 24'd8380417;
-  localparam logic [22:0] HALF_Q      = 23'd4190208; // (q - 1) / 2
   localparam logic [22:0] Q_MINUS_1   = 23'd8380416;
   localparam logic [22:0] Q_MINUS_8K  = 23'd8372225; // q - 2^13
 
@@ -129,11 +149,10 @@ module aux_poly_units #(
     ST_HUNP_SCAN      = 4'd6,
     ST_HUNP_WRITE     = 4'd7,
     ST_HUNP_PAD       = 4'd8,
-    ST_HPK_READ       = 4'd9,
-    ST_HPK_SCAN       = 4'd10,
-    ST_HPK_WR_LIM     = 4'd11,
-    ST_HPK_SEND       = 4'd12,
-    ST_DONE           = 4'd13
+    ST_HPK_SCAN       = 4'd9,
+    ST_HPK_WR_LIM     = 4'd10,
+    ST_HPK_SEND       = 4'd11,
+    ST_DONE           = 4'd12
   } state_e;
 
   state_e state;
@@ -148,7 +167,6 @@ module aux_poly_units #(
   logic [5:0]       src_b_poly_q;
   logic [3:0]       dst_bank_q;
   logic [5:0]       dst_poly_q;
-  logic [5:0]       cur_src_a_poly_q;
   logic [5:0]       cur_dst_poly_q;
 
   // Security-level derived constants (combinational from cmd_* at launch, latched into *_q)
@@ -232,34 +250,105 @@ module aux_poly_units #(
   assign aux_busy  = (state != ST_IDLE);
 
   // ---------------------------------------------------------------------------
-  // Shared Counters, Accumulators & Word Buffers
+  // Stream Counters & Accumulators
+  //   rd_word_idx  : words whose read(s) were issued        (NORM / POLY)
+  //   arr_word_idx : words fully landed in the input RAMs    (POLY)
+  //   comp_word_idx: words fully issued into the compute pipe (POLY)
+  //   out_word_idx : words fully landed in the output RAMs   (POLY)
+  //   pw_wr_idx    : words fully written back to poly memory (POLY)
+  //   Invariant: pw_wr_idx <= out_word_idx <= comp_word_idx <= arr_word_idx
+  //              <= rd_word_idx <= 32 (all in-order, one polynomial deep).
   // ---------------------------------------------------------------------------
   logic [5:0]         rd_word_idx;     // 0..32
-  logic [5:0]         chk_word_cnt;    // 0..32 (NormCheck)
-  logic               rd_inflight;
-  logic               rd_target;       // 0 = buf_a, 1 = buf_b
-  logic [WORD_W-1:0]  buf_a;
-  logic               buf_a_v;
-  logic [WORD_W-1:0]  buf_b;
-  logic               buf_b_v;
-
-  logic [WORD_W-1:0]  comp_a;
-  logic [WORD_W-1:0]  comp_b;
+  logic               rd_phase;        // 0 = src_a, 1 = src_b
+  logic [5:0]         arr_word_idx;    // 0..32
+  logic               arr_phase;       // 0 = src_a, 1 = src_b
   logic [5:0]         comp_word_idx;   // 0..32
-  logic               comp_active;
-  logic [3:0]         comp_step;       // 0..8
-
-  logic [WORD_W-1:0]  wr1_buf;
-  logic [WORD_W-1:0]  wr2_buf;
-  logic               wr1_pending;
-  logic               wr2_pending;
-  logic [4:0]         wr_word_idx;
+  logic [1:0]         comp_step;       // half-word slot within word (0..3)
+  logic [5:0]         out_word_idx;    // 0..32
+  logic [5:0]         pw_wr_idx;       // 0..32
+  logic               pw_wr_phase;     // 0 = dst, 1 = src_b (2nd output)
+  logic [5:0]         chk_word_cnt;    // 0..32 (NormCheck)
+  logic [5:0]         wr_word_idx;     // HintBitUnpack words written (0..32)
 
   logic               fail_accum;
   logic               hint_fail_q;
   logic [8:0]         hint_weight_cnt;
   logic [2:0]         mkh_pass_wt_q;
   logic               mkh_wt_vld_q;
+
+  // ---------------------------------------------------------------------------
+  // Word-Indexed Distributed-RAM Stream Buffers (32 x word, 1 poly deep)
+  // ---------------------------------------------------------------------------
+`ifdef SYNTHESIS
+  (* ram_style = "distributed" *)
+`endif
+  logic [WORD_W-1:0] in_a_ram [0:31];
+`ifdef SYNTHESIS
+  (* ram_style = "distributed" *)
+`endif
+  logic [WORD_W-1:0] in_b_ram [0:31];
+`ifdef SYNTHESIS
+  (* ram_style = "distributed" *)
+`endif
+  logic [91:0]       out1_lo_ram [0:31];
+`ifdef SYNTHESIS
+  (* ram_style = "distributed" *)
+`endif
+  logic [91:0]       out1_hi_ram [0:31];
+`ifdef SYNTHESIS
+  (* ram_style = "distributed" *)
+`endif
+  logic [91:0]       out2_lo_ram [0:31];
+`ifdef SYNTHESIS
+  (* ram_style = "distributed" *)
+`endif
+  logic [91:0]       out2_hi_ram [0:31];
+
+  // Read landing (in-order): a, or a then b for two-source ops
+  logic              in_last_rd;
+  logic              in_we_a;
+  logic              in_we_b;
+
+  assign in_last_rd = !op_need_src_b || arr_phase;
+  assign in_we_a    = (state == ST_POLY_RUN) && mem_rvalid && !(op_need_src_b && arr_phase);
+  assign in_we_b    = (state == ST_POLY_RUN) && mem_rvalid && op_need_src_b && arr_phase;
+
+  always_ff @(posedge clk_sys) begin
+    if (in_we_a) begin
+      in_a_ram[arr_word_idx[4:0]] <= mem_rdata;
+    end
+    if (in_we_b) begin
+      in_b_ram[arr_word_idx[4:0]] <= mem_rdata;
+    end
+  end
+
+  // Compute slot issue: next half-word slot of word comp_word_idx once landed
+  logic              slot_go;
+  logic              slot_last;
+  logic [WORD_W-1:0] in_a_rd;
+  logic [WORD_W-1:0] in_b_rd;
+
+  assign slot_go   = (state == ST_POLY_RUN) && (comp_word_idx != arr_word_idx);
+  assign slot_last = op_is_makehint ? (comp_step == 2'd3) : comp_step[0];
+  assign in_a_rd   = in_a_ram[comp_word_idx[4:0]];
+  assign in_b_rd   = in_b_ram[comp_word_idx[4:0]];
+
+  // Slot operand registers (SL stage, 4 x 23-bit half-word per source)
+  logic        sl_vld_q;
+  logic        sl_half_q;
+  logic        sl_pass2_q;
+  logic [91:0] sl_a_q;
+  logic [91:0] sl_b_q;
+
+  always_ff @(posedge clk_sys) begin
+    if (slot_go) begin
+      sl_a_q     <= comp_step[0] ? in_a_rd[183:92] : in_a_rd[91:0];
+      sl_b_q     <= comp_step[0] ? in_b_rd[183:92] : in_b_rd[91:0];
+      sl_half_q  <= comp_step[0];
+      sl_pass2_q <= op_is_makehint && comp_step[1];
+    end
+  end
 
   // ---------------------------------------------------------------------------
   // 8-Lane Fast Norm Checker (ST_NORM_RUN, 3-Stage Pipeline)
@@ -281,7 +370,7 @@ module aux_poly_units #(
   endgenerate
 
   // ---------------------------------------------------------------------------
-  // 4-Lane Pipelined Aux Arithmetic Datapath (S0 -> S1 -> S1B -> S2 -> S3)
+  // 4-Lane Pipelined Aux Arithmetic Datapath (SL -> S0 -> S1 -> S1B -> S2 -> S3)
   //   Covers: Power2Round, Decompose, HighBits, LowBits, MakeHint, UseHint
   // ---------------------------------------------------------------------------
   logic        pipe_in_vld;
@@ -291,20 +380,14 @@ module aux_poly_units #(
   logic [91:0] pipe_in_r_vec;     // 4 x 23-bit base operand
   logic [91:0] pipe_in_z_vec;     // 4 x 23-bit addend for MakeHint pass2
 
-  // Select 4 operands into S0 (FSM state/comp_active only drives pipe_in_vld CE)
   always_comb begin
-    pipe_in_hi_half   = comp_step[0];
-    pipe_in_mkh_pass2 = op_is_makehint && comp_step[1];
-    pipe_in_vld       = (state == ST_POLY_RUN) && comp_active && !op_is_vec_arith &&
-                        (op_is_makehint ? (comp_step <= 4'd3) : (comp_step <= 4'd1));
-
+    pipe_in_hi_half   = sl_half_q;
+    pipe_in_mkh_pass2 = sl_pass2_q;
+    pipe_in_vld       = sl_vld_q && !op_is_vec_arith;
+    pipe_in_r_vec     = op_use_b_for_r ? sl_b_q : sl_a_q;
+    pipe_in_z_vec     = sl_a_q;
     for (int lane = 0; lane < 4; lane = lane + 1) begin
-      int idx;
-      idx = (comp_step[0] ? 4 : 0) + lane;
-      pipe_in_h_vec[lane]          = op_is_usehint ? comp_a[idx*23] : 1'b0;
-      pipe_in_r_vec[lane*23 +: 23] = op_use_b_for_r ? comp_b[idx*23 +: 23]
-                                                    : comp_a[idx*23 +: 23];
-      pipe_in_z_vec[lane*23 +: 23] = comp_a[idx*23 +: 23];
+      pipe_in_h_vec[lane] = op_is_usehint ? sl_a_q[lane*23] : 1'b0;
     end
   end
 
@@ -312,11 +395,9 @@ module aux_poly_units #(
   logic usehint_bad_h_pulse;
   always_comb begin
     usehint_bad_h_pulse = 1'b0;
-    if ((state == ST_POLY_RUN) && comp_active && op_is_usehint && (comp_step <= 4'd1)) begin
+    if (sl_vld_q && op_is_usehint) begin
       for (int lane = 0; lane < 4; lane = lane + 1) begin
-        int idx;
-        idx = (comp_step[0] ? 4 : 0) + lane;
-        if (comp_a[idx*23 + 1 +: 22] != 22'd0) begin
+        if (sl_a_q[lane*23 + 1 +: 22] != 22'd0) begin
           usehint_bad_h_pulse = 1'b1;
         end
       end
@@ -584,19 +665,26 @@ module aux_poly_units #(
   endgenerate
 
   // Pipeline valid flags (synchronous reset) & sideband pipeline (unreset)
+  logic va_vld_q;
+  logic va_hi_q;
+
   always_ff @(posedge clk_sys) begin
     if (!rst_n || soft_reset) begin
-      s0_vld  <= 1'b0;
-      s1_vld  <= 1'b0;
-      s1b_vld <= 1'b0;
-      s2_vld  <= 1'b0;
-      s3_vld  <= 1'b0;
+      sl_vld_q <= 1'b0;
+      va_vld_q <= 1'b0;
+      s0_vld   <= 1'b0;
+      s1_vld   <= 1'b0;
+      s1b_vld  <= 1'b0;
+      s2_vld   <= 1'b0;
+      s3_vld   <= 1'b0;
     end else begin
-      s0_vld  <= pipe_in_vld;
-      s1_vld  <= s0_vld;
-      s1b_vld <= s1_vld;
-      s2_vld  <= s1b_vld;
-      s3_vld  <= s2_vld;
+      sl_vld_q <= slot_go;
+      va_vld_q <= sl_vld_q && op_is_vec_arith;
+      s0_vld   <= pipe_in_vld;
+      s1_vld   <= s0_vld;
+      s1b_vld  <= s1_vld;
+      s2_vld   <= s1b_vld;
+      s3_vld   <= s2_vld;
     end
   end
 
@@ -617,6 +705,121 @@ module aux_poly_units #(
     s3_mkh_pass2  <= s2_mkh_pass2;
     s3_h_vec      <= s2_h_vec;
   end
+
+  // ---------------------------------------------------------------------------
+  // 4-Lane Pipelined Mod-q Vector Arithmetic (POLY_ADD, POLY_SUB, POLY_NEG)
+  //   Stage VA1 (from SL regs): raw_ab + 3:2 CSA -> va_*_q
+  //   Stage VA2: adj_sum CPA + select -> output RAM half
+  // ---------------------------------------------------------------------------
+  localparam logic [23:0] AUX_NEG_Q_24 = 24'h801FFF; // 2^24 - Q_MOD
+  localparam logic [23:0] AUX_Q_MOD_24 = {1'b0, Q_MOD};
+
+  logic [23:0] va_raw_c   [0:3];
+  logic [23:0] va_csa_s_c [0:3];
+  logic [22:0] va_csa_c_c [0:3];
+  logic [23:0] va_raw_q   [0:3];
+  logic [23:0] va_csa_s_q [0:3];
+  logic [22:0] va_csa_c_q [0:3];
+  logic [91:0] vec_arith_half;
+
+  always_comb begin
+    for (int lane = 0; lane < 4; lane = lane + 1) begin
+      logic [22:0] a_c, b_c, a_eff, b_eff;
+      logic [23:0] eff_b24, adj_k24;
+      a_c              = sl_a_q[lane*23 +: 23];
+      b_c              = sl_b_q[lane*23 +: 23];
+      a_eff            = op_is_poly_neg ? 23'd0 : a_c;
+      b_eff            = op_is_poly_neg ? a_c   : b_c;
+      eff_b24          = op_is_poly_add ? {1'b0, b_eff} : {1'b1, ~b_eff};
+      va_raw_c[lane]   = {1'b0, a_eff} + eff_b24 + {23'd0, !op_is_poly_add};
+      adj_k24          = op_is_poly_add ? AUX_NEG_Q_24 : AUX_Q_MOD_24;
+      va_csa_s_c[lane] = {1'b0, a_eff} ^ {1'b0, eff_b24[22:0]} ^ adj_k24;
+      va_csa_c_c[lane] = (a_eff & eff_b24[22:0]) |
+                         (a_eff & adj_k24[22:0]) |
+                         (eff_b24[22:0] & adj_k24[22:0]);
+    end
+  end
+
+  always_ff @(posedge clk_sys) begin
+    if (sl_vld_q) begin
+      va_hi_q <= sl_half_q;
+      for (int lane = 0; lane < 4; lane = lane + 1) begin
+        va_raw_q[lane]   <= va_raw_c[lane];
+        va_csa_s_q[lane] <= va_csa_s_c[lane];
+        va_csa_c_q[lane] <= va_csa_c_c[lane];
+      end
+    end
+  end
+
+  always_comb begin
+    vec_arith_half = 92'd0;
+    for (int lane = 0; lane < 4; lane = lane + 1) begin
+      logic [23:0] adj_sum;
+      logic        use_adj;
+      adj_sum = va_csa_s_q[lane] + {va_csa_c_q[lane], !op_is_poly_add};
+      use_adj = op_is_poly_add ? !adj_sum[23] : va_raw_q[lane][23];
+      vec_arith_half[lane*23 +: 23] = use_adj ? adj_sum[22:0] : va_raw_q[lane][22:0];
+    end
+  end
+
+  // ---------------------------------------------------------------------------
+  // MakeHint pass-2 compare & Output RAM Write-back (in-order word landing)
+  // ---------------------------------------------------------------------------
+  logic [91:0] mkh_hbits_half;
+  logic [2:0]  mkh_wt_c;
+
+  always_comb begin
+    mkh_hbits_half = 92'd0;
+    mkh_wt_c       = 3'd0;
+    for (int lane = 0; lane < 4; lane = lane + 1) begin
+      logic [5:0] prev_r1;
+      logic       h_bit;
+      prev_r1 = s3_hi_half ? mkh_r1_saved[(4 + lane)*6 +: 6] : mkh_r1_saved[lane*6 +: 6];
+      h_bit   = (prev_r1 != s3_r1_raw_vec[lane*6 +: 6]);
+      mkh_hbits_half[lane*23] = h_bit;
+      mkh_wt_c = mkh_wt_c + {2'd0, h_bit};
+    end
+  end
+
+  logic        out_vld;
+  logic        out_hi;
+  logic        out_word_done;
+  logic [91:0] out1_wdata;
+
+  assign out_vld       = va_vld_q || s3_vld;
+  assign out_hi        = op_is_vec_arith ? va_hi_q : s3_hi_half;
+  assign out_word_done = out_vld && out_hi && (!op_is_makehint || s3_mkh_pass2);
+  assign out1_wdata    = op_is_vec_arith ? vec_arith_half :
+                         (op_is_makehint ? mkh_hbits_half : s3_out1_vec);
+
+  always_ff @(posedge clk_sys) begin
+    if (out_vld && !out_hi) begin
+      out1_lo_ram[out_word_idx[4:0]] <= out1_wdata;
+      out2_lo_ram[out_word_idx[4:0]] <= s3_out2_vec;
+    end
+    if (out_vld && out_hi) begin
+      out1_hi_ram[out_word_idx[4:0]] <= out1_wdata;
+      out2_hi_ram[out_word_idx[4:0]] <= s3_out2_vec;
+    end
+
+    if (s3_vld && op_is_makehint) begin
+      if (!s3_mkh_pass2) begin
+        if (!s3_hi_half) begin
+          mkh_r1_saved[23:0] <= s3_r1_raw_vec;
+        end else begin
+          mkh_r1_saved[47:24] <= s3_r1_raw_vec;
+        end
+      end else begin
+        mkh_pass_wt_q <= mkh_wt_c;
+      end
+    end
+  end
+
+  // Write-back source (word pw_wr_idx fully landed when pw_wr_idx != out_word_idx)
+  logic [WORD_W-1:0] out1_rd;
+  logic [WORD_W-1:0] out2_rd;
+  assign out1_rd = {out1_hi_ram[pw_wr_idx[4:0]], out1_lo_ram[pw_wr_idx[4:0]]};
+  assign out2_rd = {out2_hi_ram[pw_wr_idx[4:0]], out2_lo_ram[pw_wr_idx[4:0]]};
 
   // ---------------------------------------------------------------------------
   // HintBitUnpack / HintBitPack Buffers (8 x 16x8 Distributed LUTRAMs) & State
@@ -652,10 +855,35 @@ module aux_poly_units #(
   logic         hunp_rd_vld_q;
   logic         hunp_scan_more_q;
   logic [6:0]   hunp_lim_raddr_q;
-  logic [7:0]   hpk_bits_q;
-  logic [7:0]   hpk_gt1_q;
-  logic [1:0]   hpk_pair_idx; // 0..3 (2 lanes/cycle = 4 cycles/word)
+
+  // HintBitPack read-prefetch ring (32 x {gt1_any, 8 hint bits}) & scan state
+`ifdef SYNTHESIS
+  (* ram_style = "distributed" *)
+`endif
+  logic [8:0]   hpk_ring [0:31];
+  logic [8:0]   hpk_rd_g;      // global words read-issued   (0 .. k*32)
+  logic [8:0]   hpk_arr_g;     // global words landed in ring
+  logic [8:0]   hpk_ld_g;      // global words loaded into scan register
+  logic [5:0]   hpk_credit_q;  // free ring slots (32 - read-issued-not-loaded)
+  logic         hpk_rd_done_q; // all k*32 words read-issued
+  logic [5:0]   hpk_rd_poly_q;
+  logic [4:0]   hpk_word_q;
+  logic [7:0]   hpk_bits_q;    // remaining (unscanned) hint bits of word
   logic         hpk_have_word;
+  logic         hpk_active;
+  logic         hpk_ld_avail;
+  logic         hpk_load;
+  logic         hpk_fin;
+  logic [8:0]   hpk_ring_rd;
+  logic [8:0]   hpk_ring_wd;
+  logic [7:0]   hpk_bits1;
+  logic [7:0]   hpk_bits_rem;
+  logic [7:0]   hpk_oh0;
+  logic [7:0]   hpk_oh1;
+  logic         hpk_b0;
+  logic         hpk_b1;
+  logic [2:0]   hpk_f0;
+  logic [2:0]   hpk_f1;
 
   // Output stream holding registers (HintBitPack)
   logic        out_tvalid_q;
@@ -672,9 +900,47 @@ module aux_poly_units #(
   always_comb begin
     hunp_wdata = '0;
     for (int lane = 0; lane < 8; lane = lane + 1) begin
-      hunp_wdata[lane*23] = h_bitmap[{wr_word_idx, lane[2:0]}];
+      hunp_wdata[lane*23] = h_bitmap[{wr_word_idx[4:0], lane[2:0]}];
     end
   end
+
+  // HintBitPack prefetch / landing / scan helpers
+  assign hpk_active   = ((state == ST_HINT_CLR) && hint_clr_to_hpk) ||
+                        (state == ST_HPK_SCAN) || (state == ST_HPK_WR_LIM);
+  assign hpk_ld_avail = (hpk_ld_g != hpk_arr_g);
+  assign hpk_ring_rd  = hpk_ring[hpk_ld_g[4:0]];
+
+  always_comb begin
+    logic [7:0] gt1_c;
+    logic [7:0] bits_c;
+    for (int ln = 0; ln < 8; ln = ln + 1) begin
+      gt1_c[ln]  = |mem_rdata[ln*23 + 1 +: 22];
+      bits_c[ln] = mem_rdata[ln*23] && !gt1_c[ln];
+    end
+    hpk_ring_wd = {|gt1_c, bits_c};
+  end
+
+  always_ff @(posedge clk_sys) begin
+    if (hpk_active && mem_rvalid) begin
+      hpk_ring[hpk_arr_g[4:0]] <= hpk_ring_wd;
+    end
+  end
+
+  // Two lowest set bits of the remaining word (ascending coefficient order)
+  always_comb begin
+    hpk_bits1    = hpk_bits_q & (hpk_bits_q - 8'd1);
+    hpk_bits_rem = hpk_bits1 & (hpk_bits1 - 8'd1);
+    hpk_oh0      = hpk_bits_q ^ hpk_bits1;
+    hpk_oh1      = hpk_bits1 ^ hpk_bits_rem;
+    hpk_b0       = |hpk_bits_q;
+    hpk_b1       = |hpk_bits1;
+    hpk_f0       = {|(hpk_oh0 & 8'hF0), |(hpk_oh0 & 8'hCC), |(hpk_oh0 & 8'hAA)};
+    hpk_f1       = {|(hpk_oh1 & 8'hF0), |(hpk_oh1 & 8'hCC), |(hpk_oh1 & 8'hAA)};
+  end
+
+  assign hpk_fin  = (state == ST_HPK_SCAN) && hpk_have_word && (hpk_bits_rem == 8'd0);
+  assign hpk_load = (state == ST_HPK_SCAN) && hpk_ld_avail &&
+                    (!hpk_have_word || (hpk_fin && (hpk_word_q != 5'd31)));
 
   // Read & write crossbars for 8 x 16x8 distributed y_lane_ram (registered read addr)
   always_comb begin
@@ -704,37 +970,16 @@ module aux_poly_units #(
         y_ram_waddr[b] = hint_beat_cnt;
         y_ram_wdata[b] = in_tdata[b*8 +: 8];
       end
-    end else if (state == ST_HPK_SCAN) begin
-      logic        sc_b0, sc_b1;
-      logic [7:0]  sc_idx0, sc_idx1;
-      sc_b0       = hpk_bits_q[0];
-      sc_b1       = hpk_bits_q[1];
-      sc_idx0     = {wr_word_idx, hpk_pair_idx, 1'b0};
-      sc_idx1     = {wr_word_idx, hpk_pair_idx, 1'b1};
-
-      if (sc_b0 && sc_b1) begin
-        if (hint_lt_omega_q) begin
-          y_ram_we[hint_idx[2:0]]    = 1'b1;
-          y_ram_waddr[hint_idx[2:0]] = hint_idx[6:3];
-          y_ram_wdata[hint_idx[2:0]] = sc_idx0;
-        end
-        if (hint_p1_lt_omega_q) begin
-          y_ram_we[hint_idx_p1_q[2:0]]    = 1'b1;
-          y_ram_waddr[hint_idx_p1_q[2:0]] = hint_idx_p1_q[6:3];
-          y_ram_wdata[hint_idx_p1_q[2:0]] = sc_idx1;
-        end
-      end else if (sc_b0) begin
-        if (hint_lt_omega_q) begin
-          y_ram_we[hint_idx[2:0]]    = 1'b1;
-          y_ram_waddr[hint_idx[2:0]] = hint_idx[6:3];
-          y_ram_wdata[hint_idx[2:0]] = sc_idx0;
-        end
-      end else if (sc_b1) begin
-        if (hint_lt_omega_q) begin
-          y_ram_we[hint_idx[2:0]]    = 1'b1;
-          y_ram_waddr[hint_idx[2:0]] = hint_idx[6:3];
-          y_ram_wdata[hint_idx[2:0]] = sc_idx1;
-        end
+    end else if ((state == ST_HPK_SCAN) && hpk_have_word) begin
+      if (hpk_b0 && hint_lt_omega_q) begin
+        y_ram_we[hint_idx[2:0]]    = 1'b1;
+        y_ram_waddr[hint_idx[2:0]] = hint_idx[6:3];
+        y_ram_wdata[hint_idx[2:0]] = {hpk_word_q, hpk_f0};
+      end
+      if (hpk_b1 && hint_p1_lt_omega_q) begin
+        y_ram_we[hint_idx_p1_q[2:0]]    = 1'b1;
+        y_ram_waddr[hint_idx_p1_q[2:0]] = hint_idx_p1_q[6:3];
+        y_ram_wdata[hint_idx_p1_q[2:0]] = {hpk_word_q, hpk_f1};
       end
     end else if (state == ST_HPK_WR_LIM) begin
       logic [6:0] lim_waddr_b;
@@ -754,10 +999,13 @@ module aux_poly_units #(
   end
 
   // ---------------------------------------------------------------------------
-  // Poly Memory Bus 1-Word Registered Output Stage (Decouples mem_req loops)
+  // Poly Memory Bus Registered Request Stage (full-throughput, 1 req/cycle)
+  //   The request register reloads whenever it is empty or being accepted.
+  //   All issue decisions (int_*) are made from registered state only.
   // ---------------------------------------------------------------------------
-  logic              poly_issue_rd;
   logic              norm_issue_rd;
+  logic              pw_wr_can;
+  logic              pw_rd_can;
   logic              hpk_issue_rd;
   logic              int_req_valid;
   logic              int_we;
@@ -766,6 +1014,8 @@ module aux_poly_units #(
   logic [5:0]        int_poly_idx;
   logic [4:0]        int_word_idx;
   logic [WORD_W-1:0] int_wdata;
+  logic              req_load;
+  logic              req_fire;
 
 `ifdef SYNTHESIS
   (* equivalent_register_removal = "no", max_fanout = 8 *)
@@ -791,69 +1041,51 @@ module aux_poly_units #(
     endcase
   endfunction
 
-  assign norm_issue_rd = (state == ST_NORM_RUN) && (rd_word_idx < 6'd32);
-  assign poly_issue_rd = (state == ST_POLY_RUN) && !wr1_pending && !wr2_pending &&
-                         !rd_inflight && (rd_word_idx < 6'd32) &&
-                         (!buf_a_v || (op_need_src_b && !buf_b_v));
-  assign hpk_issue_rd  = (state == ST_HPK_READ) && !rd_inflight && !hpk_have_word &&
-                         (rd_word_idx < 6'd32);
+  assign norm_issue_rd = (state == ST_NORM_RUN) && !rd_word_idx[5];
+  assign pw_wr_can     = (state == ST_POLY_RUN) && (pw_wr_idx != out_word_idx);
+  assign pw_rd_can     = (state == ST_POLY_RUN) && !rd_word_idx[5];
+  assign hpk_issue_rd  = hpk_active && !hpk_rd_done_q && (hpk_credit_q != 6'd0);
 
   always_comb begin
     int_req_valid = 1'b0;
     int_we        = 1'b0;
     int_bank_id   = src_a_bank_q;
     int_poly_idx  = src_a_poly_q;
-    int_word_idx  = 5'd0;
-    int_wdata     = '0;
+    int_word_idx  = rd_word_idx[4:0];
+    int_wdata     = out1_rd;
 
     if (state == ST_NORM_RUN) begin
-      if (norm_issue_rd) begin
-        int_req_valid = 1'b1;
-        int_we        = 1'b0;
-        int_bank_id   = src_a_bank_q;
-        int_poly_idx  = src_a_poly_q;
-        int_word_idx  = rd_word_idx[4:0];
-      end
+      int_req_valid = norm_issue_rd;
     end else if (state == ST_POLY_RUN) begin
-      if (wr1_pending) begin
+      if (pw_wr_can) begin
         int_req_valid = 1'b1;
         int_we        = 1'b1;
-        int_bank_id   = dst_bank_q;
-        int_poly_idx  = dst_poly_q;
-        int_word_idx  = wr_word_idx;
-        int_wdata     = wr1_buf;
-      end else if (wr2_pending) begin
+        int_bank_id   = pw_wr_phase ? src_b_bank_q : dst_bank_q;
+        int_poly_idx  = pw_wr_phase ? src_b_poly_q : dst_poly_q;
+        int_word_idx  = pw_wr_idx[4:0];
+        int_wdata     = pw_wr_phase ? out2_rd : out1_rd;
+      end else if (pw_rd_can) begin
         int_req_valid = 1'b1;
-        int_we        = 1'b1;
-        int_bank_id   = src_b_bank_q;
-        int_poly_idx  = src_b_poly_q;
-        int_word_idx  = wr_word_idx;
-        int_wdata     = wr2_buf;
-      end else if (poly_issue_rd) begin
-        int_req_valid = 1'b1;
-        int_we        = 1'b0;
-        int_bank_id   = buf_a_v ? src_b_bank_q : src_a_bank_q;
-        int_poly_idx  = buf_a_v ? src_b_poly_q : src_a_poly_q;
-        int_word_idx  = rd_word_idx[4:0];
+        int_bank_id   = rd_phase ? src_b_bank_q : src_a_bank_q;
+        int_poly_idx  = rd_phase ? src_b_poly_q : src_a_poly_q;
       end
     end else if (state == ST_HUNP_WRITE) begin
-      int_req_valid = 1'b1;
+      int_req_valid = !wr_word_idx[5];
       int_we        = 1'b1;
       int_bank_id   = dst_bank_q;
       int_poly_idx  = cur_dst_poly_q;
-      int_word_idx  = wr_word_idx;
+      int_word_idx  = wr_word_idx[4:0];
       int_wdata     = hunp_wdata;
-    end else if (state == ST_HPK_READ) begin
-      if (hpk_issue_rd) begin
-        int_req_valid = 1'b1;
-        int_we        = 1'b0;
-        int_bank_id   = src_a_bank_q;
-        int_poly_idx  = cur_src_a_poly_q;
-        int_word_idx  = rd_word_idx[4:0];
-      end
+    end else if (hpk_active) begin
+      int_req_valid = hpk_issue_rd;
+      int_poly_idx  = hpk_rd_poly_q;
+      int_word_idx  = hpk_rd_g[4:0];
     end
-    int_slice_hit = aux_bank_slice4(int_bank_id);
+    int_slice_hit = int_req_valid ? aux_bank_slice4(int_bank_id) : 4'd0;
   end
+
+  assign req_load = !req_vld_q || mem_req_ready;
+  assign req_fire = int_req_valid && req_load;
 
   assign mem_req_valid = req_vld_q;
   assign mem_slice_vld = req_slice_vld_q;
@@ -865,58 +1097,8 @@ module aux_poly_units #(
   assign mem_wdata     = req_wdata_q;
 
   // ---------------------------------------------------------------------------
-  // 4-Lane Pipelined Mod-q Vector Arithmetic (POLY_ADD, POLY_SUB, POLY_NEG)
-  //   Stage 1 (comp_step 0,1): raw_ab + 3:2 CSA from comp_a[91:0]/comp_b[91:0]
-  //   Stage 2 (comp_step 1,2): adj_sum CPA + select -> wr1_buf (cuts 12->8 lvls)
-  // ---------------------------------------------------------------------------
-  localparam logic [23:0] AUX_NEG_Q_24 = 24'h801FFF; // 2^24 - Q_MOD
-  localparam logic [23:0] AUX_Q_MOD_24 = {1'b0, Q_MOD};
-
-  logic [23:0] va_raw_c   [0:3];
-  logic [23:0] va_csa_s_c [0:3];
-  logic [22:0] va_csa_c_c [0:3];
-  logic [23:0] va_raw_q   [0:3];
-  logic [23:0] va_csa_s_q [0:3];
-  logic [22:0] va_csa_c_q [0:3];
-  logic [91:0] vec_arith_half;
-
-  always_comb begin
-    for (int lane = 0; lane < 4; lane = lane + 1) begin
-      logic [22:0] a_c, b_c, a_eff, b_eff;
-      logic [23:0] eff_b24, adj_k24;
-      a_c              = comp_a[lane*23 +: 23];
-      b_c              = comp_b[lane*23 +: 23];
-      a_eff            = op_is_poly_neg ? 23'd0 : a_c;
-      b_eff            = op_is_poly_neg ? a_c   : b_c;
-      eff_b24          = op_is_poly_add ? {1'b0, b_eff} : {1'b1, ~b_eff};
-      va_raw_c[lane]   = {1'b0, a_eff} + eff_b24 + {23'd0, !op_is_poly_add};
-      adj_k24          = op_is_poly_add ? AUX_NEG_Q_24 : AUX_Q_MOD_24;
-      va_csa_s_c[lane] = {1'b0, a_eff} ^ {1'b0, eff_b24[22:0]} ^ adj_k24;
-      va_csa_c_c[lane] = (a_eff & eff_b24[22:0]) |
-                         (a_eff & adj_k24[22:0]) |
-                         (eff_b24[22:0] & adj_k24[22:0]);
-    end
-  end
-
-  always_comb begin
-    vec_arith_half = 92'd0;
-    for (int lane = 0; lane < 4; lane = lane + 1) begin
-      logic [23:0] adj_sum;
-      logic        use_adj;
-      adj_sum = va_csa_s_q[lane] + {va_csa_c_q[lane], !op_is_poly_add};
-      use_adj = op_is_poly_add ? !adj_sum[23] : va_raw_q[lane][23];
-      vec_arith_half[lane*23 +: 23] = use_adj ? adj_sum[22:0] : va_raw_q[lane][22:0];
-    end
-  end
-
-  // ---------------------------------------------------------------------------
   // Main Sequential FSM & Datapath Control
   // ---------------------------------------------------------------------------
-  logic poly_can_pop;
-  assign poly_can_pop = (state == ST_POLY_RUN) && !comp_active &&
-                        !wr1_pending && !wr2_pending &&
-                        (comp_word_idx < 6'd32) &&
-                        buf_a_v && (!op_need_src_b || buf_b_v);
 
   // Control FSM, valid flags & pointers (synchronous reset only)
   always_ff @(posedge clk_sys) begin
@@ -925,17 +1107,16 @@ module aux_poly_units #(
       s3_lowbits_fail_q   <= 1'b0;
       usehint_bad_h_q     <= 1'b0;
       rd_word_idx         <= 6'd0;
-      chk_word_cnt        <= 6'd0;
-      rd_inflight         <= 1'b0;
-      rd_target           <= 1'b0;
-      buf_a_v             <= 1'b0;
-      buf_b_v             <= 1'b0;
+      rd_phase            <= 1'b0;
+      arr_word_idx        <= 6'd0;
+      arr_phase           <= 1'b0;
       comp_word_idx       <= 6'd0;
-      comp_active         <= 1'b0;
-      comp_step           <= 4'd0;
-      wr1_pending         <= 1'b0;
-      wr2_pending         <= 1'b0;
-      wr_word_idx         <= 5'd0;
+      comp_step           <= 2'd0;
+      out_word_idx        <= 6'd0;
+      pw_wr_idx           <= 6'd0;
+      pw_wr_phase         <= 1'b0;
+      chk_word_cnt        <= 6'd0;
+      wr_word_idx         <= 6'd0;
       req_vld_q           <= 1'b0;
       req_slice_vld_q     <= 4'd0;
       req_we_q            <= 1'b0;
@@ -957,7 +1138,11 @@ module aux_poly_units #(
       hint_clr_to_hpk     <= 1'b0;
       hunp_rd_vld_q       <= 1'b0;
       hunp_scan_more_q    <= 1'b0;
-      hpk_pair_idx        <= 2'd0;
+      hpk_rd_g            <= 9'd0;
+      hpk_arr_g           <= 9'd0;
+      hpk_ld_g            <= 9'd0;
+      hpk_credit_q        <= 6'd32;
+      hpk_rd_done_q       <= 1'b0;
       hpk_have_word       <= 1'b0;
       out_tvalid_q        <= 1'b0;
       out_tlast_q         <= 1'b0;
@@ -966,11 +1151,8 @@ module aux_poly_units #(
     end else begin
       done_valid <= 1'b0;
 
-      if (req_vld_q && mem_req_ready) begin
-        req_vld_q       <= 1'b0;
-        req_slice_vld_q <= 4'd0;
-      end else if (!req_vld_q && int_req_valid) begin
-        req_vld_q       <= 1'b1;
+      if (req_load) begin
+        req_vld_q       <= int_req_valid;
         req_slice_vld_q <= int_slice_hit;
         req_we_q        <= int_we;
       end
@@ -978,6 +1160,24 @@ module aux_poly_units #(
       if (out_tvalid_q && out_tready) begin
         out_tvalid_q <= 1'b0;
         out_tlast_q  <= 1'b0;
+      end
+
+      // HintBitPack read prefetch & ring landing (overlaps CLR / SCAN / WR_LIM)
+      if (hpk_active) begin
+        if (hpk_issue_rd && req_fire) begin
+          hpk_rd_g <= hpk_rd_g + 9'd1;
+          if ((hpk_rd_g[4:0] == 5'd31) && (hpk_rd_g[8:5] == (cfg_k_q - 4'd1))) begin
+            hpk_rd_done_q <= 1'b1;
+          end
+        end
+        if (mem_rvalid) begin
+          hpk_arr_g <= hpk_arr_g + 9'd1;
+        end
+        if ((hpk_issue_rd && req_fire) && !hpk_load) begin
+          hpk_credit_q <= hpk_credit_q - 6'd1;
+        end else if (!(hpk_issue_rd && req_fire) && hpk_load) begin
+          hpk_credit_q <= hpk_credit_q + 6'd1;
+        end
       end
 
       case (state)
@@ -990,17 +1190,16 @@ module aux_poly_units #(
           hunp_rd_vld_q       <= 1'b0;
           hunp_scan_more_q    <= 1'b0;
           rd_word_idx         <= 6'd0;
-          chk_word_cnt        <= 6'd0;
-          rd_inflight         <= 1'b0;
-          rd_target           <= 1'b0;
-          buf_a_v             <= 1'b0;
-          buf_b_v             <= 1'b0;
+          rd_phase            <= 1'b0;
+          arr_word_idx        <= 6'd0;
+          arr_phase           <= 1'b0;
           comp_word_idx       <= 6'd0;
-          comp_active         <= 1'b0;
-          comp_step           <= 4'd0;
-          wr1_pending         <= 1'b0;
-          wr2_pending         <= 1'b0;
-          wr_word_idx         <= 5'd0;
+          comp_step           <= 2'd0;
+          out_word_idx        <= 6'd0;
+          pw_wr_idx           <= 6'd0;
+          pw_wr_phase         <= 1'b0;
+          chk_word_cnt        <= 6'd0;
+          wr_word_idx         <= 6'd0;
           fail_accum          <= 1'b0;
           hint_fail_q         <= 1'b0;
           hint_weight_cnt     <= 9'd0;
@@ -1013,8 +1212,12 @@ module aux_poly_units #(
           hint_p1_lt_omega_q  <= 1'b1;
           hint_first_in_poly  <= 1'b1;
           hint_pad_idx        <= 7'd0;
+          hpk_rd_g            <= 9'd0;
+          hpk_arr_g           <= 9'd0;
+          hpk_ld_g            <= 9'd0;
+          hpk_credit_q        <= 6'd32;
+          hpk_rd_done_q       <= 1'b0;
           hpk_have_word       <= 1'b0;
-          hpk_pair_idx        <= 2'd0;
           if (cmd_valid) begin
             poly_fail_flag <= 1'b0;
 
@@ -1035,7 +1238,7 @@ module aux_poly_units #(
         end
 
         ST_NORM_RUN: begin
-          if (norm_issue_rd && !req_vld_q) begin
+          if (req_fire) begin
             rd_word_idx <= rd_word_idx + 6'd1;
           end
 
@@ -1052,45 +1255,48 @@ module aux_poly_units #(
         end
 
         ST_POLY_RUN: begin
-          if (wr1_pending && !req_vld_q) begin
-            wr1_pending <= 1'b0;
-          end else if (!wr1_pending && wr2_pending && !req_vld_q) begin
-            wr2_pending <= 1'b0;
-          end
-
-          if (poly_issue_rd && !req_vld_q) begin
-            rd_inflight <= 1'b1;
-            rd_target   <= buf_a_v;
-            if (!op_need_src_b || buf_a_v) begin
-              rd_word_idx <= rd_word_idx + 6'd1;
-            end
-          end
-
-          if (mem_rvalid) begin
-            rd_inflight <= 1'b0;
-            if (!rd_target) begin
-              buf_a_v <= 1'b1;
+          // (1) Request issue: write-back has priority over read-ahead
+          if (req_fire) begin
+            if (pw_wr_can) begin
+              if (!op_need_wr2 || pw_wr_phase) begin
+                pw_wr_idx   <= pw_wr_idx + 6'd1;
+                pw_wr_phase <= 1'b0;
+              end else begin
+                pw_wr_phase <= 1'b1;
+              end
             end else begin
-              buf_b_v <= 1'b1;
+              if (!op_need_src_b || rd_phase) begin
+                rd_word_idx <= rd_word_idx + 6'd1;
+                rd_phase    <= 1'b0;
+              end else begin
+                rd_phase    <= 1'b1;
+              end
             end
           end
 
-          if (poly_can_pop) begin
-            buf_a_v     <= 1'b0;
-            buf_b_v     <= 1'b0;
-            comp_active <= 1'b1;
-            comp_step   <= 4'd0;
-            wr_word_idx <= comp_word_idx[4:0];
-          end else if (comp_active) begin
-            comp_step <= comp_step + 4'd1;
-            if ((op_is_makehint  && (comp_step == 4'd8)) ||
-                (op_is_vec_arith && (comp_step == 4'd2)) ||
-                (!op_is_makehint && !op_is_vec_arith && (comp_step == 4'd6))) begin
-              comp_active   <= 1'b0;
-              comp_word_idx <= comp_word_idx + 6'd1;
-              wr1_pending   <= 1'b1;
-              wr2_pending   <= op_need_wr2;
+          // (2) In-order read landing into the input word RAMs
+          if (mem_rvalid) begin
+            if (in_last_rd) begin
+              arr_word_idx <= arr_word_idx + 6'd1;
+              arr_phase    <= 1'b0;
+            end else begin
+              arr_phase    <= 1'b1;
             end
+          end
+
+          // (3) Compute slot issue (2 half-word slots/word, 4 for MakeHint)
+          if (slot_go) begin
+            if (slot_last) begin
+              comp_word_idx <= comp_word_idx + 6'd1;
+              comp_step     <= 2'd0;
+            end else begin
+              comp_step     <= comp_step + 2'd1;
+            end
+          end
+
+          // (4) In-order result landing into the output word RAMs
+          if (out_word_done) begin
+            out_word_idx <= out_word_idx + 6'd1;
           end
 
           usehint_bad_h_q <= usehint_bad_h_pulse;
@@ -1109,7 +1315,7 @@ module aux_poly_units #(
             fail_accum <= 1'b1;
           end
 
-          if ((comp_word_idx == 6'd32) && !comp_active && !wr1_pending && !wr2_pending && !req_vld_q && !s3_lowbits_fail_q && !usehint_bad_h_q && !mkh_wt_vld_q) begin
+          if ((pw_wr_idx == 6'd32) && !req_vld_q && !s3_lowbits_fail_q && !usehint_bad_h_q && !mkh_wt_vld_q) begin
             if (op_is_makehint && (hint_weight_cnt > {2'd0, cfg_omega_q})) begin
               fail_accum <= 1'b1;
             end
@@ -1120,7 +1326,7 @@ module aux_poly_units #(
         ST_HINT_CLR: begin
           if (hint_beat_cnt == 4'd10) begin
             hint_beat_cnt <= 4'd0;
-            state         <= hint_clr_to_hpk ? ST_HPK_READ : ST_HUNP_RECV;
+            state         <= hint_clr_to_hpk ? ST_HPK_SCAN : ST_HUNP_RECV;
           end else begin
             hint_beat_cnt <= hint_beat_cnt + 4'd1;
           end
@@ -1189,24 +1395,24 @@ module aux_poly_units #(
           end else begin
             hunp_rd_vld_q    <= 1'b0;
             hunp_scan_more_q <= 1'b0;
-            wr_word_idx      <= 5'd0;
+            wr_word_idx      <= 6'd0;
             state            <= ST_HUNP_WRITE;
           end
         end
 
         ST_HUNP_WRITE: begin
-          if (!req_vld_q) begin
-            if (wr_word_idx == 5'd31) begin
-              hunp_rd_vld_q <= 1'b0;
-              if (hint_poly_i == (cfg_k_q - 4'd1)) begin
-                hint_pad_idx <= hint_idx;
-                state        <= ST_HUNP_PAD;
-              end else begin
-                hint_poly_i <= hint_poly_i + 4'd1;
-                state       <= ST_HUNP_INIT_POLY;
-              end
+          // State advance keyed off the registered word count (not mem_req_ready)
+          if (req_fire) begin
+            wr_word_idx <= wr_word_idx + 6'd1;
+          end
+          if (wr_word_idx[5]) begin
+            hunp_rd_vld_q <= 1'b0;
+            if (hint_poly_i == (cfg_k_q - 4'd1)) begin
+              hint_pad_idx <= hint_idx;
+              state        <= ST_HUNP_PAD;
             end else begin
-              wr_word_idx <= wr_word_idx + 5'd1;
+              hint_poly_i <= hint_poly_i + 4'd1;
+              state       <= ST_HUNP_INIT_POLY;
             end
           end
         end
@@ -1227,35 +1433,25 @@ module aux_poly_units #(
           end
         end
 
-        ST_HPK_READ: begin
-          if (hpk_issue_rd && !req_vld_q) begin
-            rd_inflight <= 1'b1;
-            rd_word_idx <= rd_word_idx + 6'd1;
-          end
-          if (mem_rvalid) begin
-            rd_inflight   <= 1'b0;
-            hpk_have_word <= 1'b1;
-            hpk_pair_idx  <= 2'd0;
-            state         <= ST_HPK_SCAN;
-          end
-        end
-
         ST_HPK_SCAN: begin
-          logic        b0, b1;
-          logic [1:0]  inc;
           logic [6:0]  hint_idx_p2, hint_idx_p3;
           logic [6:0]  rem_m1, rem_m2;
           logic [6:0]  nxt_hint_idx, nxt_hint_idx_p1, nxt_hint_rem;
 
-          if (|hpk_gt1_q) begin
-            hint_fail_q <= 1'b1;
+          // Scan-register load (prefetched word) / retire
+          if (hpk_load) begin
+            hpk_have_word <= 1'b1;
+            hpk_ld_g      <= hpk_ld_g + 9'd1;
+            if (hpk_ring_rd[8]) begin
+              hint_fail_q <= 1'b1;
+            end
+          end else if (hpk_fin) begin
+            hpk_have_word <= 1'b0;
           end
 
-          b0  = hpk_bits_q[0];
-          b1  = hpk_bits_q[1];
-          inc = {1'b0, b0} + {1'b0, b1};
-
-          hint_weight_cnt <= hint_weight_cnt + {7'd0, inc};
+          if (hpk_fin && (hpk_word_q == 5'd31)) begin
+            state <= ST_HPK_WR_LIM;
+          end
 
           hint_idx_p2 = hint_idx + 7'd2;
           hint_idx_p3 = hint_idx + 7'd3;
@@ -1265,57 +1461,49 @@ module aux_poly_units #(
           nxt_hint_idx    = hint_idx;
           nxt_hint_idx_p1 = hint_idx_p1_q;
           nxt_hint_rem    = hint_rem_q;
-          if (b0 && b1) begin
-            if (!hint_lt_omega_q) begin
-              hint_fail_q <= 1'b1;
-            end
-            if (hint_p1_lt_omega_q) begin
-              nxt_hint_idx    = hint_idx_p2;
-              nxt_hint_idx_p1 = hint_idx_p3;
-              nxt_hint_rem    = rem_m2;
-            end else begin
-              hint_fail_q     <= 1'b1;
-              nxt_hint_idx    = cfg_omega_q;
-              nxt_hint_idx_p1 = cfg_omega_p1_q;
-              nxt_hint_rem    = 7'd0;
-            end
-          end else if (b0 || b1) begin
-            if (hint_lt_omega_q) begin
-              nxt_hint_idx    = hint_idx_p1_q;
-              nxt_hint_idx_p1 = hint_idx_p2;
-              nxt_hint_rem    = rem_m1;
-            end else begin
-              hint_fail_q <= 1'b1;
+
+          if (hpk_have_word) begin
+            hint_weight_cnt <= hint_weight_cnt + {8'd0, hpk_b0} + {8'd0, hpk_b1};
+
+            if (hpk_b1) begin
+              if (!hint_lt_omega_q) begin
+                hint_fail_q <= 1'b1;
+              end
+              if (hint_p1_lt_omega_q) begin
+                nxt_hint_idx    = hint_idx_p2;
+                nxt_hint_idx_p1 = hint_idx_p3;
+                nxt_hint_rem    = rem_m2;
+              end else begin
+                hint_fail_q     <= 1'b1;
+                nxt_hint_idx    = cfg_omega_q;
+                nxt_hint_idx_p1 = cfg_omega_p1_q;
+                nxt_hint_rem    = 7'd0;
+              end
+            end else if (hpk_b0) begin
+              if (hint_lt_omega_q) begin
+                nxt_hint_idx    = hint_idx_p1_q;
+                nxt_hint_idx_p1 = hint_idx_p2;
+                nxt_hint_rem    = rem_m1;
+              end else begin
+                hint_fail_q <= 1'b1;
+              end
             end
           end
+
           hint_idx           <= nxt_hint_idx;
           hint_idx_p1_q      <= nxt_hint_idx_p1;
           hint_rem_q         <= nxt_hint_rem;
           hint_lt_omega_q    <= (|nxt_hint_rem);
           hint_p1_lt_omega_q <= (|nxt_hint_rem[6:1]);
-
-          if (hpk_pair_idx == 2'd3) begin
-            hpk_have_word <= 1'b0;
-            if (wr_word_idx == 5'd31) begin
-              state <= ST_HPK_WR_LIM;
-            end else begin
-              wr_word_idx <= wr_word_idx + 5'd1;
-              state       <= ST_HPK_READ;
-            end
-          end else begin
-            hpk_pair_idx <= hpk_pair_idx + 2'd1;
-          end
         end
 
         ST_HPK_WR_LIM: begin
-          wr_word_idx <= 5'd0;
-          rd_word_idx <= 6'd0;
           if (hint_poly_i == (cfg_k_q - 4'd1)) begin
             hint_beat_cnt <= 4'd0;
             state         <= ST_HPK_SEND;
           end else begin
             hint_poly_i <= hint_poly_i + 4'd1;
-            state       <= ST_HPK_READ;
+            state       <= ST_HPK_SCAN;
           end
         end
 
@@ -1344,11 +1532,17 @@ module aux_poly_units #(
 
   // Datapath buffers, descriptors & BRAM/bus address/data registers (unreset)
   always_ff @(posedge clk_sys) begin
-    if (!req_vld_q && int_req_valid) begin
+    // Data/address regs reload with the request register (don't-care when
+    // !int_req_valid since req_vld_q drops) to keep int_req_valid off the CE.
+    if (req_load) begin
       req_bank_q  <= int_bank_id;
       req_poly_q  <= int_poly_idx;
       req_word_q  <= int_word_idx;
       req_wdata_q <= int_wdata;
+    end
+
+    if (hpk_active && hpk_issue_rd && req_fire && (hpk_rd_g[4:0] == 5'd31)) begin
+      hpk_rd_poly_q <= hpk_rd_poly_q + 6'd1;
     end
 
     case (state)
@@ -1392,9 +1586,8 @@ module aux_poly_units #(
         src_b_poly_q      <= cmd_src_b_poly;
         dst_bank_q        <= cmd_dst_bank;
         dst_poly_q        <= cmd_dst_poly;
-        cur_src_a_poly_q  <= cmd_src_a_poly;
         cur_dst_poly_q    <= cmd_dst_poly;
-        hpk_gt1_q         <= 8'd0;
+        hpk_rd_poly_q     <= cmd_src_a_poly;
       end
 
       ST_NORM_RUN: begin
@@ -1409,69 +1602,6 @@ module aux_poly_units #(
 
       ST_POLY_RUN: begin
         cfg_r0_bound_m1_q <= cfg_r0_bound_q - 19'd1;
-        if (mem_rvalid) begin
-          if (!rd_target) begin
-            buf_a <= mem_rdata;
-          end else begin
-            buf_b <= mem_rdata;
-          end
-        end
-
-        if (poly_can_pop) begin
-          comp_a <= buf_a;
-          comp_b <= buf_b;
-        end else if (comp_active && op_is_vec_arith) begin
-          if (!comp_step[1]) begin
-            for (int lane = 0; lane < 4; lane = lane + 1) begin
-              va_raw_q[lane]   <= va_raw_c[lane];
-              va_csa_s_q[lane] <= va_csa_s_c[lane];
-              va_csa_c_q[lane] <= va_csa_c_c[lane];
-            end
-            if (!comp_step[0]) begin
-              comp_a[91:0] <= comp_a[183:92];
-              comp_b[91:0] <= comp_b[183:92];
-            end
-          end
-          if (comp_step == 4'd1) begin
-            wr1_buf[91:0] <= vec_arith_half;
-          end else if (comp_step == 4'd2) begin
-            wr1_buf[183:92] <= vec_arith_half;
-          end
-        end
-
-        if (s3_vld) begin
-          if (op_is_makehint) begin
-            if (!s3_mkh_pass2) begin
-              if (!s3_hi_half) begin
-                mkh_r1_saved[23:0] <= s3_r1_raw_vec;
-              end else begin
-                mkh_r1_saved[47:24] <= s3_r1_raw_vec;
-              end
-            end else begin
-              logic [2:0] pass_wt;
-              pass_wt = 3'd0;
-              for (int lane = 0; lane < 4; lane = lane + 1) begin
-                logic [5:0] prev_r1;
-                logic       h_bit;
-                int         dst_idx;
-                dst_idx = (s3_hi_half ? 4 : 0) + lane;
-                prev_r1 = mkh_r1_saved[dst_idx*6 +: 6];
-                h_bit   = (prev_r1 != s3_r1_raw_vec[lane*6 +: 6]);
-                wr1_buf[dst_idx*23 +: 23] <= {22'd0, h_bit};
-                pass_wt = pass_wt + {2'd0, h_bit};
-              end
-              mkh_pass_wt_q <= pass_wt;
-            end
-          end else begin
-            if (!s3_hi_half) begin
-              wr1_buf[91:0] <= s3_out1_vec;
-              wr2_buf[91:0] <= s3_out2_vec;
-            end else begin
-              wr1_buf[183:92] <= s3_out1_vec;
-              wr2_buf[183:92] <= s3_out2_vec;
-            end
-          end
-        end
       end
 
       ST_HUNP_RECV: begin
@@ -1507,7 +1637,7 @@ module aux_poly_units #(
       end
 
       ST_HUNP_WRITE: begin
-        if (!req_vld_q && (wr_word_idx == 5'd31)) begin
+        if (wr_word_idx[5]) begin
           if (hint_poly_i == (cfg_k_q - 4'd1)) begin
             y_byte_raddr_q <= hint_idx;
           end else begin
@@ -1528,32 +1658,18 @@ module aux_poly_units #(
         end
       end
 
-      ST_HPK_READ: begin
-        if (mem_rvalid) begin
-          logic [7:0] bits_c;
-          logic [7:0] gt1_c;
-          for (int ln = 0; ln < 8; ln = ln + 1) begin
-            logic [22:0] c_ln;
-            logic        ln_gt1;
-            c_ln       = mem_rdata[ln*23 +: 23];
-            ln_gt1     = |c_ln[22:1];
-            gt1_c[ln]  = ln_gt1;
-            bits_c[ln] = c_ln[0] && !ln_gt1;
-          end
-          hpk_bits_q <= bits_c;
-          hpk_gt1_q  <= gt1_c;
-        end
-      end
-
       ST_HPK_SCAN: begin
-        hpk_bits_q <= {2'b00, hpk_bits_q[7:2]};
+        if (hpk_load) begin
+          hpk_bits_q <= hpk_ring_rd[7:0];
+          hpk_word_q <= hpk_ld_g[4:0];
+        end else if (hpk_have_word) begin
+          hpk_bits_q <= hpk_bits_rem;
+        end
       end
 
       ST_HPK_WR_LIM: begin
         if (hint_poly_i == (cfg_k_q - 4'd1)) begin
           y_byte_raddr_q <= 7'd0;
-        end else begin
-          cur_src_a_poly_q <= cur_src_a_poly_q + 6'd1;
         end
       end
 
