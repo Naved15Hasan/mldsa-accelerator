@@ -11,6 +11,13 @@
 //                 accepted read request.
 //               - Maintains per-context 256-bit rho_tag + sec_lvl cache tag
 //                 with automatic invalidation on BANK_MAT_A writes.
+//               - Optional slice-parallel group port (GRP_PORT >= 0, S2_06
+//                 Rank 3.2): arbitration index GRP_PORT is driven by 4 grp_*
+//                 lanes, lane s bound to BRAM slice s (0: MAT_A, 1: Y, 2: W,
+//                 3: KEYS/SCRATCH/META), so one engine (pwm_8lane) can access
+//                 up to 4 slices per cycle without adding arbitration ports.
+//                 Each lane keeps the deterministic 2-cycle read latency.
+//                 Requires NUM_PORTS > 1; the GRP_PORT mem_* port is unused.
 // =============================================================================
 
 module ctx_mem_pool #(
@@ -24,7 +31,8 @@ module ctx_mem_pool #(
   parameter logic [NUM_PORTS*4-1:0] PORT_WR_SLICE_MASK    = {NUM_PORTS{4'hF}},
   parameter logic [NUM_PORTS*4-1:0] PORT_WR_HI_SLICE_MASK = PORT_WR_SLICE_MASK,
   parameter logic [NUM_PORTS-1:0]   TRUSTED_PORT_MASK     = {NUM_PORTS{1'b0}},
-  parameter logic [NUM_PORTS-1:0]   PRE_SLICE_PORT_MASK   = {NUM_PORTS{1'b0}}
+  parameter logic [NUM_PORTS-1:0]   PRE_SLICE_PORT_MASK   = {NUM_PORTS{1'b0}},
+  parameter int GRP_PORT                           = -1
 ) (
   input  logic                          clk_sys,
   input  logic                          rst_n,
@@ -44,6 +52,19 @@ module ctx_mem_pool #(
   /* verilator lint_off UNUSED */
   input  logic [NUM_PORTS*4-1:0]        port_slice_vld_i,
   /* verilator lint_on UNUSED */
+
+  // Slice-Parallel Group Port lanes (lane s -> slice s; GRP_PORT >= 0 only).
+  // grp_wdata is shared by all lanes (a single writing stream per engine).
+  input  logic [3:0]                    grp_req_valid,
+  output logic [3:0]                    grp_req_ready,
+  input  logic [3:0]                    grp_we,
+  input  logic [4*CTX_W-1:0]            grp_ctx_id,
+  input  logic [15:0]                   grp_bank_id,
+  input  logic [23:0]                   grp_poly_idx,
+  input  logic [19:0]                   grp_word_idx,
+  input  logic [WORD_W-1:0]             grp_wdata,
+  output logic [4*WORD_W-1:0]           grp_rdata,
+  output logic [3:0]                    grp_rvalid,
 
   // 256-bit Matrix-A rho_tag Cache Directory Interface (per-context)
   input  logic [CTX_W-1:0]              rho_chk_ctx_id,
@@ -87,7 +108,7 @@ module ctx_mem_pool #(
       p_bank_id[p]  = mem_bank_id [p*4      +: 4];
       p_poly_idx[p] = mem_poly_idx[p*6      +: 6];
       p_word_idx[p] = mem_word_idx[p*5      +: 5];
-      p_wdata[p]    = mem_wdata   [p*WORD_W +: WORD_W];
+      p_wdata[p]    = (p == GRP_PORT) ? grp_wdata : mem_wdata[p*WORD_W +: WORD_W];
 
       if (NUM_CTX == 1) begin
         p_eff_ctx[p] = '0;
@@ -165,6 +186,104 @@ module ctx_mem_pool #(
           p_local_addr[p] = 11'd0;
         end
       endcase
+    end
+  end
+
+  // ---------------------------------------------------------------------------
+  // Slice-Parallel Group Lane Decode & Per-Slice Port Views
+  //   sv_*[s][p] is what slice s's arbiter sees from arbitration port p: the
+  //   port's own request for ordinary ports, lane s for p == GRP_PORT.
+  // ---------------------------------------------------------------------------
+  function automatic bit grp_pre_slice();
+    for (int p = 0; p < NUM_PORTS; p++) begin
+      if (p == GRP_PORT) return PRE_SLICE_PORT_MASK[p];
+    end
+    return 1'b0;
+  endfunction
+  localparam bit GRP_EN  = (GRP_PORT >= 0) && (GRP_PORT < NUM_PORTS) && (NUM_PORTS > 1);
+  localparam bit GRP_PRE = GRP_EN && grp_pre_slice();
+
+  logic [CTX_W-1:0]  g_eff_ctx  [0:3];
+  logic              g_ctx_ok   [0:3];
+  logic              g_hit      [0:3];
+  logic              g_lane_req [0:3];
+  logic [10:0]       g_laddr    [0:3];
+
+  always_comb begin
+    for (int g = 0; g < 4; g++) begin
+      logic [CTX_W-1:0] g_ctx;
+      logic [3:0]       g_bank;
+      logic [5:0]       g_poly;
+      logic [4:0]       g_word;
+      g_ctx  = grp_ctx_id  [g*CTX_W +: CTX_W];
+      g_bank = grp_bank_id [g*4     +: 4];
+      g_poly = grp_poly_idx[g*6     +: 6];
+      g_word = grp_word_idx[g*5     +: 5];
+
+      if (NUM_CTX == 1) begin
+        g_eff_ctx[g] = '0;
+        g_ctx_ok[g]  = (g_ctx == '0);
+      end else begin
+        g_eff_ctx[g] = g_ctx;
+        g_ctx_ok[g]  = ({1'b0, g_ctx} < NUM_CTX[CTX_W:0]);
+      end
+
+      case (g)
+        0:       g_hit[g] = g_ctx_ok[g] && (g_bank == BANK_MAT_A);
+        1:       g_hit[g] = g_ctx_ok[g] && ((g_bank == BANK_Y_PING) || (g_bank == BANK_Y_PONG));
+        2:       g_hit[g] = g_ctx_ok[g] && ((g_bank == BANK_W_PING) || (g_bank == BANK_W_PONG));
+        default: g_hit[g] = g_ctx_ok[g] && ((g_bank == BANK_KEYS) || (g_bank == BANK_SCRATCH) ||
+                                            (g_bank == BANK_META));
+      endcase
+
+      // Pre-sliced group lanes are trusted to target their own slice
+      if (GRP_PRE) begin
+        g_lane_req[g] = grp_req_valid[g];
+      end else begin
+        g_lane_req[g] = grp_req_valid[g] && g_hit[g];
+      end
+
+      case (g_bank)
+        BANK_MAT_A:   g_laddr[g] = {g_poly, g_word};
+        BANK_Y_PING:  g_laddr[g] = {2'b00, 1'b0, g_poly[2:0], g_word};
+        BANK_Y_PONG:  g_laddr[g] = {2'b00, 1'b1, g_poly[2:0], g_word};
+        BANK_W_PING:  g_laddr[g] = {2'b00, 1'b0, g_poly[2:0], g_word};
+        BANK_W_PONG:  g_laddr[g] = {2'b00, 1'b1, g_poly[2:0], g_word};
+        BANK_KEYS:    g_laddr[g] = {1'b0, g_poly[4:0], g_word};
+        BANK_SCRATCH: g_laddr[g] = {1'b1, g_poly[4:0], g_word};
+        BANK_META:    g_laddr[g] = {3'b111, g_poly[2:0], g_word};
+        default:      g_laddr[g] = 11'd0;
+      endcase
+    end
+  end
+
+  logic              sv_req   [0:3][0:NUM_PORTS-1];
+  logic [CTX_W-1:0]  sv_ctx   [0:3][0:NUM_PORTS-1];
+  logic              sv_we    [0:3][0:NUM_PORTS-1];
+  logic [4:0]        sv_word  [0:3][0:NUM_PORTS-1];
+  logic [10:0]       sv_laddr [0:3][0:NUM_PORTS-1];
+  logic [2:0]        sv_plo3  [0:3][0:NUM_PORTS-1];
+
+  always_comb begin
+    for (int sl = 0; sl < 4; sl++) begin
+      for (int p = 0; p < NUM_PORTS; p++) begin
+        if (p == GRP_PORT) begin
+          sv_req[sl][p]   = g_lane_req[sl];
+          sv_ctx[sl][p]   = g_eff_ctx[sl];
+          sv_we[sl][p]    = grp_we[sl];
+          sv_word[sl][p]  = g_laddr[sl][4:0];
+          sv_laddr[sl][p] = g_laddr[sl];
+          sv_plo3[sl][p]  = g_laddr[sl][7:5];
+        end else begin
+          sv_req[sl][p]   = PRE_SLICE_PORT_MASK[p] ? port_slice_vld_i[p*4 + sl]
+                                                   : (mem_req_valid[p] && p_slice_hit[p][sl]);
+          sv_ctx[sl][p]   = p_eff_ctx[p];
+          sv_we[sl][p]    = mem_we[p];
+          sv_word[sl][p]  = p_word_idx[p];
+          sv_laddr[sl][p] = p_local_addr[p];
+          sv_plo3[sl][p]  = p_poly_idx[p][2:0];
+        end
+      end
     end
   end
 
@@ -298,6 +417,13 @@ module ctx_mem_pool #(
             _unused_sp_arb ^= (^{grant_oh[c][s], cs_hit[c][s]});
           end
         end
+        // Slice-parallel group port views are only used by multi-port arbiters
+        for (int s = 0; s < 4; s++) begin
+          for (int p = 0; p < NUM_PORTS; p++) begin
+            _unused_sp_arb ^= (^{sv_req[s][p], sv_ctx[s][p], sv_we[s][p], sv_word[s][p],
+                                 sv_laddr[s][p], sv_plo3[s][p]});
+          end
+        end
       end
       /* verilator lint_on UNUSED */
 
@@ -401,16 +527,9 @@ module ctx_mem_pool #(
             always_comb begin
               r8_c = 8'd0;
               for (int p = 0; p < NUM_PORTS; p++) begin
-                if (PRE_SLICE_PORT_MASK[p]) begin
-                  r8_c[p] = PORT_SLICE_MASK[p*4 + g_s] &&
-                            port_slice_vld_i[p*4 + g_s] &&
-                            ((NUM_CTX == 1) || (int'(p_eff_ctx[p]) == g_c));
-                end else begin
-                  r8_c[p] = PORT_SLICE_MASK[p*4 + g_s] &&
-                            mem_req_valid[p] &&
-                            p_slice_hit[p][g_s] &&
-                            ((NUM_CTX == 1) || (int'(p_eff_ctx[p]) == g_c));
-                end
+                r8_c[p] = PORT_SLICE_MASK[p*4 + g_s] &&
+                          sv_req[g_s][p] &&
+                          ((NUM_CTX == 1) || (int'(sv_ctx[g_s][p]) == g_c));
               end
               r5_act = 5'd0;
               if (N_ACT > 0) r5_act[0] = r8_c[ACT_P0];
@@ -605,7 +724,7 @@ module ctx_mem_pool #(
               logic [2:0] ksm_hi3_w [0:NUM_PORTS-1];
               always_comb begin
                 for (int i = 0; i < NUM_PORTS; i++) begin
-                  ksm_hi3_w[i] = p_local_addr[i][10:8];
+                  ksm_hi3_w[i] = sv_laddr[3][i][10:8];
                 end
               end
               if (NUM_PORTS > 4) begin : gen_p4_lo3
@@ -614,10 +733,10 @@ module ctx_mem_pool #(
 `endif
                 logic [2:0] ksm_lo3_p4_w;
                 always_comb begin
-                  ksm_lo3_p4_w = p_poly_idx[4][2:0];
+                  ksm_lo3_p4_w = sv_plo3[3][4];
                   for (int i = 0; i < 8; i++) begin
                     if (i < NUM_PORTS) begin
-                      ahi8_ksm[i] = {ksm_hi3_w[i], (i == 4) ? ksm_lo3_p4_w : p_poly_idx[i][2:0]};
+                      ahi8_ksm[i] = {ksm_hi3_w[i], (i == 4) ? ksm_lo3_p4_w : sv_plo3[3][i]};
                     end else begin
                       ahi8_ksm[i] = 6'd0;
                     end
@@ -626,14 +745,14 @@ module ctx_mem_pool #(
               end else begin : gen_no_p4_lo3
                 always_comb begin
                   for (int i = 0; i < 8; i++) begin
-                    ahi8_ksm[i] = (i < NUM_PORTS) ? {ksm_hi3_w[i], p_poly_idx[i][2:0]} : 6'd0;
+                    ahi8_ksm[i] = (i < NUM_PORTS) ? {ksm_hi3_w[i], sv_plo3[3][i]} : 6'd0;
                   end
                 end
               end
             end else begin : gen_noksm_hi3
               always_comb begin
                 for (int i = 0; i < 8; i++) begin
-                  ahi8_ksm[i] = (i < NUM_PORTS) ? p_local_addr[i][10:5] : 6'd0;
+                  ahi8_ksm[i] = (i < NUM_PORTS) ? sv_laddr[g_s][i][10:5] : 6'd0;
                 end
               end
             end
@@ -653,9 +772,9 @@ module ctx_mem_pool #(
                 we8 = 8'd0;
                 for (int i = 0; i < 8; i++) begin
                   if (i < NUM_PORTS) begin
-                    alo8[i] = p_word_idx[i];
+                    alo8[i] = sv_word[g_s][i];
                     ahi8[i] = ahi8_ksm[i];
-                    we8[i]  = g8_ctrl[i] & PORT_WR_SLICE_MASK[i*4 + g_s] & mem_we[i];
+                    we8[i]  = g8_ctrl[i] & PORT_WR_SLICE_MASK[i*4 + g_s] & sv_we[g_s][i];
                   end else begin
                     alo8[i] = 5'd0;
                     ahi8[i] = 6'd0;
@@ -700,9 +819,9 @@ module ctx_mem_pool #(
               always_comb begin
                 for (int i = 0; i < 8; i++) begin
                   if ((i < NUM_PORTS) && SLICE_REQ_MASK[i]) begin
-                    addr8_mux[i] = {ahi8_ksm[i], p_word_idx[i]};
+                    addr8_mux[i] = {ahi8_ksm[i], sv_word[g_s][i]};
                     // ENARDEN = |r8_c gates writes when idle; win_id only selects a requesting port
-                    we_eff_s[i]  = PORT_WR_SLICE_MASK[i*4 + g_s] & mem_we[i];
+                    we_eff_s[i]  = PORT_WR_SLICE_MASK[i*4 + g_s] & sv_we[g_s][i];
                   end else begin
                     addr8_mux[i] = 11'd0;
                     we_eff_s[i]  = 1'b0;
@@ -752,9 +871,9 @@ module ctx_mem_pool #(
               always_comb begin
                 for (int i = 0; i < 8; i++) begin
                   if ((i < NUM_PORTS) && SLICE_REQ_MASK[i]) begin
-                    addr8_ksm[i]   = {ahi8_ksm[i], p_word_idx[i]};
-                    we_eff_lo_b[i] = PORT_WR_SLICE_MASK[i*4 + 3]    & mem_we[i];
-                    we_eff_hi[i]   = PORT_WR_HI_SLICE_MASK[i*4 + 3] & mem_we[i];
+                    addr8_ksm[i]   = {ahi8_ksm[i], sv_word[3][i]};
+                    we_eff_lo_b[i] = PORT_WR_SLICE_MASK[i*4 + 3]    & sv_we[3][i];
+                    we_eff_hi[i]   = PORT_WR_HI_SLICE_MASK[i*4 + 3] & sv_we[3][i];
                   end else begin
                     addr8_ksm[i]   = 11'd0;
                     we_eff_lo_b[i] = 1'b0;
@@ -1202,6 +1321,19 @@ module ctx_mem_pool #(
       end else begin : gen_wide_arb
         logic [NUM_PORTS-1:0] rr_mask_q [0:NUM_CTX-1][0:3];
 
+        // Generic arbiter muxes full local addresses (sv_laddr) only
+        /* verilator lint_off UNUSED */
+        logic _unused_wide_sv;
+        always_comb begin
+          _unused_wide_sv = 1'b0;
+          for (int s = 0; s < 4; s++) begin
+            for (int p = 0; p < NUM_PORTS; p++) begin
+              _unused_wide_sv ^= (^{sv_word[s][p], sv_plo3[s][p]});
+            end
+          end
+        end
+        /* verilator lint_on UNUSED */
+
         always_ff @(posedge clk_sys) begin
           if (!rst_n) begin
             for (int c = 0; c < NUM_CTX; c++) begin
@@ -1236,16 +1368,9 @@ module ctx_mem_pool #(
               logic [NUM_PORTS-1:0] req_masked, grant_masked, grant_unmasked;
 
               for (int p = 0; p < NUM_PORTS; p++) begin
-                if (PRE_SLICE_PORT_MASK[p]) begin
-                  req_vec[p] = PORT_SLICE_MASK[p*4 + s] &&
-                               port_slice_vld_i[p*4 + s] &&
-                               ((NUM_CTX == 1) || (int'(p_eff_ctx[p]) == c));
-                end else begin
-                  req_vec[p] = PORT_SLICE_MASK[p*4 + s] &&
-                               mem_req_valid[p] &&
-                               p_slice_hit[p][s] &&
-                               ((NUM_CTX == 1) || (int'(p_eff_ctx[p]) == c));
-                end
+                req_vec[p] = PORT_SLICE_MASK[p*4 + s] &&
+                             sv_req[s][p] &&
+                             ((NUM_CTX == 1) || (int'(sv_ctx[s][p]) == c));
               end
 
               req_masked     = req_vec & rr_mask_q[c][s];
@@ -1267,12 +1392,12 @@ module ctx_mem_pool #(
                 logic p_wr_g, p_wd_g, p_wd_hi_g;
                 p_wd_g         = g_vec[p] & PORT_WR_SLICE_MASK[p*4 + s];
                 p_wd_hi_g      = g_vec[p] & PORT_WR_HI_SLICE_MASK[p*4 + s];
-                p_wr_g         = p_wd_g & mem_we[p];
+                p_wr_g         = p_wd_g & sv_we[s][p];
                 cs_we[c][s]    |= p_wr_g;
                 if (s == 3) begin
-                  cs_we_ksm_hi[c] |= (p_wd_hi_g & mem_we[p]);
+                  cs_we_ksm_hi[c] |= (p_wd_hi_g & sv_we[s][p]);
                 end
-                cs_addr[c][s]  |= ({11{g_vec[p]}} & p_local_addr[p]);
+                cs_addr[c][s]  |= ({11{g_vec[p]}} & sv_laddr[s][p]);
                 if (WORD_W > 64) begin
                   cs_wdata[c][s][63:0]        |= ({64{p_wd_g}} & p_wdata[p][63:0]);
                   cs_wdata[c][s][WORD_W-1:64] |= ({(WORD_W-64){p_wd_hi_g}} & p_wdata[p][WORD_W-1:64]);
@@ -1299,7 +1424,9 @@ module ctx_mem_pool #(
   // Ready generation: 1 when idle or invalid-addr (safe sink) or granted on slice
   always_comb begin
     for (int p = 0; p < NUM_PORTS; p++) begin
-      if (TRUSTED_PORT_MASK[p] && PRE_SLICE_PORT_MASK[p]) begin
+      if (p == GRP_PORT) begin
+        mem_req_ready[p] = 1'b1; // group port is driven through grp_* lanes only
+      end else if (TRUSTED_PORT_MASK[p] && PRE_SLICE_PORT_MASK[p]) begin
         mem_req_ready[p] = !mem_req_valid[p] || p_granted[p];
       end else if (!mem_req_valid[p] || !p_addr_ok[p]) begin
         mem_req_ready[p] = 1'b1;
@@ -1376,7 +1503,7 @@ module ctx_mem_pool #(
         end
 
         // Stage 1 capture (aligned with BRAM synchronous read)
-        if (s1_soft_clr) begin
+        if (s1_soft_clr || (p == GRP_PORT)) begin
           s1_valid_q[p]  <= 1'b0;
           s1_inv_rd_q[p] <= 1'b0;
         end else if (p_granted[p] && !mem_we[p]) begin
@@ -1431,6 +1558,97 @@ module ctx_mem_pool #(
     end
   end
   /* verilator lint_on UNUSED */
+
+  // ---------------------------------------------------------------------------
+  // Slice-Parallel Group Lanes: Ready & Deterministic 2-Cycle Read Pipeline
+  //   Lane s only ever reads slice s, so no slice mux sits before s2 (only the
+  //   ctx mux when NUM_CTX > 1).
+  // ---------------------------------------------------------------------------
+  generate
+    if (GRP_EN) begin : gen_grp_lanes
+      logic             g_granted  [0:3];
+      logic             g_s1_vld_q [0:3];
+      logic             g_s1_inv_q [0:3];
+      logic [CTX_W-1:0] g_s1_ctx_q [0:3];
+      logic             g_s2_vld_q [0:3];
+      logic [WORD_W-1:0] g_s2_rdata_q [0:3];
+
+      always_comb begin
+        for (int g = 0; g < 4; g++) begin
+          g_granted[g] = 1'b0;
+          for (int c = 0; c < NUM_CTX; c++) begin
+            g_granted[g] = g_granted[g] | grant_oh[c][g][GRP_PORT];
+          end
+          if (GRP_PRE) begin
+            grp_req_ready[g] = !grp_req_valid[g] || g_granted[g];
+          end else begin
+            grp_req_ready[g] = !grp_req_valid[g] || !g_hit[g] || g_granted[g];
+          end
+        end
+      end
+
+      always_ff @(posedge clk_sys) begin
+        if (!rst_n) begin
+          for (int g = 0; g < 4; g++) begin
+            g_s1_vld_q[g] <= 1'b0;
+            g_s1_inv_q[g] <= 1'b0;
+            g_s2_vld_q[g] <= 1'b0;
+          end
+        end else begin
+          for (int g = 0; g < 4; g++) begin
+            logic s1_clr, s2_clr;
+            if (NUM_CTX == 1) begin
+              s1_clr = soft_reset[0];
+              s2_clr = soft_reset[0];
+            end else begin
+              s1_clr = g_ctx_ok[g] ? soft_reset[g_eff_ctx[g]] : (|soft_reset);
+              s2_clr = g_s1_vld_q[g] ? soft_reset[g_s1_ctx_q[g]] : (g_s1_inv_q[g] && (|soft_reset));
+            end
+            if (s1_clr) begin
+              g_s1_vld_q[g] <= 1'b0;
+              g_s1_inv_q[g] <= 1'b0;
+            end else begin
+              g_s1_vld_q[g] <= g_granted[g] && !grp_we[g];
+              g_s1_inv_q[g] <= !GRP_PRE && grp_req_valid[g] && !g_hit[g] && !grp_we[g];
+            end
+            g_s2_vld_q[g] <= s2_clr ? 1'b0 : (g_s1_vld_q[g] || g_s1_inv_q[g]);
+          end
+        end
+      end
+
+      always_ff @(posedge clk_sys) begin
+        for (int g = 0; g < 4; g++) begin
+          logic [CTX_W-1:0] eff_c;
+          if (g_granted[g] && !grp_we[g]) begin
+            g_s1_ctx_q[g] <= g_eff_ctx[g];
+          end
+          eff_c = (NUM_CTX == 1) ? {CTX_W{1'b0}} : g_s1_ctx_q[g];
+          g_s2_rdata_q[g] <= g_s1_inv_q[g] ? {WORD_W{1'b0}} : cs_dout[eff_c][g];
+        end
+      end
+
+      always_comb begin
+        for (int g = 0; g < 4; g++) begin
+          grp_rvalid[g]                 = g_s2_vld_q[g];
+          grp_rdata[g*WORD_W +: WORD_W] = g_s2_rdata_q[g];
+        end
+      end
+    end else begin : gen_no_grp_lanes
+      /* verilator lint_off UNUSED */
+      logic _unused_grp;
+      always_comb begin
+        _unused_grp = ^{grp_req_valid, grp_we, grp_ctx_id, grp_bank_id, grp_poly_idx,
+                        grp_word_idx, grp_wdata};
+        for (int g = 0; g < 4; g++) begin
+          _unused_grp ^= g_lane_req[g] ^ g_hit[g] ^ (^g_eff_ctx[g]) ^ (^g_laddr[g]);
+        end
+      end
+      /* verilator lint_on UNUSED */
+      assign grp_req_ready = 4'hF;
+      assign grp_rvalid    = 4'h0;
+      assign grp_rdata     = {(4*WORD_W){1'b0}};
+    end
+  endgenerate
 
   // ---------------------------------------------------------------------------
   // 256-bit Matrix-A rho_tag Cache Directory (Per-Context, Zero-Cycle Hit)

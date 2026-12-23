@@ -149,8 +149,11 @@ module ctx_sequencer #(
   localparam logic [3:0] NTT_OP_INV         = 4'd1;
 
   localparam logic [3:0] PWM_OP_MUL         = 4'd0;
-  localparam logic [3:0] PWM_OP_MAC         = 4'd1;
   localparam logic [3:0] PWM_OP_MSUB_SH13   = 4'd3;
+  // S2_06 Rank 3.2: one command per matrix row, w[i] = sum_{j<l} A[i][j] o y[j]
+  // (A row base src_a_poly = i*l, y base src_b_poly = 0, l from cmd_sec_lvl);
+  // pwm_8lane accumulates the row locally and writes W[i] exactly once.
+  localparam logic [3:0] PWM_OP_ROW_MAC     = 4'd5;
 
   localparam logic [3:0] K0_OP_REJ_NTT      = 4'd0;
 
@@ -659,21 +662,21 @@ module ctx_sequencer #(
     pwm_cmd_dst_poly   = 6'd0;
 
     if (pwm_sel_owner == OWNER_S0) begin
-      pwm_cmd_engine_op  = (s0_j_q == 4'd0) ? PWM_OP_MUL : PWM_OP_MAC;
+      pwm_cmd_engine_op  = PWM_OP_ROW_MAC;
       pwm_cmd_src_a_bank = BANK_MAT_A;
       pwm_cmd_src_a_poly = s0_mat_a_poly_q;
       pwm_cmd_src_b_bank = s0_y_bank;
-      pwm_cmd_src_b_poly = {2'b00, s0_j_q};
+      pwm_cmd_src_b_poly = 6'd0;
       pwm_cmd_dst_bank   = s0_w_bank;
       pwm_cmd_dst_poly   = {2'b00, s0_i_q};
     end else begin
       case (state_q)
         ST_KG_MATMUL, ST_VF_MATMUL: begin
-          pwm_cmd_engine_op  = (idx_j_q == 4'd0) ? PWM_OP_MUL : PWM_OP_MAC;
+          pwm_cmd_engine_op  = PWM_OP_ROW_MAC;
           pwm_cmd_src_a_bank = BANK_MAT_A;
           pwm_cmd_src_a_poly = mat_a_poly_q;
           pwm_cmd_src_b_bank = BANK_Y_PING;
-          pwm_cmd_src_b_poly = {2'b00, idx_j_q};
+          pwm_cmd_src_b_poly = 6'd0;
           pwm_cmd_dst_bank   = BANK_W_PING;
           pwm_cmd_dst_poly   = {2'b00, idx_i_q};
         end
@@ -689,11 +692,11 @@ module ctx_sequencer #(
         ST_SG_RUN: begin
           case (s1_state_q)
             S1_FINISH_S0: begin
-              pwm_cmd_engine_op  = (s1_fin_j_q == 4'd0) ? PWM_OP_MUL : PWM_OP_MAC;
+              pwm_cmd_engine_op  = PWM_OP_ROW_MAC;
               pwm_cmd_src_a_bank = BANK_MAT_A;
               pwm_cmd_src_a_poly = s1_fin_mata_q;
               pwm_cmd_src_b_bank = s1_y_bank;
-              pwm_cmd_src_b_poly = {2'b00, s1_fin_j_q};
+              pwm_cmd_src_b_poly = 6'd0;
               pwm_cmd_dst_bank   = s1_w_bank;
               pwm_cmd_dst_poly   = {2'b00, s1_fin_i_q};
             end
@@ -1074,19 +1077,16 @@ module ctx_sequencer #(
           end
         end
         S0_MATMUL: begin
+          // One PWM_OP_ROW_MAC per row i (A row base advances by l)
           if (s0_pwm_done) begin
-            s0_post_mata = s0_mat_a_poly_q + 6'd1;
-            if (s0_j_q == (cfg_l - 4'd1)) begin
-              s0_post_j = 4'd0;
-              if (s0_i_q == (cfg_k - 4'd1)) begin
-                s0_post_i     = 4'd0;
-                s0_post_mata  = 6'd0;
-                s0_post_state = S0_INTT_W;
-              end else begin
-                s0_post_i = s0_i_q + 4'd1;
-              end
+            s0_post_mata = s0_mat_a_poly_q + {2'b00, cfg_l};
+            s0_post_j    = 4'd0;
+            if (s0_i_q == (cfg_k - 4'd1)) begin
+              s0_post_i     = 4'd0;
+              s0_post_mata  = 6'd0;
+              s0_post_state = S0_INTT_W;
             end else begin
-              s0_post_j = s0_j_q + 4'd1;
+              s0_post_i = s0_i_q + 4'd1;
             end
           end
         end
@@ -1498,19 +1498,16 @@ module ctx_sequencer #(
         end
 
         ST_KG_MATMUL: begin
+          // One PWM_OP_ROW_MAC per row i (A row base advances by l)
           if (s1_pwm_done) begin
-            mat_a_poly_q <= mat_a_poly_q + 6'd1;
-            if (idx_j_q == (cfg_l - 4'd1)) begin
-              idx_j_q <= 4'd0;
-              if (idx_i_q == (cfg_k - 4'd1)) begin
-                idx_i_q      <= 4'd0;
-                mat_a_poly_q <= 6'd0;
-                state_q      <= ST_KG_INTT_AS1;
-              end else begin
-                idx_i_q <= idx_i_q + 4'd1;
-              end
+            mat_a_poly_q <= mat_a_poly_q + {2'b00, cfg_l};
+            idx_j_q      <= 4'd0;
+            if (idx_i_q == (cfg_k - 4'd1)) begin
+              idx_i_q      <= 4'd0;
+              mat_a_poly_q <= 6'd0;
+              state_q      <= ST_KG_INTT_AS1;
             end else begin
-              idx_j_q <= idx_j_q + 4'd1;
+              idx_i_q <= idx_i_q + 4'd1;
             end
           end
         end
@@ -1587,19 +1584,16 @@ module ctx_sequencer #(
         end
 
         ST_VF_MATMUL: begin
+          // One PWM_OP_ROW_MAC per row i (A row base advances by l)
           if (s1_pwm_done) begin
-            mat_a_poly_q <= mat_a_poly_q + 6'd1;
-            if (idx_j_q == (cfg_l - 4'd1)) begin
-              idx_j_q <= 4'd0;
-              if (idx_i_q == (cfg_k - 4'd1)) begin
-                idx_i_q      <= 4'd0;
-                mat_a_poly_q <= 6'd0;
-                state_q      <= ST_VF_SAMPLE_C;
-              end else begin
-                idx_i_q <= idx_i_q + 4'd1;
-              end
+            mat_a_poly_q <= mat_a_poly_q + {2'b00, cfg_l};
+            idx_j_q      <= 4'd0;
+            if (idx_i_q == (cfg_k - 4'd1)) begin
+              idx_i_q      <= 4'd0;
+              mat_a_poly_q <= 6'd0;
+              state_q      <= ST_VF_SAMPLE_C;
             end else begin
-              idx_j_q <= idx_j_q + 4'd1;
+              idx_i_q <= idx_i_q + 4'd1;
             end
           end
         end
@@ -1887,19 +1881,16 @@ module ctx_sequencer #(
                   end
                 end
                 S0_MATMUL: begin
+                  // One PWM_OP_ROW_MAC per row i (A row base advances by l)
                   if (s1_pwm_done) begin
-                    s1_fin_mata_q <= s1_fin_mata_q + 6'd1;
-                    if (s1_fin_j_q == (cfg_l - 4'd1)) begin
-                      s1_fin_j_q <= 4'd0;
-                      if (s1_fin_i_q == (cfg_k - 4'd1)) begin
-                        s1_fin_i_q    <= 4'd0;
-                        s1_fin_mata_q <= 6'd0;
-                        s1_fin_step_q <= S0_INTT_W;
-                      end else begin
-                        s1_fin_i_q <= s1_fin_i_q + 4'd1;
-                      end
+                    s1_fin_mata_q <= s1_fin_mata_q + {2'b00, cfg_l};
+                    s1_fin_j_q    <= 4'd0;
+                    if (s1_fin_i_q == (cfg_k - 4'd1)) begin
+                      s1_fin_i_q    <= 4'd0;
+                      s1_fin_mata_q <= 6'd0;
+                      s1_fin_step_q <= S0_INTT_W;
                     end else begin
-                      s1_fin_j_q <= s1_fin_j_q + 4'd1;
+                      s1_fin_i_q <= s1_fin_i_q + 4'd1;
                     end
                   end
                 end

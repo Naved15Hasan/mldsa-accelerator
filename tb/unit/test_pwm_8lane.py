@@ -10,6 +10,11 @@ Verifies:
      read latency + stateless multi-context ctx_id interleaving.
   4. Boundary/edge arithmetic cases (0, q-1, 2^23 threshold in sh13).
   5. Static <= 16 DSP48E1 and 0 BRAM36 budget + CTX_W=3 multi-context lint.
+  6. S2_06 Rank 3.2: PWM_OP_ROW_MAC (row-local w[i] accumulation, one W write per
+     row) in single-port mode, plus the slice-parallel NUM_MEM_PORTS=4 build
+     (tb/unit/tb_pwm_8lane_4p_wrap.sv + tb/unit/cocotb_pwm_8lane_4p.py): unit
+     vectors, full KeyGen/Sign/Verify matrix products for ML-DSA-44/65/87, the
+     ML-DSA-65 MATMUL <= 1,150-cycle budget, per-port stalls and ctx interleave.
 """
 
 from __future__ import annotations
@@ -41,6 +46,7 @@ PWM_OP_MAC = 1
 PWM_OP_MSUB = 2
 PWM_OP_MSUB_SH13 = 3
 PWM_OP_MUL_SH13 = 4
+PWM_OP_ROW_MAC = 5
 
 
 def _load_words184_hex(path: Path) -> List[int]:
@@ -499,6 +505,50 @@ async def cocotb_test_edge_cases(dut):
     await mem_task
 
 
+@cocotb.test()
+async def cocotb_test_row_mac_single_port(dut):
+    """PWM_OP_ROW_MAC on the shared single port: full Sign A*y rows (ML-DSA-65) with and without stalls."""
+    cocotb.start_soon(Clock(dut.clk_sys, 6.666, units="ns").start())
+    await _reset_dut(dut)
+
+    p = ref.get_params("ML-DSA-65")
+    sg_dir = DUMPS_DIR / "mldsa65" / "sign"
+    sg_meta = json.loads((sg_dir / "meta.json").read_text(encoding="utf-8"))
+    sk = _find_siggen_sk(sg_meta["tcId"])
+    rho, _, _, _, _, _ = ref.sk_decode(sk, p, strict=True)
+    a_hat = ref.expand_a(rho, p)
+    trace: Dict = {}
+    ref.sign_internal(sk, _load_bytes_hex(sg_dir / "mu.hex"), _load_bytes_hex(sg_dir / "rnd.hex"), p, trace=trace)
+    att = trace["attempts"][-1]
+
+    for stall_prob, rows in ((0.0, (0, 1)), (0.35, (p.k - 1,))):
+        mem_model = PolyMemModel(dut, stall_prob=stall_prob, seed=3206)
+        mem_task = cocotb.start_soon(mem_model.run())
+        for i in rows:
+            for j in range(p.l):
+                mem_model.load_poly(0, 0, i * p.l + j, ref.poly_to_words184(a_hat[i][j]))
+                mem_model.load_poly(0, 1, j, ref.poly_to_words184(att["y_hat"][j]))
+            # ROW_MAC streams A[i*l .. i*l+l-1] and B[0 .. l-1]; the stale dst
+            # contents (y_hat[1]) must not leak into the row accumulator.
+            got_w, cyc = await _run_op(
+                dut, mem_model, PWM_OP_ROW_MAC,
+                ref.poly_to_words184(a_hat[i][0]), ref.poly_to_words184(att["y_hat"][0]),
+                dst_init_words=ref.poly_to_words184(att["y_hat"][1]),
+                src_a_bank=0, src_a_poly=i * p.l,
+                src_b_bank=1, src_b_poly=0,
+                dst_bank=3, dst_poly=i, sec_lvl=1,
+            )
+            assert got_w == ref.poly_to_words184(att["ay_hat"][i]), f"single-port ROW_MAC row {i} mismatch"
+            if i == 0:
+                assert got_w == _load_words184_hex(sg_dir / "attempt_last" / "ay_0_ntt_words.hex")
+            if stall_prob == 0.0:
+                # 2 reads/word x 32 words x l polys + 32 writes on one port
+                assert cyc <= 64 * p.l + 50, f"single-port ROW_MAC took {cyc} cyc"
+        dut._log.info(f"[pwm_unit] single-port ROW_MAC (stall={stall_prob}) last row {cyc} cyc — BIT-EXACT PASS")
+        mem_model.stop()
+        await mem_task
+
+
 def test_pwm_8lane_dsp_and_bram_budget():
     """Verify static DSP48E1 allocation is 16 (8 lanes x 2 DSP48E1) and 0 BRAM36."""
     mul_src = (REPO_ROOT / "rtl" / "math" / "pwm_8lane_mul_modq.sv").read_text(encoding="utf-8")
@@ -663,7 +713,95 @@ def test_pwm_8lane_sim():
     run_cmd = [str(sim_build / "pwm_8lane")]
     if dump_wave:
         run_cmd += ["--trace", "--trace-file", str(sim_build / "pwm_8lane.vcd")]
+    # A sim that aborts before cocotb starts exits 0 without writing results:
+    # never let a stale results.xml from an earlier run stand in for it.
+    (sim_build / "results.xml").unlink(missing_ok=True)
     subprocess.run(run_cmd, check=True, env=env, cwd=REPO_ROOT)
 
     results_xml = (sim_build / "results.xml").read_text(encoding="utf-8")
     assert "failure" not in results_xml and "error" not in results_xml, results_xml
+
+
+def test_pwm_8lane_4p_lint():
+    """Zero-warning lint of the slice-parallel build (NUM_MEM_PORTS=4, mcsa_core masks) incl. CTX_W=3."""
+    base = [
+        "verilator", "--lint-only", "-Wall", "-Wno-DECLFILENAME", "--sv",
+        f"-I{REPO_ROOT / 'rtl' / 'pkg'}",
+    ]
+    rtl = [
+        str(REPO_ROOT / "rtl" / "pkg" / "mcsa_pkg.sv"),
+        str(REPO_ROOT / "rtl" / "math" / "pwm_8lane_mul_modq.sv"),
+        str(REPO_ROOT / "rtl" / "math" / "pwm_8lane.sv"),
+    ]
+    for ctx_w in ("1", "3"):
+        subprocess.run(
+            base + [f"-GCTX_W={ctx_w}", "-GNUM_MEM_PORTS=4", "-GA_PORT_MASK=4'b1001",
+                    "-GB_PORT_MASK=4'b1110", "-GD_PORT_MASK=4'b0100", "-GW_PORT_MASK=4'b1100",
+                    "--top-module", "pwm_8lane"] + rtl,
+            check=True, cwd=REPO_ROOT,
+        )
+    subprocess.run(
+        base + ["--top-module", "tb_pwm_8lane_4p_wrap"] + rtl
+        + [str(REPO_ROOT / "tb" / "unit" / "tb_pwm_8lane_4p_wrap.sv")],
+        check=True, cwd=REPO_ROOT,
+    )
+
+
+def test_pwm_8lane_4p_sim():
+    """Run the slice-parallel (NUM_MEM_PORTS=4) Cocotb + Verilator suite (tb/unit/cocotb_pwm_8lane_4p.py)."""
+    import cocotb.config
+
+    sim_build = REPO_ROOT / "sim_build" / "t04_pwm_4p"
+    sim_build.mkdir(parents=True, exist_ok=True)
+    dump_wave = os.environ.get("DUMP_WAVE", "0") == "1"
+
+    main_cpp = sim_build / "verilator_main.cpp"
+    main_cpp.write_text(_VERILATOR_4038_MAIN, encoding="utf-8")
+
+    sources = [
+        REPO_ROOT / "rtl" / "pkg" / "mcsa_pkg.sv",
+        REPO_ROOT / "rtl" / "math" / "pwm_8lane_mul_modq.sv",
+        REPO_ROOT / "rtl" / "math" / "pwm_8lane.sv",
+        REPO_ROOT / "tb" / "unit" / "tb_pwm_8lane_4p_wrap.sv",
+    ]
+
+    libs_dir = cocotb.config.libs_dir
+    cmd = [
+        "verilator",
+        "-cc",
+        "--exe",
+        "-Mdir", str(sim_build),
+        "-DCOCOTB_SIM=1",
+        "--top-module", "tb_pwm_8lane_4p_wrap",
+        "--vpi",
+        "--public-flat-rw",
+        "--prefix", "Vtop",
+        "-o", "pwm_8lane_4p",
+        "-LDFLAGS", f"-Wl,-rpath,{libs_dir} -L{libs_dir} -lcocotbvpi_verilator",
+        "-Wall", "-Wno-DECLFILENAME", "--sv",
+        f"-I{REPO_ROOT / 'rtl' / 'pkg'}",
+        *(["--trace"] if dump_wave else []),
+        str(main_cpp),
+        *[str(s) for s in sources],
+    ]
+    subprocess.run(cmd, check=True, cwd=sim_build)
+    subprocess.run(
+        ["make", "-j4", "-C", str(sim_build), "-f", "Vtop.mk", f"VM_TRACE={int(dump_wave)}"],
+        check=True,
+    )
+
+    env = os.environ.copy()
+    env["MODULE"] = "tb.unit.cocotb_pwm_8lane_4p"
+    env["PYTHONPATH"] = f"{REPO_ROOT}:{env.get('PYTHONPATH', '')}"
+    env["COCOTB_RESULTS_FILE"] = str(sim_build / "results.xml")
+    run_cmd = [str(sim_build / "pwm_8lane_4p")]
+    if dump_wave:
+        run_cmd += ["--trace", "--trace-file", str(sim_build / "pwm_8lane_4p.vcd")]
+    # A sim that aborts before cocotb starts exits 0 without writing results:
+    # never let a stale results.xml from an earlier run stand in for it.
+    (sim_build / "results.xml").unlink(missing_ok=True)
+    subprocess.run(run_cmd, check=True, env=env, cwd=REPO_ROOT)
+
+    results_xml = (sim_build / "results.xml").read_text(encoding="utf-8")
+    assert "failure" not in results_xml and "error" not in results_xml, results_xml
+    assert results_xml.count("<testcase") == 4, results_xml

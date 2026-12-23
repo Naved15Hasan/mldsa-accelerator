@@ -39,7 +39,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import FallingEdge, First, RisingEdge, Timer
+from cocotb.triggers import RisingEdge, Timer
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
@@ -96,6 +96,7 @@ NTT_OP_INV = 1
 PWM_OP_MUL = 0
 PWM_OP_MAC = 1
 PWM_OP_MSUB_SH13 = 3
+PWM_OP_ROW_MAC = 5  # S2_06: w[i] = sum_{j<l} A[a+j] o B[b+j], one W write per row
 
 K0_OP_REJ_NTT = 0
 
@@ -362,11 +363,14 @@ class BaseEngineStub:
                 self.done_poly_fail.value = 0
                 await Timer(1, units="ps")
                 if int(self.cmd_valid.value) == 0:
-                    await First(
-                        RisingEdge(self.cmd_valid),
-                        RisingEdge(self.dut.soft_reset),
-                        FallingEdge(self.dut.rst_n),
-                    )
+                    # Poll on the shared clock edge instead of a per-signal value
+                    # callback. Waiting on cmd_valid (alone or in a First() with the
+                    # soft_reset/rst_n edges) hangs Verilator 4.038 VPI (vpi_remove_cb
+                    # inside callValueCbs) when two stubs finish in the same cycle
+                    # (e.g. NTT and AUX done together). cmd_valid is a registered
+                    # sequencer output, so sampling it at clk+1ps every cycle is
+                    # cycle-equivalent, and reset is re-checked at the loop top.
+                    await RisingEdge(self.clk)
                     continue
                 ready = 1
             else:
@@ -435,6 +439,14 @@ class NttStub(BaseEngineStub):
 
 class PwmStub(BaseEngineStub):
     async def execute(self, op, lvl, sa_b, sa_p, sb_b, sb_p, d_b, d_p, nonce) -> bool:
+        if op == PWM_OP_ROW_MAC:
+            acc = [0] * ref.N
+            for j in range(ref.get_params(lvl).l):
+                a = await self.mem.read_poly(sa_b, sa_p + j)
+                b = await self.mem.read_poly(sb_b, sb_p + j)
+                acc = ref.poly_add(acc, ref.poly_mul_ntt(a, b))
+            await self.mem.write_poly(d_b, d_p, acc)
+            return False
         a = await self.mem.read_poly(sa_b, sa_p)
         b = await self.mem.read_poly(sb_b, sb_p)
         if op == PWM_OP_MUL:

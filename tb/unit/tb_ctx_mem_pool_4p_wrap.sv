@@ -57,6 +57,13 @@ module tb_ctx_mem_pool_4p_wrap #(
   assign p2_rdata = packed_rdata[2*WORD_W +: WORD_W];
   assign p3_rdata = packed_rdata[3*WORD_W +: WORD_W];
 
+  // Slice-parallel group lanes are unused in this wrapper (GRP_PORT = -1)
+  /* verilator lint_off UNUSED */
+  logic [3:0]          grp_req_ready_nc;
+  logic [4*WORD_W-1:0] grp_rdata_nc;
+  logic [3:0]          grp_rvalid_nc;
+  /* verilator lint_on UNUSED */
+
   ctx_mem_pool #(
     .NUM_CTX     (NUM_CTX),
     .CTX_W       (CTX_W),
@@ -78,6 +85,16 @@ module tb_ctx_mem_pool_4p_wrap #(
     .mem_rdata         (packed_rdata),
     .mem_rvalid        (mem_rvalid),
     .port_slice_vld_i  ('0),
+    .grp_req_valid     (4'h0),
+    .grp_req_ready     (grp_req_ready_nc),
+    .grp_we            (4'h0),
+    .grp_ctx_id        ('0),
+    .grp_bank_id       (16'd0),
+    .grp_poly_idx      (24'd0),
+    .grp_word_idx      (20'd0),
+    .grp_wdata         ('0),
+    .grp_rdata         (grp_rdata_nc),
+    .grp_rvalid        (grp_rvalid_nc),
     .rho_chk_ctx_id    (rho_chk_ctx_id),
     .rho_chk_val       (rho_chk_val),
     .rho_chk_lvl       (rho_chk_lvl),
