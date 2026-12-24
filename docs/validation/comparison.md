@@ -23,6 +23,10 @@ How to read these tables:
 | Truong et al. 2024 [5] | FIPS 204 ipd | Virtex UltraScale+ | 300.0 | 49,753 | 23,477 | 16 | 27.5 | 3,320 | — | 11.1 | 0.55 | avg; A in op |
 | Norga et al. 2026 [6] | FIPS 204 | Zynq UltraScale+ (ZCU102) | 230.0 | 54,942 | 29,309 | 16 | 29.0 | 4,872 | 21 | 21.2 | 1.15 | as reported; A in op |
 | Wu et al. 2024 [8] | pre-FIPS 204 (secondary) | Artix-7 | 114.6 | 20,621 | 8,104 | 16 | 8.0 | 5,251 | 46 | 45.8 | 0.95 | as reported; A n/s |
+| Zhao et al. 2024 [10] | pre-FIPS 204 | Artix-7 (XC7A200T) | 119.0 | 30,304 | 13,559 | 16 | 28.0 | 3,900 | 33 | 32.8 | 0.99 | as reported; A in op |
+| Ni et al. 2026 [11] | pre-FIPS 204 | Artix-7 (XC7A200T) | 212.8 | 20,623 | 13,854 | 8 | 12.0 | 4,200 | 20 | 19.7 | 0.41 | as reported; A in op |
+| Cui et al. 2025 [12] | pre-FIPS 204 (secondary) | Artix-7 | 191.0 | 52,888 | 31,213 | 38 | 11.0 | 4,800 | 25 | 25.1 | 1.33 | as reported; A n/s |
+| Li et al. 2024 [13] | pre-FIPS 204 (secondary) | Artix-7 | 130.0 | 32,320 | 9,734 | 24 | 14.0 | 4,400 | 34 | 33.8 | 1.10 | as reported; A n/s |
 
 ### Sign
 
@@ -36,6 +40,10 @@ How to read these tables:
 | Truong et al. 2024 [5] | FIPS 204 ipd | Virtex UltraScale+ | 300.0 | 49,753 | 23,477 | 16 | 27.5 | 29,219 | — | 97.4 | 10,804 | 4.85 | model @ E[att]; A in op |
 | Norga et al. 2026 [6] | FIPS 204 | Zynq UltraScale+ (ZCU102) | 230.0 | 54,942 | 29,309 | 16 | 29.0 | 24,283 | 106 | 105.6 | — | 5.82 | avg (method n/s); A in op |
 | Wu et al. 2024 [8] | pre-FIPS 204 (secondary) | Artix-7 | 114.6 | 20,621 | 8,104 | 16 | 8.0 | 33,503 | 293 | 292.3 | — | 6.04 | n/s; A n/s |
+| Zhao et al. 2024 [10] | pre-FIPS 204 | Artix-7 (XC7A200T) | 119.0 | 30,304 | 13,559 | 16 | 28.0 | 12,800 | 108 | 107.6 | — | 3.26 | avg (method n/s); A in op |
+| Ni et al. 2026 [11] | pre-FIPS 204 | Artix-7 (XC7A200T) | 212.8 | 20,623 | 13,854 | 8 | 12.0 | 41,400 | 194 | 194.5 | 12,200 | 4.01 | avg (method n/s); A in op |
+| Cui et al. 2025 [12] | pre-FIPS 204 (secondary) | Artix-7 | 191.0 | 52,888 | 31,213 | 38 | 11.0 | 28,800 | 150 | 150.8 | — | 7.94 | avg (method n/s); A n/s |
+| Li et al. 2024 [13] | pre-FIPS 204 (secondary) | Artix-7 | 130.0 | 32,320 | 9,734 | 24 | 14.0 | 30,100 | 232 | 231.5 | 9,800 | 7.48 | avg (method n/s); A n/s |
 
 ### Verify
 
@@ -49,6 +57,10 @@ How to read these tables:
 | Truong et al. 2024 [5] | FIPS 204 ipd | Virtex UltraScale+ | 300.0 | 49,753 | 23,477 | 16 | 27.5 | 4,137 | — | 13.8 | 0.69 | avg; A in op |
 | Norga et al. 2026 [6] | FIPS 204 | Zynq UltraScale+ (ZCU102) | 230.0 | 54,942 | 29,309 | 16 | 29.0 | 6,637 | 29 | 28.9 | 1.59 | as reported; A in op |
 | Wu et al. 2024 [8] | pre-FIPS 204 (secondary) | Artix-7 | 114.6 | 20,621 | 8,104 | 16 | 8.0 | 4,936 | 43 | 43.1 | 0.89 | as reported; A n/s |
+| Zhao et al. 2024 [10] | pre-FIPS 204 | Artix-7 (XC7A200T) | 119.0 | 30,304 | 13,559 | 16 | 28.0 | 4,200 | 35 | 35.3 | 1.07 | as reported; A in op |
+| Ni et al. 2026 [11] | pre-FIPS 204 | Artix-7 (XC7A200T) | 212.8 | 20,623 | 13,854 | 8 | 12.0 | 5,500 | 26 | 25.8 | 0.53 | as reported; A in op |
+| Cui et al. 2025 [12] | pre-FIPS 204 (secondary) | Artix-7 | 191.0 | 52,888 | 31,213 | 38 | 11.0 | 5,200 | 27 | 27.2 | 1.44 | as reported; A n/s |
+| Li et al. 2024 [13] | pre-FIPS 204 (secondary) | Artix-7 | 130.0 | 32,320 | 9,734 | 24 | 14.0 | 5,000 | 38 | 38.5 | 1.24 | as reported; A n/s |
 
 ## ML-DSA-65
 
@@ -64,6 +76,10 @@ How to read these tables:
 | Truong et al. 2024 [5] | FIPS 204 ipd | Virtex UltraScale+ | 300.0 | 49,753 | 23,477 | 16 | 27.5 | 5,330 | — | 17.8 | 0.88 | avg; A in op |
 | Norga et al. 2026 [6] | FIPS 204 | Zynq UltraScale+ (ZCU102) | 230.0 | 54,942 | 29,309 | 16 | 29.0 | 8,291 | 36 | 36.0 | 1.98 | as reported; A in op |
 | Wu et al. 2024 [8] | pre-FIPS 204 (secondary) | Artix-7 | 109.0 | 23,378 | 9,079 | 8 | 20.0 | 7,871 | 72 | 72.2 | 1.68 | as reported; A n/s |
+| Zhao et al. 2024 [10] | pre-FIPS 204 | Artix-7 (XC7A200T) | 119.0 | 30,304 | 13,559 | 16 | 28.0 | 6,500 | 55 | 54.6 | 1.65 | as reported; A in op |
+| Ni et al. 2026 [11] | pre-FIPS 204 | Artix-7 (XC7A200T) | 212.8 | 20,623 | 13,854 | 8 | 12.0 | 6,400 | 30 | 30.1 | 0.62 | as reported; A in op |
+| Cui et al. 2025 [12] | pre-FIPS 204 (secondary) | Artix-7 | 191.0 | 52,888 | 31,213 | 38 | 11.0 | 7,900 | 41 | 41.4 | 2.19 | as reported; A n/s |
+| Li et al. 2024 [13] | pre-FIPS 204 (secondary) | Artix-7 | 130.0 | 32,320 | 9,734 | 24 | 14.0 | 7,300 | 56 | 56.2 | 1.81 | as reported; A n/s |
 
 ### Sign
 
@@ -77,6 +93,10 @@ How to read these tables:
 | Truong et al. 2024 [5] | FIPS 204 ipd | Virtex UltraScale+ | 300.0 | 49,753 | 23,477 | 16 | 27.5 | 46,274 | — | 154.2 | 14,859 | 7.67 | model @ E[att]; A in op |
 | Norga et al. 2026 [6] | FIPS 204 | Zynq UltraScale+ (ZCU102) | 230.0 | 54,942 | 29,309 | 16 | 29.0 | 32,800 | 143 | 142.6 | — | 7.86 | avg (method n/s); A in op |
 | Wu et al. 2024 [8] | pre-FIPS 204 (secondary) | Artix-7 | 109.0 | 23,378 | 9,079 | 8 | 20.0 | 53,577 | 491 | 491.5 | — | 11.48 | n/s; A n/s |
+| Zhao et al. 2024 [10] | pre-FIPS 204 | Artix-7 (XC7A200T) | 119.0 | 30,304 | 13,559 | 16 | 28.0 | 21,400 | 180 | 179.8 | — | 5.45 | avg (method n/s); A in op |
+| Ni et al. 2026 [11] | pre-FIPS 204 | Artix-7 (XC7A200T) | 212.8 | 20,623 | 13,854 | 8 | 12.0 | 68,600 | 322 | 322.4 | 17,800 | 6.65 | avg (method n/s); A in op |
+| Cui et al. 2025 [12] | pre-FIPS 204 (secondary) | Artix-7 | 191.0 | 52,888 | 31,213 | 38 | 11.0 | 48,600 | 254 | 254.5 | — | 13.46 | avg (method n/s); A n/s |
+| Li et al. 2024 [13] | pre-FIPS 204 (secondary) | Artix-7 | 130.0 | 32,320 | 9,734 | 24 | 14.0 | 49,500 | 381 | 380.8 | 14,800 | 12.30 | avg (method n/s); A n/s |
 
 ### Verify
 
@@ -90,6 +110,10 @@ How to read these tables:
 | Truong et al. 2024 [5] | FIPS 204 ipd | Virtex UltraScale+ | 300.0 | 49,753 | 23,477 | 16 | 27.5 | 5,846 | — | 19.5 | 0.97 | avg; A in op |
 | Norga et al. 2026 [6] | FIPS 204 | Zynq UltraScale+ (ZCU102) | 230.0 | 54,942 | 29,309 | 16 | 29.0 | 9,730 | 42 | 42.3 | 2.31 | as reported; A in op |
 | Wu et al. 2024 [8] | pre-FIPS 204 (secondary) | Artix-7 | 109.0 | 23,378 | 9,079 | 8 | 20.0 | 7,610 | 70 | 69.8 | 1.64 | as reported; A n/s |
+| Zhao et al. 2024 [10] | pre-FIPS 204 | Artix-7 (XC7A200T) | 119.0 | 30,304 | 13,559 | 16 | 28.0 | 6,900 | 58 | 58.0 | 1.76 | as reported; A in op |
+| Ni et al. 2026 [11] | pre-FIPS 204 | Artix-7 (XC7A200T) | 212.8 | 20,623 | 13,854 | 8 | 12.0 | 8,200 | 38 | 38.5 | 0.79 | as reported; A in op |
+| Cui et al. 2025 [12] | pre-FIPS 204 (secondary) | Artix-7 | 191.0 | 52,888 | 31,213 | 38 | 11.0 | 8,500 | 44 | 44.5 | 2.35 | as reported; A n/s |
+| Li et al. 2024 [13] | pre-FIPS 204 (secondary) | Artix-7 | 130.0 | 32,320 | 9,734 | 24 | 14.0 | 8,000 | 62 | 61.5 | 1.99 | as reported; A n/s |
 
 ## ML-DSA-87
 
@@ -109,6 +133,10 @@ How to read these tables:
 | Gupta et al. 2023 [7] | pre-FIPS 204 (secondary) | UltraScale+ (Zynq UltraScale+ per Truong et al.) | 391.0 | 13,975 | 6,845 | 35 | 4.0 | 63,200 | 161 | 161.6 | 2.25 | as reported; A n/s |
 | Wu et al. 2024 [8] | pre-FIPS 204 (secondary) | Artix-7 | 114.3 | 28,791 | 11,338 | 24 | 8.0 | 12,483 | 109 | 109.2 | 3.14 | as reported; A n/s |
 | Adams Bridge v3.0 (CHIPS Alliance) 2026 [9] | FIPS 204 | ASIC (no FPGA area published) | — | — | — | — | — | 15,199 | — | — | — | as reported; A n/s |
+| Zhao et al. 2024 [10] | pre-FIPS 204 | Artix-7 (XC7A200T) | 119.0 | 30,304 | 13,559 | 16 | 28.0 | 10,900 | 92 | 91.6 | 2.78 | as reported; A in op |
+| Ni et al. 2026 [11] | pre-FIPS 204 | Artix-7 (XC7A200T) | 212.8 | 20,623 | 13,854 | 8 | 12.0 | 10,600 | 50 | 49.8 | 1.03 | as reported; A in op |
+| Cui et al. 2025 [12] | pre-FIPS 204 (secondary) | Artix-7 | 191.0 | 52,888 | 31,213 | 38 | 11.0 | 11,800 | 62 | 61.8 | 3.27 | as reported; A n/s |
+| Li et al. 2024 [13] | pre-FIPS 204 (secondary) | Artix-7 | 130.0 | 32,320 | 9,734 | 24 | 14.0 | 10,900 | 84 | 83.8 | 2.71 | as reported; A n/s |
 
 ### Sign
 
@@ -126,6 +154,10 @@ How to read these tables:
 | Gupta et al. 2023 [7] | pre-FIPS 204 (secondary) | UltraScale+ (Zynq UltraScale+ per Truong et al.) | 391.0 | 13,975 | 6,845 | 35 | 4.0 | — | — | — | 113,900 | — | best case only; A n/s |
 | Wu et al. 2024 [8] | pre-FIPS 204 (secondary) | Artix-7 | 114.3 | 28,791 | 11,338 | 24 | 8.0 | 72,179 | 632 | 631.5 | — | 18.20 | n/s; A n/s |
 | Adams Bridge v3.0 (CHIPS Alliance) 2026 [9] | FIPS 204 | ASIC (no FPGA area published) | — | — | — | — | — | 115,093 | — | — | 35,012 | — | 4-round measured; A n/s |
+| Zhao et al. 2024 [10] | pre-FIPS 204 | Artix-7 (XC7A200T) | 119.0 | 30,304 | 13,559 | 16 | 28.0 | 27,600 | 232 | 231.9 | 14,900 | 7.03 | avg (method n/s); A in op |
+| Ni et al. 2026 [11] | pre-FIPS 204 | Artix-7 (XC7A200T) | 212.8 | 20,623 | 13,854 | 8 | 12.0 | 82,900 | 389 | 389.6 | 25,600 | 8.03 | avg (method n/s); A in op |
+| Cui et al. 2025 [12] | pre-FIPS 204 (secondary) | Artix-7 | 191.0 | 52,888 | 31,213 | 38 | 11.0 | 54,700 | 286 | 286.4 | — | 15.15 | avg (method n/s); A n/s |
+| Li et al. 2024 [13] | pre-FIPS 204 (secondary) | Artix-7 | 130.0 | 32,320 | 9,734 | 24 | 14.0 | 55,200 | 425 | 424.6 | 20,200 | 13.72 | avg (method n/s); A n/s |
 
 ### Verify
 
@@ -143,6 +175,10 @@ How to read these tables:
 | Gupta et al. 2023 [7] | pre-FIPS 204 (secondary) | UltraScale+ (Zynq UltraScale+ per Truong et al.) | 391.0 | 13,975 | 6,845 | 35 | 4.0 | 67,900 | 173 | 173.7 | 2.42 | as reported; A n/s |
 | Wu et al. 2024 [8] | pre-FIPS 204 (secondary) | Artix-7 | 114.3 | 28,791 | 11,338 | 24 | 8.0 | 11,825 | 103 | 103.5 | 2.97 | as reported; A n/s |
 | Adams Bridge v3.0 (CHIPS Alliance) 2026 [9] | FIPS 204 | ASIC (no FPGA area published) | — | — | — | — | — | 18,252 | — | — | — | as reported; A n/s |
+| Zhao et al. 2024 [10] | pre-FIPS 204 | Artix-7 (XC7A200T) | 119.0 | 30,304 | 13,559 | 16 | 28.0 | 11,500 | 97 | 96.6 | 2.93 | as reported; A in op |
+| Ni et al. 2026 [11] | pre-FIPS 204 | Artix-7 (XC7A200T) | 212.8 | 20,623 | 13,854 | 8 | 12.0 | 12,400 | 58 | 58.3 | 1.20 | as reported; A in op |
+| Cui et al. 2025 [12] | pre-FIPS 204 (secondary) | Artix-7 | 191.0 | 52,888 | 31,213 | 38 | 11.0 | 12,500 | 65 | 65.4 | 3.46 | as reported; A n/s |
+| Li et al. 2024 [13] | pre-FIPS 204 (secondary) | Artix-7 | 130.0 | 32,320 | 9,734 | 24 | 14.0 | 12,700 | 98 | 97.7 | 3.15 | as reported; A n/s |
 
 ## Footnotes
 
@@ -163,6 +199,14 @@ How to read these tables:
 
 [9] **CHIPS Alliance**, "Adams Bridge (Caliptra ML-DSA-87 accelerator) - ML-DSA documentation", open-source IP documentation (docs/AdamsBridge_MLDSA.md), 2026. https://github.com/chipsalliance/adams-bridge. Source: primary (fetched from https://raw.githubusercontent.com/chipsalliance/adams-bridge/main/docs/AdamsBridge_MLDSA.md (2026-12-24)). Spec: FIPS 204, ML-DSA-87 only. Tool: RTL simulation, SRAM_LATENCY = 1. Levels: ML-DSA-87 only. sign definition: v3.0 'Signing (Ave)' is a measured 4-round signature (FIPS 204 average is 3.85); each extra round adds 26,694 cycles (unprotected). expand a: not stated. key unpack: not stated. mu hash: not stated. message input: excluded ('excludes register input loading and output readback'). output pack: readback excluded. io: excluded. cache: not stated. measurement: RTL simulation, core busy rising to falling edge. Values from: 'ML-DSA-87' performance tables (Unprotected / Protected). ASIC IP: shown as cycle-count context only; no LUT.us is computed.
 
+[10] **H. Zhao, C. Zhao, W. Zhu, B. Yang, S. Wei, L. Liu**, "Sparse Polynomial Multiplication-Based High-Performance Hardware Implementation for CRYSTALS-Dilithium", IEEE International Symposium on Hardware Oriented Security and Trust (HOST), pp. 150-159, 2024. https://doi.org/10.1109/HOST55342.2024.10545379. Source: primary text, tables via LightHD (fetched from article text from IEEE Xplore, supplied by the project owner on 2026-12-25 without table images; table values from LightHD Table III row [21]). Spec: CRYSTALS-Dilithium round 3, pre-FIPS 204. Tool: Vivado 2020.2, default strategy; XC7A200T (speed grade not stated) and XCVU7P. Levels: all three at run time. sign definition: average (method of averaging not stated in the text). expand a: included (rows are the ephemeral-key case, 'including the precomputation step', Sec. V-B). key unpack: not stated. mu hash: not stated. message input: not stated. output pack: not stated. io: not stated. cache: Cold-equivalent; static-key results (A precomputed) are reported separately. measurement: implementation results from Vivado; no board measurement stated. Values from: LightHD Table III row [21]; LightHD Table III row [21]; Sec. V-B text (4,313 / 5,750 OP/s, best case 126 us). Cycle counts are rounded to 0.1k in the source. The level 5 average is confirmed by the primary text: 4,313 Sign OP/s with ephemeral keys = 231.9 us; 5,750 OP/s with static keys = 173.9 us. Two-stage Sign: stage 2 of rejection loop n runs alongside stage 1 of loop n+1 (Sec. IV-B). The paper says Beckwith et al. 2021 also overlaps the loop.
+
+[11] **Z. Ni, A. Khalid, Z. Zhang, Y. Cui, W. Liu, M. O'Neill**, "LightHD: A Lightweight and High-Performance Hardware Accelerator of CRYSTALS-Dilithium", IEEE Transactions on Computers, vol. 75, no. 5, pp. 2007-2019, 2026. https://doi.org/10.1109/TC.2026.3666457. Source: primary (fetched from IEEE Xplore PDF supplied by the project owner on 2026-12-25). Spec: CRYSTALS-Dilithium round 3 algorithms (256-bit tr), pre-FIPS 204. Tool: Vivado 2020.1, XC7A200T; 212.8 MHz headline, 178.6 MHz on a -2 part. Levels: all three at run time (signer side; Verify is a separate side). sign definition: best case and average (method of averaging not stated). expand a: included (Algorithm 2 line 1; A is sampled into a small buffer during the operation, Sec. IV). key unpack: not stated. mu hash: not stated. message input: not stated. output pack: not stated. io: not stated. cache: Cold-equivalent (no stored A). measurement: post place-and-route. Values from: Table III. Cycle counts are rounded to 0.1k in the source.
+
+[12] **Y. Cui, J. Zhong, B. Wang, T. Xu, C. Wang, W. Liu**, "High-performance hardware implementation of Crystals-Dilithium based on improved MDC-NTT", IEEE Transactions on Computers, vol. 74, no. 9, pp. 2896-2908, 2025. Source: secondary (fetched from SECONDARY: LightHD Table III row [23]). Spec: CRYSTALS-Dilithium, pre-FIPS 204. Tool: n/s. Levels: all three. sign definition: average, per LightHD (method not stated). expand a: not stated. key unpack: not stated. mu hash: not stated. message input: not stated. output pack: not stated. io: not stated. cache: not stated. measurement: not stated. Values from: LightHD Table III row [23]. Primary paper not obtained; cycle counts rounded to 0.1k; operation definitions unknown.
+
+[13] **X. Li, J. Lu, D. Liu, A. Li, S. Yang, T. Huang**, "A high speed post-quantum crypto-processor for crystals-Dilithium", IEEE TCAS-II, vol. 71, no. 1, pp. 435-439, 2024. Source: secondary (fetched from SECONDARY: LightHD Table III row [22]). Spec: CRYSTALS-Dilithium, pre-FIPS 204. Tool: n/s. Levels: all three. sign definition: average, per LightHD (method not stated). expand a: not stated. key unpack: not stated. mu hash: not stated. message input: not stated. output pack: not stated. io: not stated. cache: not stated. measurement: not stated. Values from: LightHD Table III row [22]. Primary paper not obtained; cycle counts rounded to 0.1k; operation definitions unknown.
+
 **Sources found but with no numbers recorded:** T. Wang, C. Zhang, P. Cao, D. Gu, "Efficient Implementation of Dilithium Signature Scheme on FPGA SoC Platform" (IEEE TVLSI, vol. 30, no. 9, pp. 1158-1171, 2022): No numbers recorded: full text not available here. Zynq-7000 SW/HW co-design.
 
 **Excluded:** Ricci et al., 'Implementing CRYSTALS-Dilithium Signature Scheme on FPGAs' (ARES 2021) (round-2 Dilithium parameter sets (do not map to ML-DSA-44/65/87); seen only as quoted in Beckwith Table V); Soni et al. HLS (SBNK19), Banerjee et al. Sapphire (BUC19b) (round-2 parameters / SW-HW co-design); WEPWAWET-CORE (arXiv 2611.30396, 2026) (program-driven datapath, ~439k cycles per Sign attempt: a different design class; not tabulated); Aikata et al. KaLi (unified Kyber+Dilithium) (not fetched in this run)
@@ -172,6 +216,8 @@ How to read these tables:
 - **Closest definitional match: Land 2021, † pre + op.** Their Sign/Verify exclude key unpacking (separate Store), mu hashing (separate Digest_msg) and output packing (separate Load), as our CORE does. Their Sign_pre / Verify_pre (ExpandA + key NTTs) is work our Cold-A job also does. So the † pre + op value is the closest like-for-like match to our Cold-A CORE. Their Sign is a measured mean; ours is a model.
 - **A regenerated in every op, average Sign:** Beckwith 2021 and Truong 2024 (expected-attempt models; Beckwith's is inferred, see below), ML-DSA-OSH 2026 (average, method not stated) and Zhao 2022 (simulated mean). Beckwith, Truong and ML-DSA-OSH **include** secret-key unpacking in Sign. Our CORE excludes it, which favours us by an amount not quantified here. Zhao's Sign_avg in the table excludes key unpacking and the key precalculation. Ours includes the per-job NTT(s1)/NTT(s2). Zhao's Sign_avg with new keys (includes unpacking) is 31,600 / 49,496 / 55,321 cycles. None of these works states whether mu = H(tr‖M) is inside; ours is outside.
 - **Beckwith 2021 Sign average** is labelled an expected-attempt model by inference. The paper ties the average to E[attempts] and gives cycles per extra attempt. best + (E−1) × per-attempt = 10,945 + 3.25×5.8K ≈ 29.8K (II), 16,178 + 4.1×8.1K ≈ 49.4K (III), 24,358 + 2.85×10.8K ≈ 55.1K (V). These match Table V (29,876 / 49,437 / 55,070) to within about 0.3%.
+- **Zhao et al. 2024 (HOST) reports faster average Sign than ours on Artix-7 at every level:** 107.6 / 179.8 / 231.9 µs with a new key (ExpandA included) against our Cold-A 154.0 / 251.4 / 346.7 µs, and about 45% fewer cycles. With a static key it reports 5,750 OP/s (173.9 µs) at level 5 against our Warm-A 236.5 µs. This work is therefore not the fastest Artix-7 signer. The text does not say whether key unpacking or mu hashing is counted, and only the level 5 average is confirmed by the primary text; the other values are quoted from LightHD.
+- **Overlapping two Sign attempts is prior art.** Beckwith 2021 (Sec. V-B) runs Stage0 and Stage1 of the rejection loop as a two-stage pipeline, and Zhao 2024 (Sec. IV-B) overlaps stage 2 of loop n with stage 1 of loop n+1. Our speculative two-stage Sign uses the same principle.
 - **Gupta 2023** gives only a best-case Sign (per Truong et al.). It is not comparable to an average.
 - **Adams Bridge** is an ASIC IP. It is shown for cycle counts only, without LUT·µs.
 - **Sign averages:** ours and most competitors use an expected-attempt model. Zhao and Land report means measured over random inputs. Adams Bridge reports one 4-round signature.

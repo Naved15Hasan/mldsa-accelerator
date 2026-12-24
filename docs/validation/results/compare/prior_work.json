@@ -1,6 +1,6 @@
 {
   "schema": "mcsa.compare.prior_work/1",
-  "collected": "2026-12-24",
+  "collected": "2026-12-25",
   "parameter_mapping": {
     "Dilithium2": "ML-DSA-44",
     "Dilithium3": "ML-DSA-65",
@@ -1060,6 +1060,525 @@
       "notes": [
         "ASIC IP: shown as cycle-count context only; no LUT.us is computed."
       ]
+    },
+    {
+      "id": "zhao_host2024",
+      "title": "Sparse Polynomial Multiplication-Based High-Performance Hardware Implementation for CRYSTALS-Dilithium",
+      "authors": "H. Zhao, C. Zhao, W. Zhu, B. Yang, S. Wei, L. Liu",
+      "venue": "IEEE International Symposium on Hardware Oriented Security and Trust (HOST), pp. 150-159",
+      "year": 2024,
+      "doi_or_url": "https://doi.org/10.1109/HOST55342.2024.10545379",
+      "fetched_from": "article text from IEEE Xplore, supplied by the project owner on 2026-12-25 without table images; table values from LightHD Table III row [21]",
+      "fetched_sha256": null,
+      "source_type": "primary text, tables via LightHD",
+      "spec": "CRYSTALS-Dilithium round 3, pre-FIPS 204",
+      "tool": "Vivado 2020.2, default strategy; XC7A200T (speed grade not stated) and XCVU7P",
+      "levels_supported": "all three at run time",
+      "definitions": {
+        "sign_definition": "average (method of averaging not stated in the text)",
+        "expand_a": "included (rows are the ephemeral-key case, 'including the precomputation step', Sec. V-B)",
+        "key_unpack": null,
+        "mu_hash": null,
+        "message_input": null,
+        "output_pack": null,
+        "io": null,
+        "cache": "Cold-equivalent; static-key results (A precomputed) are reported separately",
+        "measurement": "implementation results from Vivado; no board measurement stated"
+      },
+      "results": [
+        {
+          "param_set_paper": "Dilithium2",
+          "maps_to": "ML-DSA-44",
+          "freq_mhz": 119,
+          "area": {
+            "lut": 30304,
+            "ff": 13559,
+            "dsp": 16,
+            "bram": 28,
+            "bram_unit": "unspecified",
+            "scope": "as quoted by LightHD Table III"
+          },
+          "keygen": {
+            "cycles": 3900,
+            "us": 32.8
+          },
+          "sign_avg": {
+            "cycles": 12800,
+            "us": 107.6
+          },
+          "sign_best": {
+            "cycles": null,
+            "us": null
+          },
+          "verify": {
+            "cycles": 4200,
+            "us": 35.3
+          },
+          "table_ref": "LightHD Table III row [21]",
+          "extra": {
+            "device_family": "Artix-7 (XC7A200T)"
+          }
+        },
+        {
+          "param_set_paper": "Dilithium3",
+          "maps_to": "ML-DSA-65",
+          "freq_mhz": 119,
+          "area": {
+            "lut": 30304,
+            "ff": 13559,
+            "dsp": 16,
+            "bram": 28,
+            "bram_unit": "unspecified",
+            "scope": "as quoted by LightHD Table III"
+          },
+          "keygen": {
+            "cycles": 6500,
+            "us": 54.6
+          },
+          "sign_avg": {
+            "cycles": 21400,
+            "us": 179.8
+          },
+          "sign_best": {
+            "cycles": null,
+            "us": null
+          },
+          "verify": {
+            "cycles": 6900,
+            "us": 58.0
+          },
+          "table_ref": "LightHD Table III row [21]",
+          "extra": {
+            "device_family": "Artix-7 (XC7A200T)"
+          }
+        },
+        {
+          "param_set_paper": "Dilithium5",
+          "maps_to": "ML-DSA-87",
+          "freq_mhz": 119,
+          "area": {
+            "lut": 30304,
+            "ff": 13559,
+            "dsp": 16,
+            "bram": 28,
+            "bram_unit": "unspecified",
+            "scope": "as quoted by LightHD Table III"
+          },
+          "keygen": {
+            "cycles": 10900,
+            "us": 91.6
+          },
+          "sign_avg": {
+            "cycles": 27600,
+            "us": 231.9
+          },
+          "sign_best": {
+            "cycles": 14900,
+            "us": 126.0
+          },
+          "verify": {
+            "cycles": 11500,
+            "us": 96.6
+          },
+          "table_ref": "LightHD Table III row [21]; Sec. V-B text (4,313 / 5,750 OP/s, best case 126 us)",
+          "extra": {
+            "device_family": "Artix-7 (XC7A200T)",
+            "sign_ops_ephemeral": 4313,
+            "sign_ops_static": 5750
+          }
+        }
+      ],
+      "notes": [
+        "Cycle counts are rounded to 0.1k in the source. The level 5 average is confirmed by the primary text: 4,313 Sign OP/s with ephemeral keys = 231.9 us; 5,750 OP/s with static keys = 173.9 us.",
+        "Two-stage Sign: stage 2 of rejection loop n runs alongside stage 1 of loop n+1 (Sec. IV-B). The paper says Beckwith et al. 2021 also overlaps the loop."
+      ]
+    },
+    {
+      "id": "lighthd_tc2026",
+      "title": "LightHD: A Lightweight and High-Performance Hardware Accelerator of CRYSTALS-Dilithium",
+      "authors": "Z. Ni, A. Khalid, Z. Zhang, Y. Cui, W. Liu, M. O'Neill",
+      "venue": "IEEE Transactions on Computers, vol. 75, no. 5, pp. 2007-2019",
+      "year": 2026,
+      "doi_or_url": "https://doi.org/10.1109/TC.2026.3666457",
+      "fetched_from": "IEEE Xplore PDF supplied by the project owner on 2026-12-25",
+      "fetched_sha256": "20a4c9d49bc0eb3fb45cce5233c3f7a3f8c18c80d09994062bd04df309323307",
+      "source_type": "primary",
+      "spec": "CRYSTALS-Dilithium round 3 algorithms (256-bit tr), pre-FIPS 204",
+      "tool": "Vivado 2020.1, XC7A200T; 212.8 MHz headline, 178.6 MHz on a -2 part",
+      "levels_supported": "all three at run time (signer side; Verify is a separate side)",
+      "definitions": {
+        "sign_definition": "best case and average (method of averaging not stated)",
+        "expand_a": "included (Algorithm 2 line 1; A is sampled into a small buffer during the operation, Sec. IV)",
+        "key_unpack": null,
+        "mu_hash": null,
+        "message_input": null,
+        "output_pack": null,
+        "io": null,
+        "cache": "Cold-equivalent (no stored A)",
+        "measurement": "post place-and-route"
+      },
+      "results": [
+        {
+          "param_set_paper": "level 2",
+          "maps_to": "ML-DSA-44",
+          "freq_mhz": 212.8,
+          "area": {
+            "lut": 20623,
+            "ff": 13854,
+            "dsp": 8,
+            "bram": 12,
+            "bram_unit": "unspecified",
+            "scope": "signer side (Table II)"
+          },
+          "keygen": {
+            "cycles": 4200,
+            "us": 19.7
+          },
+          "sign_avg": {
+            "cycles": 41400,
+            "us": 194.5
+          },
+          "sign_best": {
+            "cycles": 12200,
+            "us": 57.3
+          },
+          "verify": {
+            "cycles": 5500,
+            "us": 25.8
+          },
+          "table_ref": "Table III",
+          "extra": {
+            "device_family": "Artix-7 (XC7A200T)"
+          }
+        },
+        {
+          "param_set_paper": "level 3",
+          "maps_to": "ML-DSA-65",
+          "freq_mhz": 212.8,
+          "area": {
+            "lut": 20623,
+            "ff": 13854,
+            "dsp": 8,
+            "bram": 12,
+            "bram_unit": "unspecified",
+            "scope": "signer side (Table II)"
+          },
+          "keygen": {
+            "cycles": 6400,
+            "us": 30.1
+          },
+          "sign_avg": {
+            "cycles": 68600,
+            "us": 322.4
+          },
+          "sign_best": {
+            "cycles": 17800,
+            "us": 83.6
+          },
+          "verify": {
+            "cycles": 8200,
+            "us": 38.5
+          },
+          "table_ref": "Table III",
+          "extra": {
+            "device_family": "Artix-7 (XC7A200T)"
+          }
+        },
+        {
+          "param_set_paper": "level 5",
+          "maps_to": "ML-DSA-87",
+          "freq_mhz": 212.8,
+          "area": {
+            "lut": 20623,
+            "ff": 13854,
+            "dsp": 8,
+            "bram": 12,
+            "bram_unit": "unspecified",
+            "scope": "signer side (Table II)"
+          },
+          "keygen": {
+            "cycles": 10600,
+            "us": 49.8
+          },
+          "sign_avg": {
+            "cycles": 82900,
+            "us": 389.3
+          },
+          "sign_best": {
+            "cycles": 25600,
+            "us": 120.3
+          },
+          "verify": {
+            "cycles": 12400,
+            "us": 58.3
+          },
+          "table_ref": "Table III",
+          "extra": {
+            "device_family": "Artix-7 (XC7A200T)"
+          }
+        }
+      ],
+      "notes": [
+        "Cycle counts are rounded to 0.1k in the source."
+      ]
+    },
+    {
+      "id": "cui_tc2025",
+      "title": "High-performance hardware implementation of Crystals-Dilithium based on improved MDC-NTT",
+      "authors": "Y. Cui, J. Zhong, B. Wang, T. Xu, C. Wang, W. Liu",
+      "venue": "IEEE Transactions on Computers, vol. 74, no. 9, pp. 2896-2908",
+      "year": 2025,
+      "doi_or_url": null,
+      "fetched_from": "SECONDARY: LightHD Table III row [23]",
+      "fetched_sha256": "20a4c9d49bc0eb3fb45cce5233c3f7a3f8c18c80d09994062bd04df309323307",
+      "source_type": "secondary",
+      "spec": "CRYSTALS-Dilithium, pre-FIPS 204",
+      "tool": null,
+      "levels_supported": "all three",
+      "definitions": {
+        "sign_definition": "average, per LightHD (method not stated)",
+        "expand_a": null,
+        "key_unpack": null,
+        "mu_hash": null,
+        "message_input": null,
+        "output_pack": null,
+        "io": null,
+        "cache": null,
+        "measurement": null
+      },
+      "results": [
+        {
+          "param_set_paper": "level 2",
+          "maps_to": "ML-DSA-44",
+          "freq_mhz": 191,
+          "area": {
+            "lut": 52888,
+            "ff": 31213,
+            "dsp": 38,
+            "bram": 11,
+            "bram_unit": "unspecified",
+            "scope": "as quoted by LightHD Table III"
+          },
+          "keygen": {
+            "cycles": 4800,
+            "us": 25.1
+          },
+          "sign_avg": {
+            "cycles": 28800,
+            "us": 150.1
+          },
+          "sign_best": {
+            "cycles": null,
+            "us": null
+          },
+          "verify": {
+            "cycles": 5200,
+            "us": 27.2
+          },
+          "table_ref": "LightHD Table III row [23]",
+          "extra": {
+            "device_family": "Artix-7"
+          }
+        },
+        {
+          "param_set_paper": "level 3",
+          "maps_to": "ML-DSA-65",
+          "freq_mhz": 191,
+          "area": {
+            "lut": 52888,
+            "ff": 31213,
+            "dsp": 38,
+            "bram": 11,
+            "bram_unit": "unspecified",
+            "scope": "as quoted by LightHD Table III"
+          },
+          "keygen": {
+            "cycles": 7900,
+            "us": 41.4
+          },
+          "sign_avg": {
+            "cycles": 48600,
+            "us": 254.5
+          },
+          "sign_best": {
+            "cycles": null,
+            "us": null
+          },
+          "verify": {
+            "cycles": 8500,
+            "us": 44.5
+          },
+          "table_ref": "LightHD Table III row [23]",
+          "extra": {
+            "device_family": "Artix-7"
+          }
+        },
+        {
+          "param_set_paper": "level 5",
+          "maps_to": "ML-DSA-87",
+          "freq_mhz": 191,
+          "area": {
+            "lut": 52888,
+            "ff": 31213,
+            "dsp": 38,
+            "bram": 11,
+            "bram_unit": "unspecified",
+            "scope": "as quoted by LightHD Table III"
+          },
+          "keygen": {
+            "cycles": 11800,
+            "us": 61.8
+          },
+          "sign_avg": {
+            "cycles": 54700,
+            "us": 286.4
+          },
+          "sign_best": {
+            "cycles": null,
+            "us": null
+          },
+          "verify": {
+            "cycles": 12500,
+            "us": 65.4
+          },
+          "table_ref": "LightHD Table III row [23]",
+          "extra": {
+            "device_family": "Artix-7"
+          }
+        }
+      ],
+      "notes": [
+        "Primary paper not obtained; cycle counts rounded to 0.1k; operation definitions unknown."
+      ]
+    },
+    {
+      "id": "li_tcas2_2024",
+      "title": "A high speed post-quantum crypto-processor for crystals-Dilithium",
+      "authors": "X. Li, J. Lu, D. Liu, A. Li, S. Yang, T. Huang",
+      "venue": "IEEE TCAS-II, vol. 71, no. 1, pp. 435-439",
+      "year": 2024,
+      "doi_or_url": null,
+      "fetched_from": "SECONDARY: LightHD Table III row [22]",
+      "fetched_sha256": "20a4c9d49bc0eb3fb45cce5233c3f7a3f8c18c80d09994062bd04df309323307",
+      "source_type": "secondary",
+      "spec": "CRYSTALS-Dilithium, pre-FIPS 204",
+      "tool": null,
+      "levels_supported": "all three",
+      "definitions": {
+        "sign_definition": "average, per LightHD (method not stated)",
+        "expand_a": null,
+        "key_unpack": null,
+        "mu_hash": null,
+        "message_input": null,
+        "output_pack": null,
+        "io": null,
+        "cache": null,
+        "measurement": null
+      },
+      "results": [
+        {
+          "param_set_paper": "level 2",
+          "maps_to": "ML-DSA-44",
+          "freq_mhz": 130,
+          "area": {
+            "lut": 32320,
+            "ff": 9734,
+            "dsp": 24,
+            "bram": 14,
+            "bram_unit": "unspecified",
+            "scope": "as quoted by LightHD Table III"
+          },
+          "keygen": {
+            "cycles": 4400,
+            "us": 33.9
+          },
+          "sign_avg": {
+            "cycles": 30100,
+            "us": 231.5
+          },
+          "sign_best": {
+            "cycles": 9800,
+            "us": 75.4
+          },
+          "verify": {
+            "cycles": 5000,
+            "us": 38.5
+          },
+          "table_ref": "LightHD Table III row [22]",
+          "extra": {
+            "device_family": "Artix-7"
+          }
+        },
+        {
+          "param_set_paper": "level 3",
+          "maps_to": "ML-DSA-65",
+          "freq_mhz": 130,
+          "area": {
+            "lut": 32320,
+            "ff": 9734,
+            "dsp": 24,
+            "bram": 14,
+            "bram_unit": "unspecified",
+            "scope": "as quoted by LightHD Table III"
+          },
+          "keygen": {
+            "cycles": 7300,
+            "us": 56.1
+          },
+          "sign_avg": {
+            "cycles": 49500,
+            "us": 380.7
+          },
+          "sign_best": {
+            "cycles": 14800,
+            "us": 113.8
+          },
+          "verify": {
+            "cycles": 8000,
+            "us": 61.6
+          },
+          "table_ref": "LightHD Table III row [22]",
+          "extra": {
+            "device_family": "Artix-7"
+          }
+        },
+        {
+          "param_set_paper": "level 5",
+          "maps_to": "ML-DSA-87",
+          "freq_mhz": 130,
+          "area": {
+            "lut": 32320,
+            "ff": 9734,
+            "dsp": 24,
+            "bram": 14,
+            "bram_unit": "unspecified",
+            "scope": "as quoted by LightHD Table III"
+          },
+          "keygen": {
+            "cycles": 10900,
+            "us": 83.8
+          },
+          "sign_avg": {
+            "cycles": 55200,
+            "us": 424.6
+          },
+          "sign_best": {
+            "cycles": 20200,
+            "us": 155.4
+          },
+          "verify": {
+            "cycles": 12700,
+            "us": 97.6
+          },
+          "table_ref": "LightHD Table III row [22]",
+          "extra": {
+            "device_family": "Artix-7"
+          }
+        }
+      ],
+      "notes": [
+        "Primary paper not obtained; cycle counts rounded to 0.1k; operation definitions unknown."
+      ]
     }
   ],
   "excluded": [
@@ -1081,13 +1600,14 @@
     }
   ],
   "manifest": {
-    "git_commit": "5bcab5848807093720efbe09b7268b82e246a799",
+    "git_commit": "1b09647665460521156c57df557c6bbfb8627cb8",
     "git_dirty": false,
-    "verilator": "Verilator 4.038 2020-07-11 rev v4.036-114-g0cd4a57ad",
-    "cocotb": "1.9.2",
-    "python": "3.10.12",
-    "os": "Linux 6.8.0-149-generic (Linux-6.8.0-149-generic-x86_64-with-glibc2.35)",
-    "vivado": "2024.2",
+    "git_untracked_code": [],
+    "verilator": "unavailable (FileNotFoundError)",
+    "cocotb": "not installed",
+    "python": "3.13.18",
+    "os": "Linux 6.18.44-fc-v5705 (Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39)",
+    "vivado": "not found",
     "place_directive": "\"ExtraTimingOpt\"",
     "argv": [
       "host/compare_prior_work.py"
