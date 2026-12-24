@@ -303,6 +303,9 @@ module mcsa_nexys_top #(
 
   logic              aux_out_tvalid, aux_out_tready, aux_out_tlast;
   logic [63:0]       aux_out_tdata;
+  /* verilator lint_off UNUSED */
+  logic [CTX_W-1:0]  aux_out_ctx_id; // HINT_PACK stream context (NUM_CTX=1: always 0)
+  /* verilator lint_on UNUSED */
   logic              aux_in_tvalid, aux_in_tready, aux_in_tlast;
   logic [63:0]       aux_in_tdata;
   logic [8:0]        aux_hint_weight;
@@ -515,6 +518,7 @@ module mcsa_nexys_top #(
     .aux_out_tready          (aux_out_tready),
     .aux_out_tdata           (aux_out_tdata),
     .aux_out_tlast           (aux_out_tlast),
+    .aux_out_ctx_id          (aux_out_ctx_id),
     .aux_in_tvalid           (aux_in_tvalid),
     .aux_in_tready           (aux_in_tready),
     .aux_in_tdata            (aux_in_tdata),

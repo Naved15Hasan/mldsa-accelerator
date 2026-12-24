@@ -76,3 +76,5 @@
 - [2026-12-23T23:28:47Z] PASS S2_08_P3_KV_OVERLAP (gate `make gate_s2_08_p3_kv`, rc=0, worker 23m16s, gate 3m04s)
 - [2026-12-23T23:39:22Z] PASS S2_09_P3_SOAK_SCORECARD (gate `make gate_s2_09_p3_soak`, rc=0, worker 8m36s, gate 1m37s)
 - [2026-12-24T01:55:29Z] PASS S2_10_P3_VIVADO_SILICON (gate `make gate_s2_10_p3_silicon`, rc=0, worker 2h02m, gate 12m59s)
+- [2026-12-24T02:06:19Z] RECHECK S2_04_P2_BENCH_CI: full `make gate_s2_04_p2_bench` PASS at 2355565 (t01-t14 incl. unmodified t13 soak, self-test, live-board Sign 197.96us / Verify 26.70us 10000/10000). Waiver resolved; STATE flip to completed pending queue idle.
+- [2026-12-24T02:42:42Z] PASS S2_11_P4_NUMCTX2_CORE (gate `make gate_s2_11_ctx2_core`, rc=0, worker 43m15s, gate 3m37s)

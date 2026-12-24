@@ -62,7 +62,17 @@ module tb_ctx_mem_pool_4p_wrap #(
   logic [3:0]          grp_req_ready_nc;
   logic [4*WORD_W-1:0] grp_rdata_nc;
   logic [3:0]          grp_rvalid_nc;
+  // Slice-local context lanes are unused in this wrapper (LOC_PORT = -1)
+  logic [NUM_CTX-1:0]        loc_req_ready_nc;
+  logic [NUM_CTX*WORD_W-1:0] loc_rdata_nc;
+  logic [NUM_CTX-1:0]        loc_rvalid_nc;
   /* verilator lint_on UNUSED */
+
+  // Scalar (muxed) test-side rho interface -> per-context directory lanes
+  // (S2_11 Rank 4.1). Every lane sees the request; the pool's per-lane
+  // sandbox guard (ctx_id == lane) selects the addressed context.
+  logic [NUM_CTX-1:0] rho_hit_vec;
+  assign rho_cache_hit = |rho_hit_vec;
 
   ctx_mem_pool #(
     .NUM_CTX     (NUM_CTX),
@@ -95,14 +105,25 @@ module tb_ctx_mem_pool_4p_wrap #(
     .grp_wdata         ('0),
     .grp_rdata         (grp_rdata_nc),
     .grp_rvalid        (grp_rvalid_nc),
-    .rho_chk_ctx_id    (rho_chk_ctx_id),
-    .rho_chk_val       (rho_chk_val),
-    .rho_chk_lvl       (rho_chk_lvl),
-    .rho_cache_hit     (rho_cache_hit),
-    .rho_upd_valid     (rho_upd_valid),
-    .rho_upd_ctx_id    (rho_upd_ctx_id),
-    .rho_upd_val       (rho_upd_val),
-    .rho_upd_lvl       (rho_upd_lvl),
+    .loc_req_valid     ({NUM_CTX{1'b0}}),
+    .loc_req_ready     (loc_req_ready_nc),
+    .loc_we            ({NUM_CTX{1'b0}}),
+    .loc_ctx_id        ('0),
+    .loc_bank_id       ('0),
+    .loc_poly_idx      ('0),
+    .loc_word_idx      ('0),
+    .loc_wdata         ('0),
+    .loc_rdata         (loc_rdata_nc),
+    .loc_rvalid        (loc_rvalid_nc),
+    .loc_slice_vld_i   ('0),
+    .rho_chk_ctx_id    ({NUM_CTX{rho_chk_ctx_id}}),
+    .rho_chk_val       ({NUM_CTX{rho_chk_val}}),
+    .rho_chk_lvl       ({NUM_CTX{rho_chk_lvl}}),
+    .rho_cache_hit     (rho_hit_vec),
+    .rho_upd_valid     ({NUM_CTX{rho_upd_valid}}),
+    .rho_upd_ctx_id    ({NUM_CTX{rho_upd_ctx_id}}),
+    .rho_upd_val       ({NUM_CTX{rho_upd_val}}),
+    .rho_upd_lvl       ({NUM_CTX{rho_upd_lvl}}),
     .rho_inv_valid     (rho_inv_valid),
     .rho_inv_ctx_id    (rho_inv_ctx_id),
     .rho_tag_valid_vec (rho_tag_valid_vec)
