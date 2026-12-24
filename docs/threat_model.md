@@ -98,6 +98,12 @@ differential pair. Hedged Sign removes that, but its rnd comes from the host. Sk
   `mcsa_host_mmio.sv` (`h_addr_ok`) bounds poly indices only; it is not access control.
 - **Controls the randomness.** It chooses rnd and ξ, so it can force deterministic or repeated randomness.
 - **Has an exact timing oracle.** It reads exact cycle counts (T14).
+- **Binds μ to the public key, or fails to.** In the internal and ExternalMu Verify interfaces the
+  accelerator takes μ as given and does not recompute tr = H(pk). μ only binds the key if the host
+  computed it from the tr of the *same* pk it uploads. If the host gets this wrong, a modified pk can
+  verify. The xcheck campaign found that flips of low t1 bits are accepted in 3,616 of 74,856 such
+  negatives (docs/validation/results/xcheck/), and every reference implementation behaves the same
+  way. This is FIPS 204 behaviour for ExternalMu, not a defect, but the caller must uphold it.
 
 Moving the host outside the trust boundary would need several additions together:
 

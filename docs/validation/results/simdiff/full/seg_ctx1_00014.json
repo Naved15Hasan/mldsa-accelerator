@@ -1,0 +1,318 @@
+{
+ "workstream": "simdiff",
+ "test": "ctx1",
+ "seed": 145590196908686,
+ "njobs_planned": 300,
+ "njobs_done": 300,
+ "status": "complete",
+ "oracle": "mldsa-native",
+ "wall_s": 314.0,
+ "counters": {
+  "jobs": {
+   "65": 87,
+   "87": 95,
+   "44": 118
+  },
+  "jobs_op": {
+   "KEYGEN:65": 22,
+   "SIGN:65": 42,
+   "VERIFY:65": 23,
+   "VERIFY:87": 31,
+   "VERIFY:44": 40,
+   "SIGN:44": 53,
+   "KEYGEN:44": 25,
+   "KEYGEN:87": 21,
+   "SIGN:87": 43
+  },
+  "mismatch": {
+   "65": 0,
+   "87": 0,
+   "44": 0
+  },
+  "cache": {
+   "KEYGEN:65:miss": 12,
+   "SIGN:65:hit": 18,
+   "VERIFY:65:miss": 16,
+   "SIGN:65:miss": 24,
+   "VERIFY:87:miss": 21,
+   "SIGN:44:miss": 26,
+   "SIGN:44:hit": 27,
+   "VERIFY:44:hit": 18,
+   "KEYGEN:44:miss": 15,
+   "KEYGEN:87:miss": 11,
+   "SIGN:87:miss": 27,
+   "KEYGEN:87:hit": 10,
+   "VERIFY:87:hit": 8,
+   "SIGN:87:hit": 16,
+   "VERIFY:44:miss": 19,
+   "KEYGEN:65:hit": 10,
+   "KEYGEN:44:hit": 10,
+   "VERIFY:65:hit": 7
+  },
+  "key_src": {
+   "directed": 4,
+   "same": 125,
+   "fresh": 81,
+   "pool": 90
+  },
+  "sign_variant": {
+   "65:hedged:pure": 10,
+   "65:det:extmu": 13,
+   "65:det:pure": 7,
+   "44:det:pure": 9,
+   "44:det:extmu": 23,
+   "44:hedged:extmu": 11,
+   "44:hedged:pure": 10,
+   "87:det:pure": 11,
+   "87:det:extmu": 9,
+   "87:hedged:extmu": 11,
+   "65:hedged:extmu": 12,
+   "87:hedged:pure": 12
+  },
+  "msg_len_bucket": {
+   "[4096,8192)": 45,
+   "[256,1024)": 23,
+   "[64,136)": 37,
+   "[1024,4096)": 30,
+   "[1,64)": 40,
+   "[136,256)": 55,
+   "[0,1)": 2
+  },
+  "ctx_len_bucket": {
+   "[128,254)": 49,
+   "[0,1)": 83,
+   "[254,255)": 24,
+   "[1,16)": 25,
+   "[16,128)": 38,
+   "[255,256)": 13
+  },
+  "msg_len_max": {
+   "max": 8191
+  },
+  "uploads": {
+   "sk_resident": 52,
+   "sk_upload": 86
+  },
+  "verify_variant": {
+   "65:valid:pure": 8,
+   "87:valid:pure": 6,
+   "44:hint:pure": 3,
+   "44:valid:pure": 11,
+   "65:valid:extmu": 7,
+   "65:ctx:extmu": 1,
+   "87:pk_rho:pure": 4,
+   "87:pk_t1:extmu": 1,
+   "87:z:pure": 1,
+   "44:msg:pure": 2,
+   "44:ctx:extmu": 2,
+   "87:z:extmu": 2,
+   "87:msg:extmu": 3,
+   "87:pk_rho:extmu": 1,
+   "44:z:extmu": 3,
+   "44:valid:extmu": 8,
+   "44:ctilde:pure": 2,
+   "44:pk_t1:extmu": 3,
+   "87:valid:extmu": 3,
+   "87:hint:pure": 3,
+   "44:ctilde:extmu": 3,
+   "65:msg:extmu": 2,
+   "87:hint:extmu": 2,
+   "44:pk_rho:pure": 1,
+   "65:z:extmu": 2,
+   "65:ctilde:extmu": 1,
+   "65:z:pure": 1,
+   "87:ctilde:pure": 2,
+   "87:pk_t1:pure": 1,
+   "44:pk_rho:extmu": 1,
+   "87:ctx:extmu": 1,
+   "65:ctx:pure": 1,
+   "44:pk_t1:pure": 1,
+   "87:msg:pure": 1
+  },
+  "verify_expected": {
+   "65:True": 15,
+   "87:True": 9,
+   "44:False": 21,
+   "44:True": 19,
+   "65:False": 8,
+   "87:False": 22
+  },
+  "rate_boundary": {
+   "65:0": 4,
+   "44:1": 2,
+   "87:-1": 2,
+   "87:1": 3,
+   "44:-1": 5,
+   "44:0": 3,
+   "65:1": 5,
+   "87:0": 2
+  },
+  "axis_bubbles": {
+   "65": 7,
+   "44": 3,
+   "87": 4
+  },
+  "verify_decode_reject": {
+   "44": 3,
+   "87": 2
+  }
+ },
+ "attempts_hist": {
+  "65": {
+   "1": 7,
+   "2": 5,
+   "3": 6,
+   "4": 3,
+   "5": 2,
+   "6": 3,
+   "7": 3,
+   "8": 3,
+   "9": 5,
+   "12": 1,
+   "15": 1,
+   "17": 1,
+   "22": 1,
+   "25": 1
+  },
+  "44": {
+   "1": 14,
+   "2": 13,
+   "3": 10,
+   "5": 4,
+   "6": 1,
+   "7": 3,
+   "8": 1,
+   "9": 3,
+   "11": 1,
+   "13": 2,
+   "16": 1
+  },
+  "87": {
+   "1": 8,
+   "2": 8,
+   "3": 12,
+   "5": 5,
+   "6": 1,
+   "7": 1,
+   "8": 1,
+   "9": 2,
+   "10": 2,
+   "11": 1,
+   "12": 1,
+   "16": 1
+  }
+ },
+ "cycles": {
+  "KEYGEN:44:cold": {
+   "n": 15,
+   "mean": 6734.9,
+   "min": 6733,
+   "max": 6740
+  },
+  "KEYGEN:44:warm": {
+   "n": 10,
+   "mean": 2907.7,
+   "min": 2866,
+   "max": 2931
+  },
+  "KEYGEN:65:cold": {
+   "n": 12,
+   "mean": 11787.4,
+   "min": 11782,
+   "max": 11792
+  },
+  "KEYGEN:65:warm": {
+   "n": 10,
+   "mean": 4256.3,
+   "min": 4246,
+   "max": 4272
+  },
+  "KEYGEN:87:cold": {
+   "n": 11,
+   "mean": 20878.4,
+   "min": 20874,
+   "max": 20887
+  },
+  "KEYGEN:87:warm": {
+   "n": 10,
+   "mean": 5137.1,
+   "min": 5104,
+   "max": 5186
+  },
+  "SIGN:44:cold": {
+   "n": 26,
+   "mean": 19216.2,
+   "min": 12554,
+   "max": 43396
+  },
+  "SIGN:44:warm": {
+   "n": 27,
+   "mean": 20472.9,
+   "min": 8606,
+   "max": 59565
+  },
+  "SIGN:65:cold": {
+   "n": 24,
+   "mean": 48606.0,
+   "min": 19885,
+   "max": 125639
+  },
+  "SIGN:65:warm": {
+   "n": 18,
+   "mean": 24512.1,
+   "min": 11616,
+   "max": 42821
+  },
+  "SIGN:87:cold": {
+   "n": 27,
+   "mean": 51529.5,
+   "min": 33947,
+   "max": 123949
+  },
+  "SIGN:87:warm": {
+   "n": 16,
+   "mean": 40650.0,
+   "min": 17422,
+   "max": 82361
+  },
+  "VERIFY:44:cold": {
+   "n": 19,
+   "mean": 7135.7,
+   "min": 7134,
+   "max": 7139
+  },
+  "VERIFY:44:warm": {
+   "n": 18,
+   "mean": 2900.0,
+   "min": 2900,
+   "max": 2900
+  },
+  "VERIFY:65:cold": {
+   "n": 16,
+   "mean": 12407.1,
+   "min": 12404,
+   "max": 12412
+  },
+  "VERIFY:65:warm": {
+   "n": 7,
+   "mean": 4004.0,
+   "min": 4004,
+   "max": 4004
+  },
+  "VERIFY:87:cold": {
+   "n": 21,
+   "mean": 21818.2,
+   "min": 21815,
+   "max": 21823
+  },
+  "VERIFY:87:warm": {
+   "n": 8,
+   "mean": 5791.0,
+   "min": 5791,
+   "max": 5791
+  }
+ },
+ "output_hash_chain": "65169dbd11971b3c64451fdf0619fce3a0e91b861f6ed78698e9fd649a9201a6",
+ "mismatches": [],
+ "errors": []
+}
