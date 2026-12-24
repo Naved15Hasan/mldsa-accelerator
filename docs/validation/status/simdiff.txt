@@ -1,1 +1,1 @@
-RUNNING full campaign resumed with 26 workers: 472/1100 segments done, 0 mismatches so far
+PASS 1100/1100 segs, 330,000 jobs, 0 mismatch
