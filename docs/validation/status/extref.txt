@@ -1,0 +1,1 @@
+PASS 4 oracles (mldsa-native x86/C v2.1.0, pq-crystals ref d35ba3f, dilithium-py 1.5.1): 0 unexplained mismatches on 1466 ACVP+Wycheproof vectors (6 explained InvalidPrivateKey each), 135 random cross-agreement cases 0 disagreements

@@ -1,0 +1,100 @@
+{
+ "manifest": {
+  "git_commit": "5bcab5848807093720efbe09b7268b82e246a799",
+  "git_dirty": false,
+  "verilator": "Verilator 4.038 2020-07-11 rev v4.036-114-g0cd4a57ad",
+  "cocotb": "1.9.2",
+  "python": "3.10.12",
+  "os": "Linux 6.8.0-149-generic (Linux-6.8.0-149-generic-x86_64-with-glibc2.35)",
+  "vivado": "2024.2",
+  "place_directive": "\"ExtraTimingOpt\"",
+  "argv": [
+   "tools/rejvec/check_extref.py"
+  ]
+ },
+ "extref_selftest_verdict": "PASS",
+ "extref_selftest_commit": "5bcab5848807093720efbe09b7268b82e246a799",
+ "impls": {
+  "mldsa-native": {
+   "caps": {
+    "keygen": "native",
+    "sign": "native",
+    "sign_internal": "native",
+    "sign_mu": "native",
+    "sign_prehash": "native",
+    "verify": "native",
+    "verify_internal": "native",
+    "verify_mu": "native",
+    "verify_prehash": "native"
+   },
+   "checked": 87,
+   "skipped": [],
+   "mismatches": []
+  },
+  "mldsa-native-c": {
+   "caps": {
+    "keygen": "native",
+    "sign": "native",
+    "sign_internal": "native",
+    "sign_mu": "native",
+    "sign_prehash": "native",
+    "verify": "native",
+    "verify_internal": "native",
+    "verify_mu": "native",
+    "verify_prehash": "native"
+   },
+   "checked": 87,
+   "skipped": [],
+   "mismatches": []
+  },
+  "pqcrystals-ref": {
+   "caps": {
+    "keygen": "native",
+    "sign": "native",
+    "sign_internal": "native",
+    "sign_mu": null,
+    "sign_prehash": "wrapper",
+    "verify": "native",
+    "verify_internal": "native",
+    "verify_mu": null,
+    "verify_prehash": "wrapper"
+   },
+   "checked": 72,
+   "skipped": [
+    "extmu_44_1 (sign_mu not supported/refused)",
+    "extmu_65_1 (sign_mu not supported/refused)",
+    "extmu_65_2 (sign_mu not supported/refused)",
+    "extmu_65_3 (sign_mu not supported/refused)",
+    "extmu_65_4 (sign_mu not supported/refused)",
+    "extmu_65_5 (sign_mu not supported/refused)",
+    "extmu_65_6 (sign_mu not supported/refused)",
+    "extmu_65_7 (sign_mu not supported/refused)",
+    "extmu_87_1 (sign_mu not supported/refused)",
+    "extmu_87_2 (sign_mu not supported/refused)",
+    "extmu_87_3 (sign_mu not supported/refused)",
+    "extmu_87_4 (sign_mu not supported/refused)",
+    "extmu_87_5 (sign_mu not supported/refused)",
+    "extmu_87_6 (sign_mu not supported/refused)",
+    "extmu_87_7 (sign_mu not supported/refused)"
+   ],
+   "mismatches": []
+  },
+  "dilithium-py": {
+   "caps": {
+    "keygen": "native",
+    "sign": "wrapper",
+    "sign_internal": "native",
+    "sign_mu": "native",
+    "sign_prehash": "wrapper",
+    "verify": "wrapper",
+    "verify_internal": "native",
+    "verify_mu": "wrapper",
+    "verify_prehash": "wrapper"
+   },
+   "checked": 87,
+   "skipped": [],
+   "mismatches": []
+  }
+ },
+ "total_mismatches": 0
+}

@@ -1,0 +1,109 @@
+{
+ "workstream": "xcheck",
+ "schema": "xcheck.negative_control/1",
+ "manifest": {
+  "git_commit": "5bcab5848807093720efbe09b7268b82e246a799",
+  "git_dirty": false,
+  "verilator": "Verilator 4.038 2020-07-11 rev v4.036-114-g0cd4a57ad",
+  "cocotb": "1.9.2",
+  "python": "3.10.12",
+  "os": "Linux 6.8.0-149-generic (Linux-6.8.0-149-generic-x86_64-with-glibc2.35)",
+  "vivado": "2024.2",
+  "place_directive": "\"ExtraTimingOpt\"",
+  "argv": [
+   "tools/xcheck/negctl.py"
+  ]
+ },
+ "verdict": "PASS",
+ "cases": 24,
+ "level": "ML-DSA-44",
+ "faulty_impl": "mldsa-native",
+ "faults": {
+  "sig_corrupt": {
+   "mismatches_by_class": {
+    "keygen": 0,
+    "sign.hedged.mu": 4,
+    "verify.mu": 7,
+    "neg.pk.mu": 0,
+    "neg.sig.mu": 0,
+    "neg.msg.mu": 0,
+    "sign.hedged.ext": 3,
+    "verify.ext": 10,
+    "neg.pk.ext": 0,
+    "neg.sig.ext": 0,
+    "neg.msg.ext": 0,
+    "neg.ctx.ext": 0,
+    "sign.det.ext": 7,
+    "sign.det.int": 3,
+    "verify.int": 7,
+    "neg.pk.int": 0,
+    "neg.sig.int": 0,
+    "neg.msg.int": 0,
+    "sign.det.mu": 3,
+    "sign.hedged.int": 4
+   },
+   "neg_accepted": {},
+   "other_impl_disagreements": 0,
+   "disagreeing_cases": 24,
+   "detected": true
+  },
+  "accept_all": {
+   "mismatches_by_class": {
+    "keygen": 0,
+    "sign.hedged.mu": 0,
+    "verify.mu": 0,
+    "neg.pk.mu": 7,
+    "neg.sig.mu": 7,
+    "neg.msg.mu": 7,
+    "sign.hedged.ext": 0,
+    "verify.ext": 0,
+    "neg.pk.ext": 10,
+    "neg.sig.ext": 10,
+    "neg.msg.ext": 9,
+    "neg.ctx.ext": 7,
+    "sign.det.ext": 0,
+    "sign.det.int": 0,
+    "verify.int": 0,
+    "neg.pk.int": 7,
+    "neg.sig.int": 7,
+    "neg.msg.int": 7,
+    "sign.det.mu": 0,
+    "sign.hedged.int": 0
+   },
+   "neg_accepted": {
+    "mldsa-native": 71
+   },
+   "other_impl_disagreements": 0,
+   "disagreeing_cases": 24,
+   "detected": true
+  },
+  "keygen_sk": {
+   "mismatches_by_class": {
+    "keygen": 24,
+    "sign.hedged.mu": 2,
+    "verify.mu": 4,
+    "neg.pk.mu": 0,
+    "neg.sig.mu": 0,
+    "neg.msg.mu": 0,
+    "sign.hedged.ext": 2,
+    "verify.ext": 8,
+    "neg.pk.ext": 0,
+    "neg.sig.ext": 0,
+    "neg.msg.ext": 0,
+    "neg.ctx.ext": 0,
+    "sign.det.ext": 6,
+    "sign.det.int": 2,
+    "verify.int": 6,
+    "neg.pk.int": 0,
+    "neg.sig.int": 0,
+    "neg.msg.int": 0,
+    "sign.det.mu": 2,
+    "sign.hedged.int": 4
+   },
+   "neg_accepted": {},
+   "other_impl_disagreements": 0,
+   "disagreeing_cases": 24,
+   "detected": true
+  }
+ }
+}

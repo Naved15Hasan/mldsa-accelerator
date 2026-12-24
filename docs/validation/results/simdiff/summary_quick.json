@@ -1,0 +1,366 @@
+{
+ "workstream": "simdiff",
+ "claim": "C4",
+ "campaign": "quick",
+ "oracle": "mldsa-native v2.1.0 (tools/extref, AVX2 backend); classification third opinions: pqcrystals-ref, golden/fips204_ref.py",
+ "dut": "rtl/core/mcsa_core.sv, Verilator 4.038 + cocotb 1.9.2 (NUM_CTX=1 and NUM_CTX=2 models)",
+ "segments": 6,
+ "incomplete_segments": [],
+ "jobs_total": 240,
+ "jobs_per_level": {
+  "44": 95,
+  "65": 90,
+  "87": 55
+ },
+ "jobs_per_build": {
+  "ctx1": 200,
+  "ctx2": 40
+ },
+ "mismatches_total": 0,
+ "errors_total": 0,
+ "mismatch_per_level": {
+  "44": 0,
+  "65": 0,
+  "87": 0
+ },
+ "mismatches": [],
+ "errors": [],
+ "cache_model_mismatch": {},
+ "counters": {
+  "jobs": {
+   "44": 95,
+   "65": 90,
+   "87": 55
+  },
+  "jobs_op": {
+   "KEYGEN:44": 25,
+   "KEYGEN:65": 16,
+   "KEYGEN:87": 9,
+   "SIGN:44": 43,
+   "SIGN:65": 45,
+   "SIGN:87": 32,
+   "VERIFY:44": 27,
+   "VERIFY:65": 29,
+   "VERIFY:87": 14
+  },
+  "mismatch": {
+   "44": 0,
+   "65": 0,
+   "87": 0
+  },
+  "cache": {
+   "KEYGEN:44:hit": 13,
+   "KEYGEN:44:miss": 12,
+   "KEYGEN:65:hit": 2,
+   "KEYGEN:65:miss": 14,
+   "KEYGEN:87:hit": 2,
+   "KEYGEN:87:miss": 7,
+   "SIGN:44:hit": 22,
+   "SIGN:44:miss": 21,
+   "SIGN:65:hit": 22,
+   "SIGN:65:miss": 23,
+   "SIGN:87:hit": 13,
+   "SIGN:87:miss": 19,
+   "VERIFY:44:hit": 10,
+   "VERIFY:44:miss": 15,
+   "VERIFY:65:hit": 8,
+   "VERIFY:65:miss": 21,
+   "VERIFY:87:hit": 5,
+   "VERIFY:87:miss": 8
+  },
+  "key_src": {
+   "directed": 24,
+   "fresh": 76,
+   "pool": 50,
+   "same": 90
+  },
+  "sign_variant": {
+   "44:det:extmu": 12,
+   "44:det:pure": 10,
+   "44:hedged:extmu": 7,
+   "44:hedged:pure": 14,
+   "65:det:extmu": 9,
+   "65:det:pure": 10,
+   "65:hedged:extmu": 12,
+   "65:hedged:pure": 14,
+   "87:det:extmu": 10,
+   "87:det:pure": 6,
+   "87:hedged:extmu": 7,
+   "87:hedged:pure": 9
+  },
+  "msg_len_bucket": {
+   "[0,1)": 1,
+   "[1,64)": 31,
+   "[1024,4096)": 20,
+   "[136,256)": 43,
+   "[256,1024)": 23,
+   "[4096,8192)": 28,
+   "[64,136)": 42,
+   "[8192,8193)": 2
+  },
+  "ctx_len_bucket": {
+   "[0,1)": 78,
+   "[1,16)": 19,
+   "[128,254)": 40,
+   "[16,128)": 29,
+   "[254,255)": 15,
+   "[255,256)": 9
+  },
+  "rate_boundary": {
+   "44:-1": 6,
+   "44:0": 3,
+   "44:1": 7,
+   "65:-1": 3,
+   "65:0": 5,
+   "65:1": 6,
+   "87:-1": 1,
+   "87:0": 1,
+   "87:1": 4
+  },
+  "msg_len_max": {
+   "max": 8192
+  },
+  "uploads": {
+   "sk_resident": 46,
+   "sk_upload": 74
+  },
+  "verify_variant": {
+   "44:ctilde:pure": 1,
+   "44:hint:extmu": 1,
+   "44:hint:pure": 1,
+   "44:msg:extmu": 1,
+   "44:pk_rho:extmu": 1,
+   "44:valid:extmu": 11,
+   "44:valid:pure": 11,
+   "65:ctilde:pure": 1,
+   "65:ctx:extmu": 1,
+   "65:ctx:pure": 1,
+   "65:pk_rho:extmu": 1,
+   "65:pk_rho:pure": 1,
+   "65:pk_t1:extmu": 1,
+   "65:valid:extmu": 11,
+   "65:valid:pure": 12,
+   "87:ctilde:extmu": 1,
+   "87:ctx:extmu": 1,
+   "87:hint:extmu": 1,
+   "87:pk_rho:extmu": 1,
+   "87:pk_t1:pure": 1,
+   "87:valid:extmu": 4,
+   "87:valid:pure": 4,
+   "87:z:pure": 1
+  },
+  "verify_expected": {
+   "44:False": 5,
+   "44:True": 22,
+   "65:False": 6,
+   "65:True": 23,
+   "87:False": 6,
+   "87:True": 8
+  },
+  "axis_bubbles": {
+   "44": 3,
+   "65": 8,
+   "87": 2
+  },
+  "verify_decode_reject": {
+   "44": 2,
+   "87": 1
+  },
+  "dual": {
+   "both_busy_cycles": 376891,
+   "total_cycles": 647267
+  }
+ },
+ "attempts": {
+  "65": {
+   "n_sign": 45,
+   "mean_attempts": 4.9333,
+   "max_attempts": 17,
+   "hist": {
+    "1": 8,
+    "2": 5,
+    "3": 6,
+    "4": 6,
+    "5": 3,
+    "6": 7,
+    "7": 2,
+    "8": 2,
+    "10": 3,
+    "13": 1,
+    "15": 1,
+    "17": 1
+   }
+  },
+  "44": {
+   "n_sign": 43,
+   "mean_attempts": 3.8605,
+   "max_attempts": 17,
+   "hist": {
+    "1": 12,
+    "2": 5,
+    "3": 11,
+    "4": 3,
+    "5": 3,
+    "6": 1,
+    "7": 1,
+    "8": 3,
+    "9": 1,
+    "10": 1,
+    "11": 1,
+    "17": 1
+   }
+  },
+  "87": {
+   "n_sign": 32,
+   "mean_attempts": 3.125,
+   "max_attempts": 10,
+   "hist": {
+    "1": 14,
+    "2": 5,
+    "3": 3,
+    "4": 2,
+    "5": 2,
+    "7": 2,
+    "8": 2,
+    "9": 1,
+    "10": 1
+   }
+  }
+ },
+ "fips204_expected_attempts": {
+  "44": 4.25,
+  "65": 5.1,
+  "87": 3.85
+ },
+ "cycles": {
+  "KEYGEN:44:cold": {
+   "n": 12,
+   "mean": 7174.6,
+   "min": 6732,
+   "max": 12015
+  },
+  "KEYGEN:44:warm": {
+   "n": 13,
+   "mean": 2918.5,
+   "min": 2896,
+   "max": 2961
+  },
+  "KEYGEN:65:cold": {
+   "n": 14,
+   "mean": 12243.7,
+   "min": 11783,
+   "max": 18151
+  },
+  "KEYGEN:65:warm": {
+   "n": 2,
+   "mean": 4250.5,
+   "min": 4249,
+   "max": 4252
+  },
+  "KEYGEN:87:cold": {
+   "n": 7,
+   "mean": 21654.6,
+   "min": 20872,
+   "max": 26248
+  },
+  "KEYGEN:87:warm": {
+   "n": 2,
+   "mean": 5135.5,
+   "min": 5122,
+   "max": 5149
+  },
+  "SIGN:44:cold": {
+   "n": 21,
+   "mean": 22163.2,
+   "min": 12556,
+   "max": 62615
+  },
+  "SIGN:44:warm": {
+   "n": 22,
+   "mean": 17845.8,
+   "min": 8602,
+   "max": 39846
+  },
+  "SIGN:65:cold": {
+   "n": 23,
+   "mean": 39077.2,
+   "min": 19877,
+   "max": 80821
+  },
+  "SIGN:65:warm": {
+   "n": 22,
+   "mean": 28921.2,
+   "min": 11615,
+   "max": 81030
+  },
+  "SIGN:87:cold": {
+   "n": 19,
+   "mean": 50799.3,
+   "min": 33952,
+   "max": 92449
+  },
+  "SIGN:87:warm": {
+   "n": 13,
+   "mean": 30348.8,
+   "min": 17418,
+   "max": 68318
+  },
+  "VERIFY:44:cold": {
+   "n": 15,
+   "mean": 7180.4,
+   "min": 7132,
+   "max": 7657
+  },
+  "VERIFY:44:warm": {
+   "n": 10,
+   "mean": 2900.8,
+   "min": 2900,
+   "max": 2908
+  },
+  "VERIFY:65:cold": {
+   "n": 21,
+   "mean": 14347.9,
+   "min": 12404,
+   "max": 22174
+  },
+  "VERIFY:65:warm": {
+   "n": 8,
+   "mean": 4420.5,
+   "min": 4004,
+   "max": 6641
+  },
+  "VERIFY:87:cold": {
+   "n": 8,
+   "mean": 21819.8,
+   "min": 21814,
+   "max": 21825
+  },
+  "VERIFY:87:warm": {
+   "n": 5,
+   "mean": 5791.0,
+   "min": 5791,
+   "max": 5791
+  }
+ },
+ "sim_cpu_seconds": 246.9,
+ "jobs_per_cpu_second": 0.9721,
+ "output_hash": "3026e7e0c7f9a3c999cb4acff507c65d17b78e7aa066446b4615b5fe3c5ca1be",
+ "manifest": {
+  "git_commit": "5bcab5848807093720efbe09b7268b82e246a799",
+  "git_dirty": false,
+  "verilator": "Verilator 4.038 2020-07-11 rev v4.036-114-g0cd4a57ad",
+  "cocotb": "1.9.2",
+  "python": "3.10.12",
+  "os": "Linux 6.8.0-149-generic (Linux-6.8.0-149-generic-x86_64-with-glibc2.35)",
+  "vivado": "2024.2",
+  "place_directive": "\"ExtraTimingOpt\"",
+  "argv": [
+   "tb/validation/simdiff_run.py",
+   "check",
+   "--campaign",
+   "quick",
+   "--min-per-level",
+   "50"
+  ]
+ }
+}

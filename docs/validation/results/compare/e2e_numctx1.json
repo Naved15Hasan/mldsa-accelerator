@@ -1,0 +1,1741 @@
+{
+  "schema": "mcsa.compare.e2e/1",
+  "boundary": "E2E",
+  "build_tag": "NUM_CTX1",
+  "num_ctx": 1,
+  "port": "/dev/ttyUSB1",
+  "baud": 3000000,
+  "clk_mhz": 150.0,
+  "reps": 5,
+  "timer": "time.perf_counter_ns on the host",
+  "levels": {
+    "ML-DSA-44": {
+      "jobs": [
+        {
+          "op": "keygen",
+          "tcId": 1,
+          "cache": "Cold-A",
+          "upload_ns": 1861691,
+          "job_ns": 14003623,
+          "readback_ns": 108016519,
+          "e2e_ns": 123881833,
+          "core_cyc": 6735
+        },
+        {
+          "op": "keygen",
+          "tcId": 1,
+          "cache": "Warm-A",
+          "upload_ns": 971357,
+          "job_ns": 14000658,
+          "readback_ns": 108015146,
+          "e2e_ns": 122987161,
+          "core_cyc": 2898
+        },
+        {
+          "op": "keygen",
+          "tcId": 2,
+          "cache": "Cold-A",
+          "upload_ns": 1973911,
+          "job_ns": 13998794,
+          "readback_ns": 108023181,
+          "e2e_ns": 123995886,
+          "core_cyc": 6736
+        },
+        {
+          "op": "keygen",
+          "tcId": 2,
+          "cache": "Warm-A",
+          "upload_ns": 962109,
+          "job_ns": 14006599,
+          "readback_ns": 108004747,
+          "e2e_ns": 122973455,
+          "core_cyc": 2931
+        },
+        {
+          "op": "keygen",
+          "tcId": 3,
+          "cache": "Cold-A",
+          "upload_ns": 1975533,
+          "job_ns": 13995619,
+          "readback_ns": 108008243,
+          "e2e_ns": 123979395,
+          "core_cyc": 6737
+        },
+        {
+          "op": "keygen",
+          "tcId": 3,
+          "cache": "Warm-A",
+          "upload_ns": 978470,
+          "job_ns": 13996761,
+          "readback_ns": 108011599,
+          "e2e_ns": 122986830,
+          "core_cyc": 2946
+        },
+        {
+          "op": "keygen",
+          "tcId": 4,
+          "cache": "Cold-A",
+          "upload_ns": 1975574,
+          "job_ns": 14001259,
+          "readback_ns": 108015167,
+          "e2e_ns": 123992000,
+          "core_cyc": 6735
+        },
+        {
+          "op": "keygen",
+          "tcId": 4,
+          "cache": "Warm-A",
+          "upload_ns": 973380,
+          "job_ns": 14001740,
+          "readback_ns": 109016118,
+          "e2e_ns": 123991238,
+          "core_cyc": 2898
+        },
+        {
+          "op": "keygen",
+          "tcId": 5,
+          "cache": "Cold-A",
+          "upload_ns": 1971246,
+          "job_ns": 13997843,
+          "readback_ns": 108028140,
+          "e2e_ns": 123997229,
+          "core_cyc": 6735
+        },
+        {
+          "op": "keygen",
+          "tcId": 5,
+          "cache": "Warm-A",
+          "upload_ns": 962640,
+          "job_ns": 13991592,
+          "readback_ns": 108025175,
+          "e2e_ns": 122979407,
+          "core_cyc": 2914
+        },
+        {
+          "op": "sign",
+          "tcId": 1,
+          "cache": "Cold-A",
+          "msg_bytes": 829,
+          "ctx_bytes": 227,
+          "attempts": 3,
+          "upload_ns": 71946065,
+          "job_ns": 58000338,
+          "readback_ns": 45016913,
+          "e2e_ns": 174963316,
+          "core_cyc": 19041
+        },
+        {
+          "op": "sign",
+          "tcId": 1,
+          "cache": "Warm-A",
+          "msg_bytes": 829,
+          "ctx_bytes": 227,
+          "attempts": 3,
+          "upload_ns": 70983655,
+          "job_ns": 57997954,
+          "readback_ns": 45008217,
+          "e2e_ns": 173989826,
+          "core_cyc": 15085
+        },
+        {
+          "op": "sign",
+          "tcId": 2,
+          "cache": "Cold-A",
+          "msg_bytes": 570,
+          "ctx_bytes": 202,
+          "attempts": 7,
+          "upload_ns": 67967125,
+          "job_ns": 57999497,
+          "readback_ns": 45036719,
+          "e2e_ns": 171003341,
+          "core_cyc": 33619
+        },
+        {
+          "op": "sign",
+          "tcId": 2,
+          "cache": "Warm-A",
+          "msg_bytes": 570,
+          "ctx_bytes": 202,
+          "attempts": 7,
+          "upload_ns": 68962646,
+          "job_ns": 57985781,
+          "readback_ns": 45029776,
+          "e2e_ns": 171978203,
+          "core_cyc": 29663
+        },
+        {
+          "op": "sign",
+          "tcId": 3,
+          "cache": "Cold-A",
+          "msg_bytes": 4460,
+          "ctx_bytes": 225,
+          "attempts": 2,
+          "upload_ns": 120949280,
+          "job_ns": 57996382,
+          "readback_ns": 47029886,
+          "e2e_ns": 225975548,
+          "core_cyc": 15666
+        },
+        {
+          "op": "sign",
+          "tcId": 3,
+          "cache": "Warm-A",
+          "msg_bytes": 4460,
+          "ctx_bytes": 225,
+          "attempts": 2,
+          "upload_ns": 119020504,
+          "job_ns": 57933925,
+          "readback_ns": 47032771,
+          "e2e_ns": 223987200,
+          "core_cyc": 11712
+        },
+        {
+          "op": "sign",
+          "tcId": 4,
+          "cache": "Cold-A",
+          "msg_bytes": 4211,
+          "ctx_bytes": 114,
+          "attempts": 7,
+          "upload_ns": 113937500,
+          "job_ns": 57990580,
+          "readback_ns": 45027122,
+          "e2e_ns": 216955202,
+          "core_cyc": 31704
+        },
+        {
+          "op": "sign",
+          "tcId": 4,
+          "cache": "Warm-A",
+          "msg_bytes": 4211,
+          "ctx_bytes": 114,
+          "attempts": 7,
+          "upload_ns": 114972325,
+          "job_ns": 57973368,
+          "readback_ns": 45030428,
+          "e2e_ns": 217976121,
+          "core_cyc": 27747
+        },
+        {
+          "op": "sign",
+          "tcId": 5,
+          "cache": "Cold-A",
+          "msg_bytes": 8184,
+          "ctx_bytes": 40,
+          "attempts": 3,
+          "upload_ns": 161958589,
+          "job_ns": 58002904,
+          "readback_ns": 45024697,
+          "e2e_ns": 264986190,
+          "core_cyc": 19497
+        },
+        {
+          "op": "sign",
+          "tcId": 5,
+          "cache": "Warm-A",
+          "msg_bytes": 8184,
+          "ctx_bytes": 40,
+          "attempts": 3,
+          "upload_ns": 163012921,
+          "job_ns": 57932492,
+          "readback_ns": 45038814,
+          "e2e_ns": 265984227,
+          "core_cyc": 15541
+        },
+        {
+          "op": "verify",
+          "tcId": 1,
+          "cache": "Cold-A",
+          "msg_bytes": 7872,
+          "upload_ns": 175953698,
+          "job_ns": 14000859,
+          "readback_ns": 150,
+          "e2e_ns": 189954707,
+          "core_cyc": 7134
+        },
+        {
+          "op": "verify",
+          "tcId": 1,
+          "cache": "Warm-A",
+          "msg_bytes": 7872,
+          "upload_ns": 174055979,
+          "job_ns": 13921411,
+          "readback_ns": 90,
+          "e2e_ns": 187977480,
+          "core_cyc": 2901
+        },
+        {
+          "op": "verify",
+          "tcId": 1,
+          "cache": "Cold-A",
+          "msg_bytes": 7872,
+          "upload_ns": 173001057,
+          "job_ns": 13998335,
+          "readback_ns": 250,
+          "e2e_ns": 186999642,
+          "core_cyc": 7134
+        },
+        {
+          "op": "verify",
+          "tcId": 1,
+          "cache": "Warm-A",
+          "msg_bytes": 7872,
+          "upload_ns": 178056289,
+          "job_ns": 13928393,
+          "readback_ns": 181,
+          "e2e_ns": 191984863,
+          "core_cyc": 2901
+        },
+        {
+          "op": "verify",
+          "tcId": 1,
+          "cache": "Cold-A",
+          "msg_bytes": 7872,
+          "upload_ns": 172986570,
+          "job_ns": 14000819,
+          "readback_ns": 471,
+          "e2e_ns": 186987860,
+          "core_cyc": 7134
+        },
+        {
+          "op": "verify",
+          "tcId": 1,
+          "cache": "Warm-A",
+          "msg_bytes": 7872,
+          "upload_ns": 175068172,
+          "job_ns": 13921741,
+          "readback_ns": 240,
+          "e2e_ns": 188990153,
+          "core_cyc": 2901
+        },
+        {
+          "op": "verify",
+          "tcId": 1,
+          "cache": "Cold-A",
+          "msg_bytes": 7872,
+          "upload_ns": 179984816,
+          "job_ns": 13998995,
+          "readback_ns": 110,
+          "e2e_ns": 193983921,
+          "core_cyc": 7134
+        },
+        {
+          "op": "verify",
+          "tcId": 1,
+          "cache": "Warm-A",
+          "msg_bytes": 7872,
+          "upload_ns": 173038868,
+          "job_ns": 13943782,
+          "readback_ns": 120,
+          "e2e_ns": 186982770,
+          "core_cyc": 2901
+        },
+        {
+          "op": "verify",
+          "tcId": 1,
+          "cache": "Cold-A",
+          "msg_bytes": 7872,
+          "upload_ns": 174001498,
+          "job_ns": 14010968,
+          "readback_ns": 250,
+          "e2e_ns": 188012716,
+          "core_cyc": 7134
+        },
+        {
+          "op": "verify",
+          "tcId": 1,
+          "cache": "Warm-A",
+          "msg_bytes": 7872,
+          "upload_ns": 179069354,
+          "job_ns": 13904398,
+          "readback_ns": 201,
+          "e2e_ns": 192973953,
+          "core_cyc": 2901
+        }
+      ],
+      "summary": {
+        "keygen/Cold-A": {
+          "e2e_us": {
+            "n": 5,
+            "mean": 123969.2686,
+            "median": 123992.0,
+            "min": 123881.833,
+            "max": 123997.229
+          },
+          "upload_us": {
+            "n": 5,
+            "mean": 1951.5910000000001,
+            "median": 1973.911,
+            "min": 1861.691,
+            "max": 1975.574
+          },
+          "job_wall_us": {
+            "n": 5,
+            "mean": 13999.4276,
+            "median": 13998.794,
+            "min": 13995.619,
+            "max": 14003.623
+          },
+          "readback_us": {
+            "n": 5,
+            "mean": 108018.25,
+            "median": 108016.519,
+            "min": 108008.243,
+            "max": 108028.14
+          },
+          "core_us": {
+            "n": 5,
+            "mean": 44.903999999999996,
+            "median": 44.9,
+            "min": 44.9,
+            "max": 44.913333333333334
+          }
+        },
+        "keygen/Warm-A": {
+          "e2e_us": {
+            "n": 5,
+            "mean": 123183.6182,
+            "median": 122986.83,
+            "min": 122973.455,
+            "max": 123991.238
+          },
+          "upload_us": {
+            "n": 5,
+            "mean": 969.5912,
+            "median": 971.357,
+            "min": 962.109,
+            "max": 978.47
+          },
+          "job_wall_us": {
+            "n": 5,
+            "mean": 13999.47,
+            "median": 14000.658,
+            "min": 13991.592,
+            "max": 14006.599
+          },
+          "readback_us": {
+            "n": 5,
+            "mean": 108214.557,
+            "median": 108015.146,
+            "min": 108004.747,
+            "max": 109016.118
+          },
+          "core_us": {
+            "n": 5,
+            "mean": 19.449333333333332,
+            "median": 19.426666666666666,
+            "min": 19.32,
+            "max": 19.64
+          }
+        },
+        "sign/Cold-A": {
+          "e2e_us": {
+            "n": 5,
+            "mean": 210776.7194,
+            "median": 216955.202,
+            "min": 171003.341,
+            "max": 264986.19
+          },
+          "upload_us": {
+            "n": 5,
+            "mean": 107351.7118,
+            "median": 113937.5,
+            "min": 67967.125,
+            "max": 161958.589
+          },
+          "job_wall_us": {
+            "n": 5,
+            "mean": 57997.940200000005,
+            "median": 57999.497,
+            "min": 57990.58,
+            "max": 58002.904
+          },
+          "readback_us": {
+            "n": 5,
+            "mean": 45427.0674,
+            "median": 45027.122,
+            "min": 45016.913,
+            "max": 47029.886
+          },
+          "core_us": {
+            "n": 5,
+            "mean": 159.36933333333334,
+            "median": 129.98,
+            "min": 104.44,
+            "max": 224.12666666666667
+          }
+        },
+        "sign/Warm-A": {
+          "e2e_us": {
+            "n": 5,
+            "mean": 210783.1154,
+            "median": 217976.121,
+            "min": 171978.203,
+            "max": 265984.227
+          },
+          "upload_us": {
+            "n": 5,
+            "mean": 107390.4102,
+            "median": 114972.325,
+            "min": 68962.646,
+            "max": 163012.921
+          },
+          "job_wall_us": {
+            "n": 5,
+            "mean": 57964.704,
+            "median": 57973.368,
+            "min": 57932.492,
+            "max": 57997.954
+          },
+          "readback_us": {
+            "n": 5,
+            "mean": 45428.0012,
+            "median": 45030.428,
+            "min": 45008.217,
+            "max": 47032.771
+          },
+          "core_us": {
+            "n": 5,
+            "mean": 132.99733333333333,
+            "median": 103.60666666666667,
+            "min": 78.08,
+            "max": 197.75333333333333
+          }
+        },
+        "verify/Cold-A": {
+          "e2e_us": {
+            "n": 5,
+            "mean": 189187.76919999998,
+            "median": 188012.716,
+            "min": 186987.86,
+            "max": 193983.921
+          },
+          "upload_us": {
+            "n": 5,
+            "mean": 175185.5278,
+            "median": 174001.498,
+            "min": 172986.57,
+            "max": 179984.816
+          },
+          "job_wall_us": {
+            "n": 5,
+            "mean": 14001.9952,
+            "median": 14000.819,
+            "min": 13998.335,
+            "max": 14010.968
+          },
+          "readback_us": {
+            "n": 5,
+            "mean": 0.2462,
+            "median": 0.25,
+            "min": 0.11,
+            "max": 0.471
+          },
+          "core_us": {
+            "n": 5,
+            "mean": 47.56,
+            "median": 47.56,
+            "min": 47.56,
+            "max": 47.56
+          }
+        },
+        "verify/Warm-A": {
+          "e2e_us": {
+            "n": 5,
+            "mean": 189781.8438,
+            "median": 188990.153,
+            "min": 186982.77,
+            "max": 192973.953
+          },
+          "upload_us": {
+            "n": 5,
+            "mean": 175857.73239999998,
+            "median": 175068.172,
+            "min": 173038.868,
+            "max": 179069.354
+          },
+          "job_wall_us": {
+            "n": 5,
+            "mean": 13923.945,
+            "median": 13921.741,
+            "min": 13904.398,
+            "max": 13943.782
+          },
+          "readback_us": {
+            "n": 5,
+            "mean": 0.1664,
+            "median": 0.181,
+            "min": 0.09,
+            "max": 0.24
+          },
+          "core_us": {
+            "n": 5,
+            "mean": 19.34,
+            "median": 19.34,
+            "min": 19.34,
+            "max": 19.34
+          }
+        }
+      }
+    },
+    "ML-DSA-65": {
+      "jobs": [
+        {
+          "op": "keygen",
+          "tcId": 26,
+          "cache": "Cold-A",
+          "upload_ns": 2360945,
+          "job_ns": 13993915,
+          "readback_ns": 155034524,
+          "e2e_ns": 171389384,
+          "core_cyc": 11788
+        },
+        {
+          "op": "keygen",
+          "tcId": 26,
+          "cache": "Warm-A",
+          "upload_ns": 965906,
+          "job_ns": 13998114,
+          "readback_ns": 155013414,
+          "e2e_ns": 169977434,
+          "core_cyc": 4238
+        },
+        {
+          "op": "keygen",
+          "tcId": 27,
+          "cache": "Cold-A",
+          "upload_ns": 1963662,
+          "job_ns": 14003844,
+          "readback_ns": 155010469,
+          "e2e_ns": 170977975,
+          "core_cyc": 11788
+        },
+        {
+          "op": "keygen",
+          "tcId": 27,
+          "cache": "Warm-A",
+          "upload_ns": 966738,
+          "job_ns": 13999296,
+          "readback_ns": 154999729,
+          "e2e_ns": 169965763,
+          "core_cyc": 4236
+        },
+        {
+          "op": "keygen",
+          "tcId": 28,
+          "cache": "Cold-A",
+          "upload_ns": 1977508,
+          "job_ns": 14005297,
+          "readback_ns": 155018193,
+          "e2e_ns": 171000998,
+          "core_cyc": 11790
+        },
+        {
+          "op": "keygen",
+          "tcId": 28,
+          "cache": "Warm-A",
+          "upload_ns": 968120,
+          "job_ns": 13996430,
+          "readback_ns": 154999439,
+          "e2e_ns": 169963989,
+          "core_cyc": 4253
+        },
+        {
+          "op": "keygen",
+          "tcId": 29,
+          "cache": "Cold-A",
+          "upload_ns": 1977748,
+          "job_ns": 13998564,
+          "readback_ns": 155016531,
+          "e2e_ns": 170992843,
+          "core_cyc": 11790
+        },
+        {
+          "op": "keygen",
+          "tcId": 29,
+          "cache": "Warm-A",
+          "upload_ns": 975574,
+          "job_ns": 13995188,
+          "readback_ns": 155010910,
+          "e2e_ns": 169981672,
+          "core_cyc": 4263
+        },
+        {
+          "op": "keygen",
+          "tcId": 30,
+          "cache": "Cold-A",
+          "upload_ns": 1969192,
+          "job_ns": 14003654,
+          "readback_ns": 155005429,
+          "e2e_ns": 170978275,
+          "core_cyc": 11785
+        },
+        {
+          "op": "keygen",
+          "tcId": 30,
+          "cache": "Warm-A",
+          "upload_ns": 978289,
+          "job_ns": 13997823,
+          "readback_ns": 155008315,
+          "e2e_ns": 169984427,
+          "core_cyc": 4261
+        },
+        {
+          "op": "sign",
+          "tcId": 31,
+          "cache": "Cold-A",
+          "msg_bytes": 7058,
+          "ctx_bytes": 229,
+          "attempts": 3,
+          "upload_ns": 172959981,
+          "job_ns": 45994881,
+          "readback_ns": 56022501,
+          "e2e_ns": 274977363,
+          "core_cyc": 28971
+        },
+        {
+          "op": "sign",
+          "tcId": 31,
+          "cache": "Warm-A",
+          "msg_bytes": 7058,
+          "ctx_bytes": 229,
+          "attempts": 3,
+          "upload_ns": 172008852,
+          "job_ns": 45967501,
+          "readback_ns": 56006992,
+          "e2e_ns": 273983345,
+          "core_cyc": 20698
+        },
+        {
+          "op": "sign",
+          "tcId": 32,
+          "cache": "Cold-A",
+          "msg_bytes": 1,
+          "ctx_bytes": 93,
+          "attempts": 2,
+          "upload_ns": 81963466,
+          "job_ns": 46001784,
+          "readback_ns": 56010859,
+          "e2e_ns": 183976109,
+          "core_cyc": 24662
+        },
+        {
+          "op": "sign",
+          "tcId": 32,
+          "cache": "Warm-A",
+          "msg_bytes": 1,
+          "ctx_bytes": 93,
+          "attempts": 2,
+          "upload_ns": 80970038,
+          "job_ns": 45998277,
+          "readback_ns": 56018745,
+          "e2e_ns": 182987060,
+          "core_cyc": 16389
+        },
+        {
+          "op": "sign",
+          "tcId": 33,
+          "cache": "Cold-A",
+          "msg_bytes": 992,
+          "ctx_bytes": 78,
+          "attempts": 13,
+          "upload_ns": 94961850,
+          "job_ns": 45998318,
+          "readback_ns": 56015999,
+          "e2e_ns": 196976167,
+          "core_cyc": 72041
+        },
+        {
+          "op": "sign",
+          "tcId": 33,
+          "cache": "Warm-A",
+          "msg_bytes": 992,
+          "ctx_bytes": 78,
+          "attempts": 13,
+          "upload_ns": 93975866,
+          "job_ns": 45994732,
+          "readback_ns": 56020186,
+          "e2e_ns": 195990784,
+          "core_cyc": 63767
+        },
+        {
+          "op": "sign",
+          "tcId": 34,
+          "cache": "Cold-A",
+          "msg_bytes": 734,
+          "ctx_bytes": 96,
+          "attempts": 3,
+          "upload_ns": 91957433,
+          "job_ns": 45998859,
+          "readback_ns": 56018733,
+          "e2e_ns": 193975025,
+          "core_cyc": 29147
+        },
+        {
+          "op": "sign",
+          "tcId": 34,
+          "cache": "Warm-A",
+          "msg_bytes": 734,
+          "ctx_bytes": 96,
+          "attempts": 3,
+          "upload_ns": 90980857,
+          "job_ns": 45985835,
+          "readback_ns": 56017161,
+          "e2e_ns": 192983853,
+          "core_cyc": 20874
+        },
+        {
+          "op": "sign",
+          "tcId": 35,
+          "cache": "Cold-A",
+          "msg_bytes": 5289,
+          "ctx_bytes": 71,
+          "attempts": 4,
+          "upload_ns": 148966798,
+          "job_ns": 46003889,
+          "readback_ns": 56011150,
+          "e2e_ns": 250981837,
+          "core_cyc": 32289
+        },
+        {
+          "op": "sign",
+          "tcId": 35,
+          "cache": "Warm-A",
+          "msg_bytes": 5289,
+          "ctx_bytes": 71,
+          "attempts": 4,
+          "upload_ns": 148003848,
+          "job_ns": 45965868,
+          "readback_ns": 56009637,
+          "e2e_ns": 249979353,
+          "core_cyc": 24016
+        },
+        {
+          "op": "verify",
+          "tcId": 32,
+          "cache": "Cold-A",
+          "msg_bytes": 1,
+          "upload_ns": 96576199,
+          "job_ns": 13988365,
+          "readback_ns": 141,
+          "e2e_ns": 110564705,
+          "core_cyc": 12413
+        },
+        {
+          "op": "verify",
+          "tcId": 32,
+          "cache": "Warm-A",
+          "msg_bytes": 1,
+          "upload_ns": 95994460,
+          "job_ns": 13999056,
+          "readback_ns": 200,
+          "e2e_ns": 109993716,
+          "core_cyc": 4005
+        },
+        {
+          "op": "verify",
+          "tcId": 32,
+          "cache": "Cold-A",
+          "msg_bytes": 1,
+          "upload_ns": 96995263,
+          "job_ns": 14000829,
+          "readback_ns": 110,
+          "e2e_ns": 110996202,
+          "core_cyc": 12413
+        },
+        {
+          "op": "verify",
+          "tcId": 32,
+          "cache": "Warm-A",
+          "msg_bytes": 1,
+          "upload_ns": 95993800,
+          "job_ns": 13998674,
+          "readback_ns": 101,
+          "e2e_ns": 109992575,
+          "core_cyc": 4005
+        },
+        {
+          "op": "verify",
+          "tcId": 32,
+          "cache": "Cold-A",
+          "msg_bytes": 1,
+          "upload_ns": 96988610,
+          "job_ns": 14005006,
+          "readback_ns": 171,
+          "e2e_ns": 110993787,
+          "core_cyc": 12413
+        },
+        {
+          "op": "verify",
+          "tcId": 32,
+          "cache": "Warm-A",
+          "msg_bytes": 1,
+          "upload_ns": 95988901,
+          "job_ns": 13997272,
+          "readback_ns": 441,
+          "e2e_ns": 109986614,
+          "core_cyc": 4005
+        },
+        {
+          "op": "verify",
+          "tcId": 32,
+          "cache": "Cold-A",
+          "msg_bytes": 1,
+          "upload_ns": 96991785,
+          "job_ns": 14003294,
+          "readback_ns": 190,
+          "e2e_ns": 110995269,
+          "core_cyc": 12413
+        },
+        {
+          "op": "verify",
+          "tcId": 32,
+          "cache": "Warm-A",
+          "msg_bytes": 1,
+          "upload_ns": 95994130,
+          "job_ns": 14001150,
+          "readback_ns": 170,
+          "e2e_ns": 109995450,
+          "core_cyc": 4005
+        },
+        {
+          "op": "verify",
+          "tcId": 32,
+          "cache": "Cold-A",
+          "msg_bytes": 1,
+          "upload_ns": 96989582,
+          "job_ns": 14003864,
+          "readback_ns": 91,
+          "e2e_ns": 110993537,
+          "core_cyc": 12413
+        },
+        {
+          "op": "verify",
+          "tcId": 32,
+          "cache": "Warm-A",
+          "msg_bytes": 1,
+          "upload_ns": 95992177,
+          "job_ns": 13997472,
+          "readback_ns": 171,
+          "e2e_ns": 109989820,
+          "core_cyc": 4005
+        }
+      ],
+      "summary": {
+        "keygen/Cold-A": {
+          "e2e_us": {
+            "n": 5,
+            "mean": 171067.895,
+            "median": 170992.843,
+            "min": 170977.975,
+            "max": 171389.384
+          },
+          "upload_us": {
+            "n": 5,
+            "mean": 2049.811,
+            "median": 1977.508,
+            "min": 1963.662,
+            "max": 2360.945
+          },
+          "job_wall_us": {
+            "n": 5,
+            "mean": 14001.0548,
+            "median": 14003.654,
+            "min": 13993.915,
+            "max": 14005.297
+          },
+          "readback_us": {
+            "n": 5,
+            "mean": 155017.0292,
+            "median": 155016.531,
+            "min": 155005.429,
+            "max": 155034.524
+          },
+          "core_us": {
+            "n": 5,
+            "mean": 78.588,
+            "median": 78.58666666666667,
+            "min": 78.56666666666666,
+            "max": 78.6
+          }
+        },
+        "keygen/Warm-A": {
+          "e2e_us": {
+            "n": 5,
+            "mean": 169974.657,
+            "median": 169977.434,
+            "min": 169963.989,
+            "max": 169984.427
+          },
+          "upload_us": {
+            "n": 5,
+            "mean": 970.9254,
+            "median": 968.12,
+            "min": 965.906,
+            "max": 978.289
+          },
+          "job_wall_us": {
+            "n": 5,
+            "mean": 13997.3702,
+            "median": 13997.823,
+            "min": 13995.188,
+            "max": 13999.296
+          },
+          "readback_us": {
+            "n": 5,
+            "mean": 155006.3614,
+            "median": 155008.315,
+            "min": 154999.439,
+            "max": 155013.414
+          },
+          "core_us": {
+            "n": 5,
+            "mean": 28.334666666666667,
+            "median": 28.35333333333333,
+            "min": 28.24,
+            "max": 28.42
+          }
+        },
+        "sign/Cold-A": {
+          "e2e_us": {
+            "n": 5,
+            "mean": 220177.3002,
+            "median": 196976.167,
+            "min": 183976.109,
+            "max": 274977.363
+          },
+          "upload_us": {
+            "n": 5,
+            "mean": 118161.9056,
+            "median": 94961.85,
+            "min": 81963.466,
+            "max": 172959.981
+          },
+          "job_wall_us": {
+            "n": 5,
+            "mean": 45999.5462,
+            "median": 45998.859,
+            "min": 45994.881,
+            "max": 46003.889
+          },
+          "readback_us": {
+            "n": 5,
+            "mean": 56015.8484,
+            "median": 56015.999,
+            "min": 56010.859,
+            "max": 56022.501
+          },
+          "core_us": {
+            "n": 5,
+            "mean": 249.48,
+            "median": 194.31333333333333,
+            "min": 164.41333333333333,
+            "max": 480.2733333333333
+          }
+        },
+        "sign/Warm-A": {
+          "e2e_us": {
+            "n": 5,
+            "mean": 219184.879,
+            "median": 195990.784,
+            "min": 182987.06,
+            "max": 273983.345
+          },
+          "upload_us": {
+            "n": 5,
+            "mean": 117187.8922,
+            "median": 93975.866,
+            "min": 80970.038,
+            "max": 172008.852
+          },
+          "job_wall_us": {
+            "n": 5,
+            "mean": 45982.4426,
+            "median": 45985.835,
+            "min": 45965.868,
+            "max": 45998.277
+          },
+          "readback_us": {
+            "n": 5,
+            "mean": 56014.544200000004,
+            "median": 56017.161,
+            "min": 56006.992,
+            "max": 56020.186
+          },
+          "core_us": {
+            "n": 5,
+            "mean": 194.32533333333333,
+            "median": 139.16,
+            "min": 109.26,
+            "max": 425.11333333333334
+          }
+        },
+        "verify/Cold-A": {
+          "e2e_us": {
+            "n": 5,
+            "mean": 110908.7,
+            "median": 110993.787,
+            "min": 110564.705,
+            "max": 110996.202
+          },
+          "upload_us": {
+            "n": 5,
+            "mean": 96908.2878,
+            "median": 96989.582,
+            "min": 96576.199,
+            "max": 96995.263
+          },
+          "job_wall_us": {
+            "n": 5,
+            "mean": 14000.2716,
+            "median": 14003.294,
+            "min": 13988.365,
+            "max": 14005.006
+          },
+          "readback_us": {
+            "n": 5,
+            "mean": 0.1406,
+            "median": 0.141,
+            "min": 0.091,
+            "max": 0.19
+          },
+          "core_us": {
+            "n": 5,
+            "mean": 82.75333333333333,
+            "median": 82.75333333333333,
+            "min": 82.75333333333333,
+            "max": 82.75333333333333
+          }
+        },
+        "verify/Warm-A": {
+          "e2e_us": {
+            "n": 5,
+            "mean": 109991.635,
+            "median": 109992.575,
+            "min": 109986.614,
+            "max": 109995.45
+          },
+          "upload_us": {
+            "n": 5,
+            "mean": 95992.6936,
+            "median": 95993.8,
+            "min": 95988.901,
+            "max": 95994.46
+          },
+          "job_wall_us": {
+            "n": 5,
+            "mean": 13998.7248,
+            "median": 13998.674,
+            "min": 13997.272,
+            "max": 14001.15
+          },
+          "readback_us": {
+            "n": 5,
+            "mean": 0.21660000000000001,
+            "median": 0.171,
+            "min": 0.101,
+            "max": 0.441
+          },
+          "core_us": {
+            "n": 5,
+            "mean": 26.7,
+            "median": 26.7,
+            "min": 26.7,
+            "max": 26.7
+          }
+        }
+      }
+    },
+    "ML-DSA-87": {
+      "jobs": [
+        {
+          "op": "keygen",
+          "tcId": 51,
+          "cache": "Cold-A",
+          "upload_ns": 1638193,
+          "job_ns": 13999125,
+          "readback_ns": 207034044,
+          "e2e_ns": 222671362,
+          "core_cyc": 20874
+        },
+        {
+          "op": "keygen",
+          "tcId": 51,
+          "cache": "Warm-A",
+          "upload_ns": 957100,
+          "job_ns": 13994016,
+          "readback_ns": 207000902,
+          "e2e_ns": 221952018,
+          "core_cyc": 5153
+        },
+        {
+          "op": "keygen",
+          "tcId": 52,
+          "cache": "Cold-A",
+          "upload_ns": 1979401,
+          "job_ns": 13991792,
+          "readback_ns": 207015159,
+          "e2e_ns": 222986352,
+          "core_cyc": 20876
+        },
+        {
+          "op": "keygen",
+          "tcId": 52,
+          "cache": "Warm-A",
+          "upload_ns": 978470,
+          "job_ns": 13989818,
+          "readback_ns": 207010650,
+          "e2e_ns": 221978938,
+          "core_cyc": 5132
+        },
+        {
+          "op": "keygen",
+          "tcId": 53,
+          "cache": "Cold-A",
+          "upload_ns": 1976977,
+          "job_ns": 14003624,
+          "readback_ns": 207009037,
+          "e2e_ns": 222989638,
+          "core_cyc": 20880
+        },
+        {
+          "op": "keygen",
+          "tcId": 53,
+          "cache": "Warm-A",
+          "upload_ns": 977077,
+          "job_ns": 13993355,
+          "readback_ns": 207006071,
+          "e2e_ns": 221976503,
+          "core_cyc": 5133
+        },
+        {
+          "op": "keygen",
+          "tcId": 54,
+          "cache": "Cold-A",
+          "upload_ns": 1971406,
+          "job_ns": 14002953,
+          "readback_ns": 207008527,
+          "e2e_ns": 222982886,
+          "core_cyc": 20877
+        },
+        {
+          "op": "keygen",
+          "tcId": 54,
+          "cache": "Warm-A",
+          "upload_ns": 979492,
+          "job_ns": 13994927,
+          "readback_ns": 207017433,
+          "e2e_ns": 221991852,
+          "core_cyc": 5156
+        },
+        {
+          "op": "keygen",
+          "tcId": 55,
+          "cache": "Cold-A",
+          "upload_ns": 1965265,
+          "job_ns": 13995078,
+          "readback_ns": 207006212,
+          "e2e_ns": 222966555,
+          "core_cyc": 20881
+        },
+        {
+          "op": "keygen",
+          "tcId": 55,
+          "cache": "Warm-A",
+          "upload_ns": 981987,
+          "job_ns": 13994126,
+          "readback_ns": 207024767,
+          "e2e_ns": 222000880,
+          "core_cyc": 5152
+        },
+        {
+          "op": "sign",
+          "tcId": 61,
+          "cache": "Cold-A",
+          "msg_bytes": 3142,
+          "ctx_bytes": 152,
+          "attempts": 13,
+          "upload_ns": 150928047,
+          "job_ns": 57998366,
+          "readback_ns": 78013871,
+          "e2e_ns": 286940284,
+          "core_cyc": 111421
+        },
+        {
+          "op": "sign",
+          "tcId": 61,
+          "cache": "Warm-A",
+          "msg_bytes": 3142,
+          "ctx_bytes": 152,
+          "attempts": 13,
+          "upload_ns": 147990053,
+          "job_ns": 57978259,
+          "readback_ns": 78014843,
+          "e2e_ns": 283983155,
+          "core_cyc": 94893
+        },
+        {
+          "op": "sign",
+          "tcId": 62,
+          "cache": "Cold-A",
+          "msg_bytes": 2457,
+          "ctx_bytes": 225,
+          "attempts": 3,
+          "upload_ns": 140960349,
+          "job_ns": 58012983,
+          "readback_ns": 78009563,
+          "e2e_ns": 276982895,
+          "core_cyc": 44843
+        },
+        {
+          "op": "sign",
+          "tcId": 62,
+          "cache": "Warm-A",
+          "msg_bytes": 2457,
+          "ctx_bytes": 225,
+          "attempts": 3,
+          "upload_ns": 139982852,
+          "job_ns": 57979561,
+          "readback_ns": 78016586,
+          "e2e_ns": 275978999,
+          "core_cyc": 28308
+        },
+        {
+          "op": "sign",
+          "tcId": 63,
+          "cache": "Cold-A",
+          "msg_bytes": 3444,
+          "ctx_bytes": 27,
+          "attempts": 2,
+          "upload_ns": 150957983,
+          "job_ns": 58001552,
+          "readback_ns": 78015875,
+          "e2e_ns": 286975410,
+          "core_cyc": 40793
+        },
+        {
+          "op": "sign",
+          "tcId": 63,
+          "cache": "Warm-A",
+          "msg_bytes": 3444,
+          "ctx_bytes": 27,
+          "attempts": 2,
+          "upload_ns": 149991947,
+          "job_ns": 57967108,
+          "readback_ns": 78021445,
+          "e2e_ns": 285980500,
+          "core_cyc": 24259
+        },
+        {
+          "op": "sign",
+          "tcId": 64,
+          "cache": "Cold-A",
+          "msg_bytes": 7742,
+          "ctx_bytes": 16,
+          "attempts": 2,
+          "upload_ns": 204952804,
+          "job_ns": 57997474,
+          "readback_ns": 78024091,
+          "e2e_ns": 340974369,
+          "core_cyc": 41400
+        },
+        {
+          "op": "sign",
+          "tcId": 64,
+          "cache": "Warm-A",
+          "msg_bytes": 7742,
+          "ctx_bytes": 16,
+          "attempts": 2,
+          "upload_ns": 204008188,
+          "job_ns": 57950586,
+          "readback_ns": 78012649,
+          "e2e_ns": 339971423,
+          "core_cyc": 24869
+        },
+        {
+          "op": "sign",
+          "tcId": 65,
+          "cache": "Cold-A",
+          "msg_bytes": 1,
+          "ctx_bytes": 53,
+          "attempts": 2,
+          "upload_ns": 106964664,
+          "job_ns": 57998457,
+          "readback_ns": 78021966,
+          "e2e_ns": 242985087,
+          "core_cyc": 40222
+        },
+        {
+          "op": "sign",
+          "tcId": 65,
+          "cache": "Warm-A",
+          "msg_bytes": 1,
+          "ctx_bytes": 53,
+          "attempts": 2,
+          "upload_ns": 105960667,
+          "job_ns": 57998797,
+          "readback_ns": 78018651,
+          "e2e_ns": 241978115,
+          "core_cyc": 23688
+        },
+        {
+          "op": "verify",
+          "tcId": 63,
+          "cache": "Cold-A",
+          "msg_bytes": 7096,
+          "upload_ns": 218687715,
+          "job_ns": 13998044,
+          "readback_ns": 190,
+          "e2e_ns": 232685949,
+          "core_cyc": 21823
+        },
+        {
+          "op": "verify",
+          "tcId": 63,
+          "cache": "Warm-A",
+          "msg_bytes": 7096,
+          "upload_ns": 219068377,
+          "job_ns": 13915079,
+          "readback_ns": 110,
+          "e2e_ns": 232983566,
+          "core_cyc": 5792
+        },
+        {
+          "op": "verify",
+          "tcId": 63,
+          "cache": "Cold-A",
+          "msg_bytes": 7096,
+          "upload_ns": 218997114,
+          "job_ns": 13995649,
+          "readback_ns": 100,
+          "e2e_ns": 232992863,
+          "core_cyc": 21823
+        },
+        {
+          "op": "verify",
+          "tcId": 63,
+          "cache": "Warm-A",
+          "msg_bytes": 7096,
+          "upload_ns": 218031128,
+          "job_ns": 13955605,
+          "readback_ns": 170,
+          "e2e_ns": 231986903,
+          "core_cyc": 5792
+        },
+        {
+          "op": "verify",
+          "tcId": 63,
+          "cache": "Cold-A",
+          "msg_bytes": 7096,
+          "upload_ns": 218999810,
+          "job_ns": 13990820,
+          "readback_ns": 330,
+          "e2e_ns": 232990960,
+          "core_cyc": 21823
+        },
+        {
+          "op": "verify",
+          "tcId": 63,
+          "cache": "Warm-A",
+          "msg_bytes": 7096,
+          "upload_ns": 222034033,
+          "job_ns": 13950014,
+          "readback_ns": 90,
+          "e2e_ns": 235984137,
+          "core_cyc": 5792
+        },
+        {
+          "op": "verify",
+          "tcId": 63,
+          "cache": "Cold-A",
+          "msg_bytes": 7096,
+          "upload_ns": 218991454,
+          "job_ns": 13994026,
+          "readback_ns": 91,
+          "e2e_ns": 232985571,
+          "core_cyc": 21823
+        },
+        {
+          "op": "verify",
+          "tcId": 63,
+          "cache": "Warm-A",
+          "msg_bytes": 7096,
+          "upload_ns": 218044033,
+          "job_ns": 13950565,
+          "readback_ns": 100,
+          "e2e_ns": 231994698,
+          "core_cyc": 5792
+        },
+        {
+          "op": "verify",
+          "tcId": 63,
+          "cache": "Cold-A",
+          "msg_bytes": 7096,
+          "upload_ns": 218995041,
+          "job_ns": 13994106,
+          "readback_ns": 191,
+          "e2e_ns": 232989338,
+          "core_cyc": 21823
+        },
+        {
+          "op": "verify",
+          "tcId": 63,
+          "cache": "Warm-A",
+          "msg_bytes": 7096,
+          "upload_ns": 218036088,
+          "job_ns": 13953109,
+          "readback_ns": 81,
+          "e2e_ns": 231989278,
+          "core_cyc": 5792
+        }
+      ],
+      "summary": {
+        "keygen/Cold-A": {
+          "e2e_us": {
+            "n": 5,
+            "mean": 222919.3586,
+            "median": 222982.886,
+            "min": 222671.362,
+            "max": 222989.638
+          },
+          "upload_us": {
+            "n": 5,
+            "mean": 1906.2484,
+            "median": 1971.406,
+            "min": 1638.193,
+            "max": 1979.401
+          },
+          "job_wall_us": {
+            "n": 5,
+            "mean": 13998.5144,
+            "median": 13999.125,
+            "min": 13991.792,
+            "max": 14003.624
+          },
+          "readback_us": {
+            "n": 5,
+            "mean": 207014.5958,
+            "median": 207009.037,
+            "min": 207006.212,
+            "max": 207034.044
+          },
+          "core_us": {
+            "n": 5,
+            "mean": 139.184,
+            "median": 139.18,
+            "min": 139.16,
+            "max": 139.20666666666668
+          }
+        },
+        "keygen/Warm-A": {
+          "e2e_us": {
+            "n": 5,
+            "mean": 221980.0382,
+            "median": 221978.938,
+            "min": 221952.018,
+            "max": 222000.88
+          },
+          "upload_us": {
+            "n": 5,
+            "mean": 974.8252,
+            "median": 978.47,
+            "min": 957.1,
+            "max": 981.987
+          },
+          "job_wall_us": {
+            "n": 5,
+            "mean": 13993.2484,
+            "median": 13994.016,
+            "min": 13989.818,
+            "max": 13994.927
+          },
+          "readback_us": {
+            "n": 5,
+            "mean": 207011.9646,
+            "median": 207010.65,
+            "min": 207000.902,
+            "max": 207024.767
+          },
+          "core_us": {
+            "n": 5,
+            "mean": 34.30133333333333,
+            "median": 34.346666666666664,
+            "min": 34.21333333333333,
+            "max": 34.373333333333335
+          }
+        },
+        "sign/Cold-A": {
+          "e2e_us": {
+            "n": 5,
+            "mean": 286971.609,
+            "median": 286940.284,
+            "min": 242985.087,
+            "max": 340974.369
+          },
+          "upload_us": {
+            "n": 5,
+            "mean": 150952.7694,
+            "median": 150928.047,
+            "min": 106964.664,
+            "max": 204952.804
+          },
+          "job_wall_us": {
+            "n": 5,
+            "mean": 58001.7664,
+            "median": 57998.457,
+            "min": 57997.474,
+            "max": 58012.983
+          },
+          "readback_us": {
+            "n": 5,
+            "mean": 78017.0732,
+            "median": 78015.875,
+            "min": 78009.563,
+            "max": 78024.091
+          },
+          "core_us": {
+            "n": 5,
+            "mean": 371.572,
+            "median": 276.0,
+            "min": 268.14666666666665,
+            "max": 742.8066666666666
+          }
+        },
+        "sign/Warm-A": {
+          "e2e_us": {
+            "n": 5,
+            "mean": 285578.4384,
+            "median": 283983.155,
+            "min": 241978.115,
+            "max": 339971.423
+          },
+          "upload_us": {
+            "n": 5,
+            "mean": 149586.7414,
+            "median": 147990.053,
+            "min": 105960.667,
+            "max": 204008.188
+          },
+          "job_wall_us": {
+            "n": 5,
+            "mean": 57974.8622,
+            "median": 57978.259,
+            "min": 57950.586,
+            "max": 57998.797
+          },
+          "readback_us": {
+            "n": 5,
+            "mean": 78016.8348,
+            "median": 78016.586,
+            "min": 78012.649,
+            "max": 78021.445
+          },
+          "core_us": {
+            "n": 5,
+            "mean": 261.356,
+            "median": 165.79333333333332,
+            "min": 157.92,
+            "max": 632.62
+          }
+        },
+        "verify/Cold-A": {
+          "e2e_us": {
+            "n": 5,
+            "mean": 232928.9362,
+            "median": 232989.338,
+            "min": 232685.949,
+            "max": 232992.863
+          },
+          "upload_us": {
+            "n": 5,
+            "mean": 218934.2268,
+            "median": 218995.041,
+            "min": 218687.715,
+            "max": 218999.81
+          },
+          "job_wall_us": {
+            "n": 5,
+            "mean": 13994.529,
+            "median": 13994.106,
+            "min": 13990.82,
+            "max": 13998.044
+          },
+          "readback_us": {
+            "n": 5,
+            "mean": 0.1804,
+            "median": 0.19,
+            "min": 0.091,
+            "max": 0.33
+          },
+          "core_us": {
+            "n": 5,
+            "mean": 145.48666666666668,
+            "median": 145.48666666666668,
+            "min": 145.48666666666668,
+            "max": 145.48666666666668
+          }
+        },
+        "verify/Warm-A": {
+          "e2e_us": {
+            "n": 5,
+            "mean": 232987.7164,
+            "median": 231994.698,
+            "min": 231986.903,
+            "max": 235984.137
+          },
+          "upload_us": {
+            "n": 5,
+            "mean": 219042.7318,
+            "median": 218044.033,
+            "min": 218031.128,
+            "max": 222034.033
+          },
+          "job_wall_us": {
+            "n": 5,
+            "mean": 13944.8744,
+            "median": 13950.565,
+            "min": 13915.079,
+            "max": 13955.605
+          },
+          "readback_us": {
+            "n": 5,
+            "mean": 0.1102,
+            "median": 0.1,
+            "min": 0.081,
+            "max": 0.17
+          },
+          "core_us": {
+            "n": 5,
+            "mean": 38.61333333333334,
+            "median": 38.61333333333334,
+            "min": 38.61333333333334,
+            "max": 38.61333333333334
+          }
+        }
+      }
+    }
+  },
+  "manifest": {
+    "git_commit": "5bcab5848807093720efbe09b7268b82e246a799",
+    "git_dirty": false,
+    "verilator": "Verilator 4.038 2020-07-11 rev v4.036-114-g0cd4a57ad",
+    "cocotb": "1.9.2",
+    "python": "3.10.12",
+    "os": "Linux 6.8.0-149-generic (Linux-6.8.0-149-generic-x86_64-with-glibc2.35)",
+    "vivado": "2024.2",
+    "place_directive": "\"ExtraTimingOpt\"",
+    "argv": [
+      "host/compare_e2e.py",
+      "--bitstream",
+      "/mnt/FPGA_DISK/naved/mcsa-lite-v2/vivado/output/mcsa_lite_v2_nexys_a7_100t_numctx1.bit",
+      "--build-tag",
+      "NUM_CTX1",
+      "--reps",
+      "5",
+      "--json",
+      "docs/validation/results/compare/e2e_numctx1.json"
+    ],
+    "bitstream": "/mnt/FPGA_DISK/naved/mcsa-lite-v2/vivado/output/mcsa_lite_v2_nexys_a7_100t_numctx1.bit",
+    "bitstream_sha256": "b018b1b76650c2ba705058b04bf5f002507285e083eba8028203937c8295f6a8",
+    "build_tag": "NUM_CTX1"
+  }
+}

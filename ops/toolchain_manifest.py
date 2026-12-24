@@ -41,6 +41,13 @@ def _place_directive() -> str:
     return m.group(1).strip() if m else "unknown"
 
 
+def _untracked_code() -> list:
+    out = _run(["git", "status", "--porcelain", "--untracked-files=all"])
+    files = [ln[3:] for ln in out.splitlines() if ln.startswith("?? ")]
+    skip = ("docs/validation/results/", "docs/validation/status/")
+    return sorted(f for f in files if not f.startswith(skip))
+
+
 def manifest(bitstream: Optional[str] = None, build_tag: str = "") -> Dict[str, object]:
     try:
         import cocotb  # type: ignore
@@ -50,6 +57,9 @@ def manifest(bitstream: Optional[str] = None, build_tag: str = "") -> Dict[str, 
     m: Dict[str, object] = {
         "git_commit": _run(["git", "rev-parse", "HEAD"]),
         "git_dirty": bool(_run(["git", "status", "--porcelain", "--untracked-files=no"])),
+        # untracked files outside the result/status folders mean the recorded commit does not hold
+        # all the code that produced the result
+        "git_untracked_code": _untracked_code(),
         "verilator": _run([os.environ.get("MCSA_VERILATOR", "verilator"), "--version"]),
         "cocotb": cocotb_v,
         "python": sys.version.split()[0],

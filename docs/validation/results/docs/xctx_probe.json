@@ -1,0 +1,59 @@
+{
+  "raw": {
+    "s2_11_dual_ctx_keygen_rho": {
+      "kg_cold_ctx0_cyc": 11727,
+      "kg_cold_ctx1_cyc": 12435,
+      "kg_warm_ctx0_cyc": 4766,
+      "kg_warm_ctx1_cyc": 4058,
+      "kg_swapped_ctx0_cyc": 11731,
+      "kg_swapped_ctx1_cyc": 12439,
+      "sign_sign_ctx0_cyc": 18662,
+      "sign_sign_ctx1_cyc": 43579,
+      "sign44_vs_kg87_sign_cyc": 71952,
+      "sign44_vs_kg87_kg_cyc": 21361,
+      "both_busy_total": 67539
+    },
+    "s2_11_dual_ctx_sign_verify": {
+      "sign32_ctx0__verify32_ctx1": {
+        "solo_cold_sign_cyc": 24868,
+        "solo_cold_verify_cyc": 12456,
+        "solo_kappa": 5,
+        "solo_warm_sign_cyc": 16602,
+        "solo_warm_verify_cyc": 4024,
+        "conc_sign_cyc": 18175,
+        "conc_verify_cyc": 6332,
+        "makespan": 18175,
+        "both_busy": 6332,
+        "kappa": 5,
+        "speedup_x1000": 1134
+      },
+      "sign61_ctx1__verify2_ctx0": {
+        "conc_sign_cyc": 117162,
+        "conc_verify_cyc": 12311,
+        "makespan": 117162,
+        "both_busy": 12311,
+        "kappa": 84
+      },
+      "sign182_ctx0__verify62_ctx1": {
+        "conc_sign_cyc": 17767,
+        "conc_verify_cyc": 26902,
+        "makespan": 26902,
+        "both_busy": 17767,
+        "kappa": 0
+      }
+    }
+  },
+  "manifest": {
+    "git_commit": "5bcab5848807093720efbe09b7268b82e246a799",
+    "git_dirty": false,
+    "verilator": "Verilator 4.038 2020-07-11 rev v4.036-114-g0cd4a57ad",
+    "cocotb": "1.9.2",
+    "python": "3.10.12",
+    "os": "Linux 6.8.0-149-generic (Linux-6.8.0-149-generic-x86_64-with-glibc2.35)",
+    "vivado": "2024.2",
+    "place_directive": "\"ExtraTimingOpt\"",
+    "argv": [
+      "docs/validation/scripts/docs_timing_sources.py"
+    ]
+  }
+}

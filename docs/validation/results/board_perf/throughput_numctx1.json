@@ -1,0 +1,2046 @@
+{
+ "workstream": "board_perf",
+ "claim": "C7",
+ "build": "numctx1",
+ "num_ctx": 1,
+ "clk_mhz": 150.0,
+ "skew_cyc_per_extra_ctx": 4500,
+ "burst_generator": "rtl/top/burst_gen.sv: one context replays one identical job N times (BURST_CNT); HPM total_cyc spans the burst; no per-job input change",
+ "levels": {
+  "ML-DSA-44": {
+   "burst": {
+    "keygen_ctx0": {
+     "boundary": "BURST",
+     "cache": "Warm-A (same xi -> same rho after job 1)",
+     "contexts": 1,
+     "jobs": 2000,
+     "makespan_cyc": 5798000,
+     "window_s": 0.03865333333333333,
+     "ops_per_s": 51741.97999310107,
+     "per_ctx_cyc": [
+      5798000
+     ],
+     "both_busy_polls": 12,
+     "pk_bit_exact": true
+    },
+    "verify_ctx0": {
+     "boundary": "BURST",
+     "cache": "Warm-A",
+     "contexts": 1,
+     "jobs": 5000,
+     "valid": 5000,
+     "makespan_cyc": 14505000,
+     "window_s": 0.0967,
+     "ops_per_s": 51706.30816959669,
+     "solo_ref_cyc": [
+      7134
+     ],
+     "per_ctx_cyc": [
+      14505000
+     ],
+     "both_busy_polls": 32
+    },
+    "sign_ctx0": {
+     "boundary": "BURST",
+     "cache": "Warm-A (fixed key)",
+     "contexts": 1,
+     "rounds": 60,
+     "jobs_per_ctx_per_round": 100,
+     "jobs": 6000,
+     "sum_makespan_cyc": 119865700,
+     "window_s": 0.7991046666666667,
+     "ops_per_s": 7508.403154530445,
+     "round_mean_attempts": 4.5,
+     "expected_attempts": 4.25,
+     "all_round_sigs_bit_exact": true,
+     "rounds_detail": [
+      {
+       "attempts": 5,
+       "solo_ref_cyc": 24644,
+       "makespan_cyc": 2068700,
+       "per_ctx_cyc": [
+        2068700
+       ],
+       "both_busy_polls": 5
+      },
+      {
+       "attempts": 5,
+       "solo_ref_cyc": 21532,
+       "makespan_cyc": 2153200,
+       "per_ctx_cyc": [
+        2153200
+       ],
+       "both_busy_polls": 5
+      },
+      {
+       "attempts": 12,
+       "solo_ref_cyc": 44517,
+       "makespan_cyc": 4451700,
+       "per_ctx_cyc": [
+        4451700
+       ],
+       "both_busy_polls": 10
+      },
+      {
+       "attempts": 2,
+       "solo_ref_cyc": 11468,
+       "makespan_cyc": 1146800,
+       "per_ctx_cyc": [
+        1146800
+       ],
+       "both_busy_polls": 3
+      },
+      {
+       "attempts": 10,
+       "solo_ref_cyc": 37220,
+       "makespan_cyc": 3722000,
+       "per_ctx_cyc": [
+        3722000
+       ],
+       "both_busy_polls": 8
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 8611,
+       "makespan_cyc": 861100,
+       "per_ctx_cyc": [
+        861100
+       ],
+       "both_busy_polls": 2
+      },
+      {
+       "attempts": 11,
+       "solo_ref_cyc": 40926,
+       "makespan_cyc": 4092600,
+       "per_ctx_cyc": [
+        4092600
+       ],
+       "both_busy_polls": 9
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 8610,
+       "makespan_cyc": 861000,
+       "per_ctx_cyc": [
+        861000
+       ],
+       "both_busy_polls": 2
+      },
+      {
+       "attempts": 4,
+       "solo_ref_cyc": 18286,
+       "makespan_cyc": 1828600,
+       "per_ctx_cyc": [
+        1828600
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 8,
+       "solo_ref_cyc": 32842,
+       "makespan_cyc": 3284200,
+       "per_ctx_cyc": [
+        3284200
+       ],
+       "both_busy_polls": 7
+      },
+      {
+       "attempts": 3,
+       "solo_ref_cyc": 15468,
+       "makespan_cyc": 1546800,
+       "per_ctx_cyc": [
+        1546800
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 8,
+       "solo_ref_cyc": 32410,
+       "makespan_cyc": 3241000,
+       "per_ctx_cyc": [
+        3241000
+       ],
+       "both_busy_polls": 7
+      },
+      {
+       "attempts": 3,
+       "solo_ref_cyc": 15564,
+       "makespan_cyc": 1556400,
+       "per_ctx_cyc": [
+        1556400
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 3,
+       "solo_ref_cyc": 15113,
+       "makespan_cyc": 1511300,
+       "per_ctx_cyc": [
+        1511300
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 8611,
+       "makespan_cyc": 861100,
+       "per_ctx_cyc": [
+        861100
+       ],
+       "both_busy_polls": 2
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 8613,
+       "makespan_cyc": 861300,
+       "per_ctx_cyc": [
+        861300
+       ],
+       "both_busy_polls": 2
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 8606,
+       "makespan_cyc": 860600,
+       "per_ctx_cyc": [
+        860600
+       ],
+       "both_busy_polls": 2
+      },
+      {
+       "attempts": 9,
+       "solo_ref_cyc": 38109,
+       "makespan_cyc": 3810900,
+       "per_ctx_cyc": [
+        3810900
+       ],
+       "both_busy_polls": 9
+      },
+      {
+       "attempts": 4,
+       "solo_ref_cyc": 18860,
+       "makespan_cyc": 1886000,
+       "per_ctx_cyc": [
+        1886000
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 6,
+       "solo_ref_cyc": 25696,
+       "makespan_cyc": 2569600,
+       "per_ctx_cyc": [
+        2569600
+       ],
+       "both_busy_polls": 6
+      },
+      {
+       "attempts": 12,
+       "solo_ref_cyc": 43632,
+       "makespan_cyc": 4363200,
+       "per_ctx_cyc": [
+        4363200
+       ],
+       "both_busy_polls": 9
+      },
+      {
+       "attempts": 4,
+       "solo_ref_cyc": 17000,
+       "makespan_cyc": 1700000,
+       "per_ctx_cyc": [
+        1700000
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 8,
+       "solo_ref_cyc": 27821,
+       "makespan_cyc": 2782100,
+       "per_ctx_cyc": [
+        2782100
+       ],
+       "both_busy_polls": 6
+      },
+      {
+       "attempts": 2,
+       "solo_ref_cyc": 11576,
+       "makespan_cyc": 1157600,
+       "per_ctx_cyc": [
+        1157600
+       ],
+       "both_busy_polls": 3
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 8609,
+       "makespan_cyc": 860900,
+       "per_ctx_cyc": [
+        860900
+       ],
+       "both_busy_polls": 2
+      },
+      {
+       "attempts": 3,
+       "solo_ref_cyc": 14895,
+       "makespan_cyc": 1489500,
+       "per_ctx_cyc": [
+        1489500
+       ],
+       "both_busy_polls": 3
+      },
+      {
+       "attempts": 10,
+       "solo_ref_cyc": 38550,
+       "makespan_cyc": 3855000,
+       "per_ctx_cyc": [
+        3855000
+       ],
+       "both_busy_polls": 9
+      },
+      {
+       "attempts": 15,
+       "solo_ref_cyc": 52365,
+       "makespan_cyc": 5236500,
+       "per_ctx_cyc": [
+        5236500
+       ],
+       "both_busy_polls": 12
+      },
+      {
+       "attempts": 2,
+       "solo_ref_cyc": 11509,
+       "makespan_cyc": 1150900,
+       "per_ctx_cyc": [
+        1150900
+       ],
+       "both_busy_polls": 3
+      },
+      {
+       "attempts": 10,
+       "solo_ref_cyc": 37344,
+       "makespan_cyc": 3734400,
+       "per_ctx_cyc": [
+        3734400
+       ],
+       "both_busy_polls": 8
+      },
+      {
+       "attempts": 3,
+       "solo_ref_cyc": 14541,
+       "makespan_cyc": 1454100,
+       "per_ctx_cyc": [
+        1454100
+       ],
+       "both_busy_polls": 3
+      },
+      {
+       "attempts": 3,
+       "solo_ref_cyc": 15103,
+       "makespan_cyc": 1510300,
+       "per_ctx_cyc": [
+        1510300
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 8613,
+       "makespan_cyc": 861300,
+       "per_ctx_cyc": [
+        861300
+       ],
+       "both_busy_polls": 2
+      },
+      {
+       "attempts": 2,
+       "solo_ref_cyc": 11512,
+       "makespan_cyc": 1151200,
+       "per_ctx_cyc": [
+        1151200
+       ],
+       "both_busy_polls": 3
+      },
+      {
+       "attempts": 9,
+       "solo_ref_cyc": 33203,
+       "makespan_cyc": 3320300,
+       "per_ctx_cyc": [
+        3320300
+       ],
+       "both_busy_polls": 8
+      },
+      {
+       "attempts": 3,
+       "solo_ref_cyc": 14080,
+       "makespan_cyc": 1408000,
+       "per_ctx_cyc": [
+        1408000
+       ],
+       "both_busy_polls": 3
+      },
+      {
+       "attempts": 4,
+       "solo_ref_cyc": 17421,
+       "makespan_cyc": 1742100,
+       "per_ctx_cyc": [
+        1742100
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 8613,
+       "makespan_cyc": 861300,
+       "per_ctx_cyc": [
+        861300
+       ],
+       "both_busy_polls": 2
+      },
+      {
+       "attempts": 2,
+       "solo_ref_cyc": 11472,
+       "makespan_cyc": 1147200,
+       "per_ctx_cyc": [
+        1147200
+       ],
+       "both_busy_polls": 3
+      },
+      {
+       "attempts": 3,
+       "solo_ref_cyc": 14083,
+       "makespan_cyc": 1408300,
+       "per_ctx_cyc": [
+        1408300
+       ],
+       "both_busy_polls": 3
+      },
+      {
+       "attempts": 2,
+       "solo_ref_cyc": 11510,
+       "makespan_cyc": 1151000,
+       "per_ctx_cyc": [
+        1151000
+       ],
+       "both_busy_polls": 3
+      },
+      {
+       "attempts": 5,
+       "solo_ref_cyc": 22709,
+       "makespan_cyc": 2270900,
+       "per_ctx_cyc": [
+        2270900
+       ],
+       "both_busy_polls": 5
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 8616,
+       "makespan_cyc": 861600,
+       "per_ctx_cyc": [
+        861600
+       ],
+       "both_busy_polls": 2
+      },
+      {
+       "attempts": 3,
+       "solo_ref_cyc": 15052,
+       "makespan_cyc": 1505200,
+       "per_ctx_cyc": [
+        1505200
+       ],
+       "both_busy_polls": 3
+      },
+      {
+       "attempts": 5,
+       "solo_ref_cyc": 22306,
+       "makespan_cyc": 2230600,
+       "per_ctx_cyc": [
+        2230600
+       ],
+       "both_busy_polls": 5
+      },
+      {
+       "attempts": 4,
+       "solo_ref_cyc": 18834,
+       "makespan_cyc": 1883400,
+       "per_ctx_cyc": [
+        1883400
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 4,
+       "solo_ref_cyc": 17203,
+       "makespan_cyc": 1720300,
+       "per_ctx_cyc": [
+        1720300
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 8611,
+       "makespan_cyc": 861100,
+       "per_ctx_cyc": [
+        861100
+       ],
+       "both_busy_polls": 2
+      },
+      {
+       "attempts": 2,
+       "solo_ref_cyc": 12365,
+       "makespan_cyc": 1236500,
+       "per_ctx_cyc": [
+        1236500
+       ],
+       "both_busy_polls": 3
+      },
+      {
+       "attempts": 2,
+       "solo_ref_cyc": 12005,
+       "makespan_cyc": 1200500,
+       "per_ctx_cyc": [
+        1200500
+       ],
+       "both_busy_polls": 3
+      },
+      {
+       "attempts": 2,
+       "solo_ref_cyc": 12371,
+       "makespan_cyc": 1237100,
+       "per_ctx_cyc": [
+        1237100
+       ],
+       "both_busy_polls": 3
+      },
+      {
+       "attempts": 3,
+       "solo_ref_cyc": 15105,
+       "makespan_cyc": 1510500,
+       "per_ctx_cyc": [
+        1510500
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 3,
+       "solo_ref_cyc": 14339,
+       "makespan_cyc": 1433900,
+       "per_ctx_cyc": [
+        1433900
+       ],
+       "both_busy_polls": 3
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 8611,
+       "makespan_cyc": 861100,
+       "per_ctx_cyc": [
+        861100
+       ],
+       "both_busy_polls": 2
+      },
+      {
+       "attempts": 3,
+       "solo_ref_cyc": 14869,
+       "makespan_cyc": 1486900,
+       "per_ctx_cyc": [
+        1486900
+       ],
+       "both_busy_polls": 3
+      },
+      {
+       "attempts": 6,
+       "solo_ref_cyc": 24016,
+       "makespan_cyc": 2401600,
+       "per_ctx_cyc": [
+        2401600
+       ],
+       "both_busy_polls": 5
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 8613,
+       "makespan_cyc": 861300,
+       "per_ctx_cyc": [
+        861300
+       ],
+       "both_busy_polls": 2
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 8612,
+       "makespan_cyc": 861200,
+       "per_ctx_cyc": [
+        861200
+       ],
+       "both_busy_polls": 2
+      },
+      {
+       "attempts": 24,
+       "solo_ref_cyc": 90609,
+       "makespan_cyc": 9060900,
+       "per_ctx_cyc": [
+        9060900
+       ],
+       "both_busy_polls": 20
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 8610,
+       "makespan_cyc": 861000,
+       "per_ctx_cyc": [
+        861000
+       ],
+       "both_busy_polls": 2
+      }
+     ],
+     "note": "one random message per round (seeded by level and round, identical for ctx0-only, all-ctx and both builds); rate depends on the sampled attempts (see round_mean_attempts); the distribution-weighted rate is 150e6 / mean CORE cycles from sign_dist"
+    },
+    "mix_70v_30s": {
+     "boundary": "BURST",
+     "cache": "Warm-A (fixed key)",
+     "sign_jobs_per_round": 300,
+     "verify_jobs_per_round": 700,
+     "rounds": 20,
+     "schedules": {
+      "serial": {
+       "jobs": 20000,
+       "cyc": 138035400,
+       "window_s": 0.920236,
+       "ops_per_s": 21733.555305378184
+      }
+     },
+     "best_schedule": "serial",
+     "ops_per_s": 21733.555305378184
+    }
+   },
+   "host_driven": {
+    "keygen_cold": {
+     "boundary_core": "CORE (sum of per-job HPM total_cyc)",
+     "boundary_wall": "E2E wall-clock window (perf_counter_ns; per-job upload + job + result readback over 3 Mbps UART)",
+     "kind": "keygen_cold",
+     "jobs": 100,
+     "correct": 100,
+     "cache_hit_jobs": 0,
+     "core_cyc_sum": 673654,
+     "core_ops_per_s": 22266.623518898425,
+     "wall_s": 11.390888736,
+     "wall_ops_per_s": 8.77894625411957
+    },
+    "sign_warm": {
+     "boundary_core": "CORE (sum of per-job HPM total_cyc)",
+     "boundary_wall": "E2E wall-clock window (perf_counter_ns; per-job upload + job + result readback over 3 Mbps UART)",
+     "kind": "sign_warm",
+     "jobs": 100,
+     "correct": 100,
+     "cache_hit_jobs": 99,
+     "core_cyc_sum": 1877550,
+     "core_ops_per_s": 7989.134776703683,
+     "wall_s": 5.497776971,
+     "wall_ops_per_s": 18.189170009530383
+    },
+    "verify_warm": {
+     "boundary_core": "CORE (sum of per-job HPM total_cyc)",
+     "boundary_wall": "E2E wall-clock window (perf_counter_ns; per-job upload + job + result readback over 3 Mbps UART)",
+     "kind": "verify_warm",
+     "jobs": 100,
+     "correct": 100,
+     "cache_hit_jobs": 100,
+     "core_cyc_sum": 290100,
+     "core_ops_per_s": 51706.30816959669,
+     "wall_s": 5.05798295,
+     "wall_ops_per_s": 19.770726985151263
+    },
+    "verify_cold": {
+     "boundary_core": "CORE (sum of per-job HPM total_cyc)",
+     "boundary_wall": "E2E wall-clock window (perf_counter_ns; per-job upload + job + result readback over 3 Mbps UART)",
+     "kind": "verify_cold",
+     "jobs": 100,
+     "correct": 100,
+     "cache_hit_jobs": 0,
+     "core_cyc_sum": 713658,
+     "core_ops_per_s": 21018.471032343223,
+     "wall_s": 8.058082912,
+     "wall_ops_per_s": 12.409899611616208
+    },
+    "mix_70v_30s": {
+     "boundary_core": "CORE (sum of per-job HPM total_cyc)",
+     "boundary_wall": "E2E wall-clock window (perf_counter_ns; per-job upload + job + result readback over 3 Mbps UART)",
+     "kind": "mix_70v_30s",
+     "jobs": 100,
+     "correct": 100,
+     "cache_hit_jobs": 99,
+     "core_cyc_sum": 812116,
+     "core_ops_per_s": 18470.267794255993,
+     "wall_s": 5.10228264,
+     "wall_ops_per_s": 19.599071054205652
+    }
+   }
+  },
+  "ML-DSA-65": {
+   "burst": {
+    "keygen_ctx0": {
+     "boundary": "BURST",
+     "cache": "Warm-A (same xi -> same rho after job 1)",
+     "contexts": 1,
+     "jobs": 2000,
+     "makespan_cyc": 8522000,
+     "window_s": 0.056813333333333334,
+     "ops_per_s": 35203.00398967379,
+     "per_ctx_cyc": [
+      8522000
+     ],
+     "both_busy_polls": 19,
+     "pk_bit_exact": true
+    },
+    "verify_ctx0": {
+     "boundary": "BURST",
+     "cache": "Warm-A",
+     "contexts": 1,
+     "jobs": 5000,
+     "valid": 5000,
+     "makespan_cyc": 20025000,
+     "window_s": 0.1335,
+     "ops_per_s": 37453.183520599254,
+     "solo_ref_cyc": [
+      12405
+     ],
+     "per_ctx_cyc": [
+      20025000
+     ],
+     "both_busy_polls": 44
+    },
+    "sign_ctx0": {
+     "boundary": "BURST",
+     "cache": "Warm-A (fixed key)",
+     "contexts": 1,
+     "rounds": 60,
+     "jobs_per_ctx_per_round": 100,
+     "jobs": 6000,
+     "sum_makespan_cyc": 168020800,
+     "window_s": 1.1201386666666666,
+     "ops_per_s": 5356.47967394513,
+     "round_mean_attempts": 4.75,
+     "expected_attempts": 5.1,
+     "all_round_sigs_bit_exact": true,
+     "rounds_detail": [
+      {
+       "attempts": 5,
+       "solo_ref_cyc": 39443,
+       "makespan_cyc": 3117200,
+       "per_ctx_cyc": [
+        3117200
+       ],
+       "both_busy_polls": 7
+      },
+      {
+       "attempts": 3,
+       "solo_ref_cyc": 19271,
+       "makespan_cyc": 1927100,
+       "per_ctx_cyc": [
+        1927100
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 3,
+       "solo_ref_cyc": 20058,
+       "makespan_cyc": 2005800,
+       "per_ctx_cyc": [
+        2005800
+       ],
+       "both_busy_polls": 5
+      },
+      {
+       "attempts": 3,
+       "solo_ref_cyc": 21305,
+       "makespan_cyc": 2130500,
+       "per_ctx_cyc": [
+        2130500
+       ],
+       "both_busy_polls": 5
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 11619,
+       "makespan_cyc": 1161900,
+       "per_ctx_cyc": [
+        1161900
+       ],
+       "both_busy_polls": 3
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 11619,
+       "makespan_cyc": 1161900,
+       "per_ctx_cyc": [
+        1161900
+       ],
+       "both_busy_polls": 2
+      },
+      {
+       "attempts": 2,
+       "solo_ref_cyc": 15951,
+       "makespan_cyc": 1595100,
+       "per_ctx_cyc": [
+        1595100
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 5,
+       "solo_ref_cyc": 27655,
+       "makespan_cyc": 2765500,
+       "per_ctx_cyc": [
+        2765500
+       ],
+       "both_busy_polls": 6
+      },
+      {
+       "attempts": 5,
+       "solo_ref_cyc": 29034,
+       "makespan_cyc": 2903400,
+       "per_ctx_cyc": [
+        2903400
+       ],
+       "both_busy_polls": 7
+      },
+      {
+       "attempts": 9,
+       "solo_ref_cyc": 45961,
+       "makespan_cyc": 4596100,
+       "per_ctx_cyc": [
+        4596100
+       ],
+       "both_busy_polls": 10
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 11616,
+       "makespan_cyc": 1161600,
+       "per_ctx_cyc": [
+        1161600
+       ],
+       "both_busy_polls": 3
+      },
+      {
+       "attempts": 5,
+       "solo_ref_cyc": 28851,
+       "makespan_cyc": 2885100,
+       "per_ctx_cyc": [
+        2885100
+       ],
+       "both_busy_polls": 7
+      },
+      {
+       "attempts": 2,
+       "solo_ref_cyc": 16822,
+       "makespan_cyc": 1682200,
+       "per_ctx_cyc": [
+        1682200
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 2,
+       "solo_ref_cyc": 16854,
+       "makespan_cyc": 1685400,
+       "per_ctx_cyc": [
+        1685400
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 4,
+       "solo_ref_cyc": 24536,
+       "makespan_cyc": 2453600,
+       "per_ctx_cyc": [
+        2453600
+       ],
+       "both_busy_polls": 6
+      },
+      {
+       "attempts": 3,
+       "solo_ref_cyc": 20427,
+       "makespan_cyc": 2042700,
+       "per_ctx_cyc": [
+        2042700
+       ],
+       "both_busy_polls": 5
+      },
+      {
+       "attempts": 2,
+       "solo_ref_cyc": 15969,
+       "makespan_cyc": 1596900,
+       "per_ctx_cyc": [
+        1596900
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 5,
+       "solo_ref_cyc": 26537,
+       "makespan_cyc": 2653700,
+       "per_ctx_cyc": [
+        2653700
+       ],
+       "both_busy_polls": 6
+      },
+      {
+       "attempts": 6,
+       "solo_ref_cyc": 33649,
+       "makespan_cyc": 3364900,
+       "per_ctx_cyc": [
+        3364900
+       ],
+       "both_busy_polls": 8
+      },
+      {
+       "attempts": 4,
+       "solo_ref_cyc": 26148,
+       "makespan_cyc": 2614800,
+       "per_ctx_cyc": [
+        2614800
+       ],
+       "both_busy_polls": 6
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 11616,
+       "makespan_cyc": 1161600,
+       "per_ctx_cyc": [
+        1161600
+       ],
+       "both_busy_polls": 3
+      },
+      {
+       "attempts": 4,
+       "solo_ref_cyc": 24963,
+       "makespan_cyc": 2496300,
+       "per_ctx_cyc": [
+        2496300
+       ],
+       "both_busy_polls": 6
+      },
+      {
+       "attempts": 8,
+       "solo_ref_cyc": 41593,
+       "makespan_cyc": 4159300,
+       "per_ctx_cyc": [
+        4159300
+       ],
+       "both_busy_polls": 9
+      },
+      {
+       "attempts": 4,
+       "solo_ref_cyc": 24709,
+       "makespan_cyc": 2470900,
+       "per_ctx_cyc": [
+        2470900
+       ],
+       "both_busy_polls": 6
+      },
+      {
+       "attempts": 2,
+       "solo_ref_cyc": 16855,
+       "makespan_cyc": 1685500,
+       "per_ctx_cyc": [
+        1685500
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 4,
+       "solo_ref_cyc": 24536,
+       "makespan_cyc": 2453600,
+       "per_ctx_cyc": [
+        2453600
+       ],
+       "both_busy_polls": 6
+      },
+      {
+       "attempts": 2,
+       "solo_ref_cyc": 15692,
+       "makespan_cyc": 1569200,
+       "per_ctx_cyc": [
+        1569200
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 5,
+       "solo_ref_cyc": 31350,
+       "makespan_cyc": 3135000,
+       "per_ctx_cyc": [
+        3135000
+       ],
+       "both_busy_polls": 7
+      },
+      {
+       "attempts": 12,
+       "solo_ref_cyc": 59413,
+       "makespan_cyc": 5941300,
+       "per_ctx_cyc": [
+        5941300
+       ],
+       "both_busy_polls": 13
+      },
+      {
+       "attempts": 2,
+       "solo_ref_cyc": 15685,
+       "makespan_cyc": 1568500,
+       "per_ctx_cyc": [
+        1568500
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 18,
+       "solo_ref_cyc": 82156,
+       "makespan_cyc": 8215600,
+       "per_ctx_cyc": [
+        8215600
+       ],
+       "both_busy_polls": 18
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 11615,
+       "makespan_cyc": 1161500,
+       "per_ctx_cyc": [
+        1161500
+       ],
+       "both_busy_polls": 3
+      },
+      {
+       "attempts": 5,
+       "solo_ref_cyc": 26225,
+       "makespan_cyc": 2622500,
+       "per_ctx_cyc": [
+        2622500
+       ],
+       "both_busy_polls": 6
+      },
+      {
+       "attempts": 3,
+       "solo_ref_cyc": 21113,
+       "makespan_cyc": 2111300,
+       "per_ctx_cyc": [
+        2111300
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 14,
+       "solo_ref_cyc": 66197,
+       "makespan_cyc": 6619700,
+       "per_ctx_cyc": [
+        6619700
+       ],
+       "both_busy_polls": 13
+      },
+      {
+       "attempts": 5,
+       "solo_ref_cyc": 29215,
+       "makespan_cyc": 2921500,
+       "per_ctx_cyc": [
+        2921500
+       ],
+       "both_busy_polls": 7
+      },
+      {
+       "attempts": 11,
+       "solo_ref_cyc": 57529,
+       "makespan_cyc": 5752900,
+       "per_ctx_cyc": [
+        5752900
+       ],
+       "both_busy_polls": 13
+      },
+      {
+       "attempts": 4,
+       "solo_ref_cyc": 25451,
+       "makespan_cyc": 2545100,
+       "per_ctx_cyc": [
+        2545100
+       ],
+       "both_busy_polls": 6
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 11619,
+       "makespan_cyc": 1161900,
+       "per_ctx_cyc": [
+        1161900
+       ],
+       "both_busy_polls": 3
+      },
+      {
+       "attempts": 7,
+       "solo_ref_cyc": 35851,
+       "makespan_cyc": 3585100,
+       "per_ctx_cyc": [
+        3585100
+       ],
+       "both_busy_polls": 8
+      },
+      {
+       "attempts": 8,
+       "solo_ref_cyc": 41757,
+       "makespan_cyc": 4175700,
+       "per_ctx_cyc": [
+        4175700
+       ],
+       "both_busy_polls": 9
+      },
+      {
+       "attempts": 12,
+       "solo_ref_cyc": 59582,
+       "makespan_cyc": 5958200,
+       "per_ctx_cyc": [
+        5958200
+       ],
+       "both_busy_polls": 13
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 11617,
+       "makespan_cyc": 1161700,
+       "per_ctx_cyc": [
+        1161700
+       ],
+       "both_busy_polls": 2
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 11620,
+       "makespan_cyc": 1162000,
+       "per_ctx_cyc": [
+        1162000
+       ],
+       "both_busy_polls": 3
+      },
+      {
+       "attempts": 2,
+       "solo_ref_cyc": 16377,
+       "makespan_cyc": 1637700,
+       "per_ctx_cyc": [
+        1637700
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 7,
+       "solo_ref_cyc": 39963,
+       "makespan_cyc": 3996300,
+       "per_ctx_cyc": [
+        3996300
+       ],
+       "both_busy_polls": 9
+      },
+      {
+       "attempts": 2,
+       "solo_ref_cyc": 16825,
+       "makespan_cyc": 1682500,
+       "per_ctx_cyc": [
+        1682500
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 9,
+       "solo_ref_cyc": 46753,
+       "makespan_cyc": 4675300,
+       "per_ctx_cyc": [
+        4675300
+       ],
+       "both_busy_polls": 11
+      },
+      {
+       "attempts": 2,
+       "solo_ref_cyc": 16853,
+       "makespan_cyc": 1685300,
+       "per_ctx_cyc": [
+        1685300
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 11618,
+       "makespan_cyc": 1161800,
+       "per_ctx_cyc": [
+        1161800
+       ],
+       "both_busy_polls": 3
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 11620,
+       "makespan_cyc": 1162000,
+       "per_ctx_cyc": [
+        1162000
+       ],
+       "both_busy_polls": 3
+      },
+      {
+       "attempts": 12,
+       "solo_ref_cyc": 58773,
+       "makespan_cyc": 5877300,
+       "per_ctx_cyc": [
+        5877300
+       ],
+       "both_busy_polls": 13
+      },
+      {
+       "attempts": 5,
+       "solo_ref_cyc": 31781,
+       "makespan_cyc": 3178100,
+       "per_ctx_cyc": [
+        3178100
+       ],
+       "both_busy_polls": 7
+      },
+      {
+       "attempts": 5,
+       "solo_ref_cyc": 29053,
+       "makespan_cyc": 2905300,
+       "per_ctx_cyc": [
+        2905300
+       ],
+       "both_busy_polls": 7
+      },
+      {
+       "attempts": 8,
+       "solo_ref_cyc": 42797,
+       "makespan_cyc": 4279700,
+       "per_ctx_cyc": [
+        4279700
+       ],
+       "both_busy_polls": 10
+      },
+      {
+       "attempts": 8,
+       "solo_ref_cyc": 41940,
+       "makespan_cyc": 4194000,
+       "per_ctx_cyc": [
+        4194000
+       ],
+       "both_busy_polls": 9
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 11616,
+       "makespan_cyc": 1161600,
+       "per_ctx_cyc": [
+        1161600
+       ],
+       "both_busy_polls": 3
+      },
+      {
+       "attempts": 3,
+       "solo_ref_cyc": 19854,
+       "makespan_cyc": 1985400,
+       "per_ctx_cyc": [
+        1985400
+       ],
+       "both_busy_polls": 5
+      },
+      {
+       "attempts": 8,
+       "solo_ref_cyc": 41303,
+       "makespan_cyc": 4130300,
+       "per_ctx_cyc": [
+        4130300
+       ],
+       "both_busy_polls": 9
+      },
+      {
+       "attempts": 5,
+       "solo_ref_cyc": 30069,
+       "makespan_cyc": 3006900,
+       "per_ctx_cyc": [
+        3006900
+       ],
+       "both_busy_polls": 7
+      }
+     ],
+     "note": "one random message per round (seeded by level and round, identical for ctx0-only, all-ctx and both builds); rate depends on the sampled attempts (see round_mean_attempts); the distribution-weighted rate is 150e6 / mean CORE cycles from sign_dist"
+    },
+    "mix_70v_30s": {
+     "boundary": "BURST",
+     "cache": "Warm-A (fixed key)",
+     "sign_jobs_per_round": 300,
+     "verify_jobs_per_round": 700,
+     "rounds": 20,
+     "schedules": {
+      "serial": {
+       "jobs": 20000,
+       "cyc": 214617600,
+       "window_s": 1.430784,
+       "ops_per_s": 13978.350331007336
+      }
+     },
+     "best_schedule": "serial",
+     "ops_per_s": 13978.350331007336
+    }
+   },
+   "host_driven": {
+    "keygen_cold": {
+     "boundary_core": "CORE (sum of per-job HPM total_cyc)",
+     "boundary_wall": "E2E wall-clock window (perf_counter_ns; per-job upload + job + result readback over 3 Mbps UART)",
+     "kind": "keygen_cold",
+     "jobs": 100,
+     "correct": 100,
+     "cache_hit_jobs": 0,
+     "core_cyc_sum": 1178932,
+     "core_ops_per_s": 12723.380144062592,
+     "wall_s": 16.156630694,
+     "wall_ops_per_s": 6.189409283034268
+    },
+    "sign_warm": {
+     "boundary_core": "CORE (sum of per-job HPM total_cyc)",
+     "boundary_wall": "E2E wall-clock window (perf_counter_ns; per-job upload + job + result readback over 3 Mbps UART)",
+     "kind": "sign_warm",
+     "jobs": 100,
+     "correct": 100,
+     "cache_hit_jobs": 99,
+     "core_cyc_sum": 3039265,
+     "core_ops_per_s": 4935.403790061084,
+     "wall_s": 6.482636877,
+     "wall_ops_per_s": 15.42582160583356
+    },
+    "verify_warm": {
+     "boundary_core": "CORE (sum of per-job HPM total_cyc)",
+     "boundary_wall": "E2E wall-clock window (perf_counter_ns; per-job upload + job + result readback over 3 Mbps UART)",
+     "kind": "verify_warm",
+     "jobs": 100,
+     "correct": 100,
+     "cache_hit_jobs": 100,
+     "core_cyc_sum": 400500,
+     "core_ops_per_s": 37453.183520599254,
+     "wall_s": 6.418882212,
+     "wall_ops_per_s": 15.579036457944587
+    },
+    "verify_cold": {
+     "boundary_core": "CORE (sum of per-job HPM total_cyc)",
+     "boundary_wall": "E2E wall-clock window (perf_counter_ns; per-job upload + job + result readback over 3 Mbps UART)",
+     "kind": "verify_cold",
+     "jobs": 100,
+     "correct": 100,
+     "cache_hit_jobs": 0,
+     "core_cyc_sum": 1240842,
+     "core_ops_per_s": 12088.565667506418,
+     "wall_s": 10.421472498,
+     "wall_ops_per_s": 9.595572988288474
+    },
+    "mix_70v_30s": {
+     "boundary_core": "CORE (sum of per-job HPM total_cyc)",
+     "boundary_wall": "E2E wall-clock window (perf_counter_ns; per-job upload + job + result readback over 3 Mbps UART)",
+     "kind": "mix_70v_30s",
+     "jobs": 100,
+     "correct": 100,
+     "cache_hit_jobs": 99,
+     "core_cyc_sum": 1115678,
+     "core_ops_per_s": 13444.739431986649,
+     "wall_s": 6.463716576,
+     "wall_ops_per_s": 15.47097537836102
+    }
+   }
+  },
+  "ML-DSA-87": {
+   "burst": {
+    "keygen_ctx0": {
+     "boundary": "BURST",
+     "cache": "Warm-A (same xi -> same rho after job 1)",
+     "contexts": 1,
+     "jobs": 2000,
+     "makespan_cyc": 10302000,
+     "window_s": 0.06868,
+     "ops_per_s": 29120.559114735002,
+     "per_ctx_cyc": [
+      10302000
+     ],
+     "both_busy_polls": 23,
+     "pk_bit_exact": true
+    },
+    "verify_ctx0": {
+     "boundary": "BURST",
+     "cache": "Warm-A",
+     "contexts": 1,
+     "jobs": 5000,
+     "valid": 5000,
+     "makespan_cyc": 28960000,
+     "window_s": 0.19306666666666666,
+     "ops_per_s": 25897.790055248617,
+     "solo_ref_cyc": [
+      21814
+     ],
+     "per_ctx_cyc": [
+      28960000
+     ],
+     "both_busy_polls": 64
+    },
+    "sign_ctx0": {
+     "boundary": "BURST",
+     "cache": "Warm-A (fixed key)",
+     "contexts": 1,
+     "rounds": 60,
+     "jobs_per_ctx_per_round": 100,
+     "jobs": 6000,
+     "sum_makespan_cyc": 203081900,
+     "window_s": 1.3538793333333334,
+     "ops_per_s": 4431.709571360127,
+     "round_mean_attempts": 3.7,
+     "expected_attempts": 3.85,
+     "all_round_sigs_bit_exact": true,
+     "rounds_detail": [
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 33967,
+       "makespan_cyc": 1743100,
+       "per_ctx_cyc": [
+        1743100
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 17417,
+       "makespan_cyc": 1741700,
+       "per_ctx_cyc": [
+        1741700
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 17425,
+       "makespan_cyc": 1742500,
+       "per_ctx_cyc": [
+        1742500
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 17423,
+       "makespan_cyc": 1742300,
+       "per_ctx_cyc": [
+        1742300
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 5,
+       "solo_ref_cyc": 40654,
+       "makespan_cyc": 4065400,
+       "per_ctx_cyc": [
+        4065400
+       ],
+       "both_busy_polls": 9
+      },
+      {
+       "attempts": 4,
+       "solo_ref_cyc": 35049,
+       "makespan_cyc": 3504900,
+       "per_ctx_cyc": [
+        3504900
+       ],
+       "both_busy_polls": 8
+      },
+      {
+       "attempts": 3,
+       "solo_ref_cyc": 31288,
+       "makespan_cyc": 3128800,
+       "per_ctx_cyc": [
+        3128800
+       ],
+       "both_busy_polls": 7
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 17427,
+       "makespan_cyc": 1742700,
+       "per_ctx_cyc": [
+        1742700
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 17431,
+       "makespan_cyc": 1743100,
+       "per_ctx_cyc": [
+        1743100
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 3,
+       "solo_ref_cyc": 29278,
+       "makespan_cyc": 2927800,
+       "per_ctx_cyc": [
+        2927800
+       ],
+       "both_busy_polls": 7
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 17428,
+       "makespan_cyc": 1742800,
+       "per_ctx_cyc": [
+        1742800
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 4,
+       "solo_ref_cyc": 36379,
+       "makespan_cyc": 3637900,
+       "per_ctx_cyc": [
+        3637900
+       ],
+       "both_busy_polls": 8
+      },
+      {
+       "attempts": 3,
+       "solo_ref_cyc": 29706,
+       "makespan_cyc": 2970600,
+       "per_ctx_cyc": [
+        2970600
+       ],
+       "both_busy_polls": 7
+      },
+      {
+       "attempts": 7,
+       "solo_ref_cyc": 53851,
+       "makespan_cyc": 5385100,
+       "per_ctx_cyc": [
+        5385100
+       ],
+       "both_busy_polls": 12
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 17427,
+       "makespan_cyc": 1742700,
+       "per_ctx_cyc": [
+        1742700
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 7,
+       "solo_ref_cyc": 52029,
+       "makespan_cyc": 5202900,
+       "per_ctx_cyc": [
+        5202900
+       ],
+       "both_busy_polls": 12
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 17432,
+       "makespan_cyc": 1743200,
+       "per_ctx_cyc": [
+        1743200
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 17436,
+       "makespan_cyc": 1743600,
+       "per_ctx_cyc": [
+        1743600
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 17422,
+       "makespan_cyc": 1742200,
+       "per_ctx_cyc": [
+        1742200
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 8,
+       "solo_ref_cyc": 62319,
+       "makespan_cyc": 6231900,
+       "per_ctx_cyc": [
+        6231900
+       ],
+       "both_busy_polls": 14
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 17430,
+       "makespan_cyc": 1743000,
+       "per_ctx_cyc": [
+        1743000
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 3,
+       "solo_ref_cyc": 27249,
+       "makespan_cyc": 2724900,
+       "per_ctx_cyc": [
+        2724900
+       ],
+       "both_busy_polls": 6
+      },
+      {
+       "attempts": 5,
+       "solo_ref_cyc": 39052,
+       "makespan_cyc": 3905200,
+       "per_ctx_cyc": [
+        3905200
+       ],
+       "both_busy_polls": 9
+      },
+      {
+       "attempts": 2,
+       "solo_ref_cyc": 23176,
+       "makespan_cyc": 2317600,
+       "per_ctx_cyc": [
+        2317600
+       ],
+       "both_busy_polls": 5
+      },
+      {
+       "attempts": 3,
+       "solo_ref_cyc": 30510,
+       "makespan_cyc": 3051000,
+       "per_ctx_cyc": [
+        3051000
+       ],
+       "both_busy_polls": 7
+      },
+      {
+       "attempts": 5,
+       "solo_ref_cyc": 39826,
+       "makespan_cyc": 3982600,
+       "per_ctx_cyc": [
+        3982600
+       ],
+       "both_busy_polls": 9
+      },
+      {
+       "attempts": 7,
+       "solo_ref_cyc": 54625,
+       "makespan_cyc": 5462500,
+       "per_ctx_cyc": [
+        5462500
+       ],
+       "both_busy_polls": 12
+      },
+      {
+       "attempts": 2,
+       "solo_ref_cyc": 24845,
+       "makespan_cyc": 2484500,
+       "per_ctx_cyc": [
+        2484500
+       ],
+       "both_busy_polls": 6
+      },
+      {
+       "attempts": 4,
+       "solo_ref_cyc": 34251,
+       "makespan_cyc": 3425100,
+       "per_ctx_cyc": [
+        3425100
+       ],
+       "both_busy_polls": 8
+      },
+      {
+       "attempts": 7,
+       "solo_ref_cyc": 55254,
+       "makespan_cyc": 5525400,
+       "per_ctx_cyc": [
+        5525400
+       ],
+       "both_busy_polls": 12
+      },
+      {
+       "attempts": 3,
+       "solo_ref_cyc": 29420,
+       "makespan_cyc": 2942000,
+       "per_ctx_cyc": [
+        2942000
+       ],
+       "both_busy_polls": 7
+      },
+      {
+       "attempts": 2,
+       "solo_ref_cyc": 24083,
+       "makespan_cyc": 2408300,
+       "per_ctx_cyc": [
+        2408300
+       ],
+       "both_busy_polls": 6
+      },
+      {
+       "attempts": 3,
+       "solo_ref_cyc": 28265,
+       "makespan_cyc": 2826500,
+       "per_ctx_cyc": [
+        2826500
+       ],
+       "both_busy_polls": 6
+      },
+      {
+       "attempts": 2,
+       "solo_ref_cyc": 23927,
+       "makespan_cyc": 2392700,
+       "per_ctx_cyc": [
+        2392700
+       ],
+       "both_busy_polls": 5
+      },
+      {
+       "attempts": 8,
+       "solo_ref_cyc": 59691,
+       "makespan_cyc": 5969100,
+       "per_ctx_cyc": [
+        5969100
+       ],
+       "both_busy_polls": 13
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 17426,
+       "makespan_cyc": 1742600,
+       "per_ctx_cyc": [
+        1742600
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 7,
+       "solo_ref_cyc": 52377,
+       "makespan_cyc": 5237700,
+       "per_ctx_cyc": [
+        5237700
+       ],
+       "both_busy_polls": 12
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 17428,
+       "makespan_cyc": 1742800,
+       "per_ctx_cyc": [
+        1742800
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 3,
+       "solo_ref_cyc": 32546,
+       "makespan_cyc": 3254600,
+       "per_ctx_cyc": [
+        3254600
+       ],
+       "both_busy_polls": 7
+      },
+      {
+       "attempts": 4,
+       "solo_ref_cyc": 33523,
+       "makespan_cyc": 3352300,
+       "per_ctx_cyc": [
+        3352300
+       ],
+       "both_busy_polls": 8
+      },
+      {
+       "attempts": 2,
+       "solo_ref_cyc": 24083,
+       "makespan_cyc": 2408300,
+       "per_ctx_cyc": [
+        2408300
+       ],
+       "both_busy_polls": 6
+      },
+      {
+       "attempts": 3,
+       "solo_ref_cyc": 29920,
+       "makespan_cyc": 2992000,
+       "per_ctx_cyc": [
+        2992000
+       ],
+       "both_busy_polls": 7
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 17429,
+       "makespan_cyc": 1742900,
+       "per_ctx_cyc": [
+        1742900
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 3,
+       "solo_ref_cyc": 30476,
+       "makespan_cyc": 3047600,
+       "per_ctx_cyc": [
+        3047600
+       ],
+       "both_busy_polls": 7
+      },
+      {
+       "attempts": 5,
+       "solo_ref_cyc": 40860,
+       "makespan_cyc": 4086000,
+       "per_ctx_cyc": [
+        4086000
+       ],
+       "both_busy_polls": 9
+      },
+      {
+       "attempts": 2,
+       "solo_ref_cyc": 23642,
+       "makespan_cyc": 2364200,
+       "per_ctx_cyc": [
+        2364200
+       ],
+       "both_busy_polls": 5
+      },
+      {
+       "attempts": 3,
+       "solo_ref_cyc": 28910,
+       "makespan_cyc": 2891000,
+       "per_ctx_cyc": [
+        2891000
+       ],
+       "both_busy_polls": 7
+      },
+      {
+       "attempts": 6,
+       "solo_ref_cyc": 47218,
+       "makespan_cyc": 4721800,
+       "per_ctx_cyc": [
+        4721800
+       ],
+       "both_busy_polls": 11
+      },
+      {
+       "attempts": 12,
+       "solo_ref_cyc": 82702,
+       "makespan_cyc": 8270200,
+       "per_ctx_cyc": [
+        8270200
+       ],
+       "both_busy_polls": 19
+      },
+      {
+       "attempts": 7,
+       "solo_ref_cyc": 52008,
+       "makespan_cyc": 5200800,
+       "per_ctx_cyc": [
+        5200800
+       ],
+       "both_busy_polls": 12
+      },
+      {
+       "attempts": 14,
+       "solo_ref_cyc": 103938,
+       "makespan_cyc": 10393800,
+       "per_ctx_cyc": [
+        10393800
+       ],
+       "both_busy_polls": 23
+      },
+      {
+       "attempts": 8,
+       "solo_ref_cyc": 61405,
+       "makespan_cyc": 6140500,
+       "per_ctx_cyc": [
+        6140500
+       ],
+       "both_busy_polls": 14
+      },
+      {
+       "attempts": 13,
+       "solo_ref_cyc": 88403,
+       "makespan_cyc": 8840300,
+       "per_ctx_cyc": [
+        8840300
+       ],
+       "both_busy_polls": 20
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 17433,
+       "makespan_cyc": 1743300,
+       "per_ctx_cyc": [
+        1743300
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 9,
+       "solo_ref_cyc": 68098,
+       "makespan_cyc": 6809800,
+       "per_ctx_cyc": [
+        6809800
+       ],
+       "both_busy_polls": 15
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 17437,
+       "makespan_cyc": 1743700,
+       "per_ctx_cyc": [
+        1743700
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 17428,
+       "makespan_cyc": 1742800,
+       "per_ctx_cyc": [
+        1742800
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 17424,
+       "makespan_cyc": 1742400,
+       "per_ctx_cyc": [
+        1742400
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 17427,
+       "makespan_cyc": 1742700,
+       "per_ctx_cyc": [
+        1742700
+       ],
+       "both_busy_polls": 4
+      },
+      {
+       "attempts": 1,
+       "solo_ref_cyc": 17422,
+       "makespan_cyc": 1742200,
+       "per_ctx_cyc": [
+        1742200
+       ],
+       "both_busy_polls": 4
+      }
+     ],
+     "note": "one random message per round (seeded by level and round, identical for ctx0-only, all-ctx and both builds); rate depends on the sampled attempts (see round_mean_attempts); the distribution-weighted rate is 150e6 / mean CORE cycles from sign_dist"
+    },
+    "mix_70v_30s": {
+     "boundary": "BURST",
+     "cache": "Warm-A (fixed key)",
+     "sign_jobs_per_round": 300,
+     "verify_jobs_per_round": 700,
+     "rounds": 20,
+     "schedules": {
+      "serial": {
+       "jobs": 20000,
+       "cyc": 285988900,
+       "window_s": 1.9065926666666666,
+       "ops_per_s": 10489.917615683686
+      }
+     },
+     "best_schedule": "serial",
+     "ops_per_s": 10489.917615683686
+    }
+   },
+   "host_driven": {
+    "keygen_cold": {
+     "boundary_core": "CORE (sum of per-job HPM total_cyc)",
+     "boundary_wall": "E2E wall-clock window (perf_counter_ns; per-job upload + job + result readback over 3 Mbps UART)",
+     "kind": "keygen_cold",
+     "jobs": 100,
+     "correct": 100,
+     "cache_hit_jobs": 0,
+     "core_cyc_sum": 2087795,
+     "core_ops_per_s": 7184.613431874298,
+     "wall_s": 21.306401728,
+     "wall_ops_per_s": 4.693425068982159
+    },
+    "sign_warm": {
+     "boundary_core": "CORE (sum of per-job HPM total_cyc)",
+     "boundary_wall": "E2E wall-clock window (perf_counter_ns; per-job upload + job + result readback over 3 Mbps UART)",
+     "kind": "sign_warm",
+     "jobs": 100,
+     "correct": 100,
+     "cache_hit_jobs": 99,
+     "core_cyc_sum": 3890241,
+     "core_ops_per_s": 3855.802249783497,
+     "wall_s": 8.969935853,
+     "wall_ops_per_s": 11.148351742844953
+    },
+    "verify_warm": {
+     "boundary_core": "CORE (sum of per-job HPM total_cyc)",
+     "boundary_wall": "E2E wall-clock window (perf_counter_ns; per-job upload + job + result readback over 3 Mbps UART)",
+     "kind": "verify_warm",
+     "jobs": 100,
+     "correct": 100,
+     "cache_hit_jobs": 100,
+     "core_cyc_sum": 579200,
+     "core_ops_per_s": 25897.790055248617,
+     "wall_s": 8.89684405,
+     "wall_ops_per_s": 11.23994075179951
+    },
+    "verify_cold": {
+     "boundary_core": "CORE (sum of per-job HPM total_cyc)",
+     "boundary_wall": "E2E wall-clock window (perf_counter_ns; per-job upload + job + result readback over 3 Mbps UART)",
+     "kind": "verify_cold",
+     "jobs": 100,
+     "correct": 100,
+     "cache_hit_jobs": 0,
+     "core_cyc_sum": 2181923,
+     "core_ops_per_s": 6874.669729408416,
+     "wall_s": 14.168809234,
+     "wall_ops_per_s": 7.057756114044947
+    },
+    "mix_70v_30s": {
+     "boundary_core": "CORE (sum of per-job HPM total_cyc)",
+     "boundary_wall": "E2E wall-clock window (perf_counter_ns; per-job upload + job + result readback over 3 Mbps UART)",
+     "kind": "mix_70v_30s",
+     "jobs": 100,
+     "correct": 100,
+     "cache_hit_jobs": 99,
+     "core_cyc_sum": 1420714,
+     "core_ops_per_s": 10558.071504891202,
+     "wall_s": 8.769764569,
+     "wall_ops_per_s": 11.402814660896059
+    }
+   }
+  }
+ },
+ "elapsed_s": 224.9883330540033,
+ "status": "PASS",
+ "manifest": {
+  "git_commit": "5bcab5848807093720efbe09b7268b82e246a799",
+  "git_dirty": false,
+  "verilator": "Verilator 4.038 2020-07-11 rev v4.036-114-g0cd4a57ad",
+  "cocotb": "1.9.2",
+  "python": "3.10.12",
+  "os": "Linux 6.8.0-149-generic (Linux-6.8.0-149-generic-x86_64-with-glibc2.35)",
+  "vivado": "2024.2",
+  "place_directive": "\"ExtraTimingOpt\"",
+  "argv": [
+   "host/bench_throughput.py",
+   "--build",
+   "numctx1",
+   "--bitstream",
+   "/mnt/FPGA_DISK/naved/mcsa-lite-v2/vivado/output/mcsa_lite_v2_nexys_a7_100t_numctx1.bit"
+  ],
+  "bitstream": "/mnt/FPGA_DISK/naved/mcsa-lite-v2/vivado/output/mcsa_lite_v2_nexys_a7_100t_numctx1.bit",
+  "bitstream_sha256": "b018b1b76650c2ba705058b04bf5f002507285e083eba8028203937c8295f6a8",
+  "build_tag": "NUMCTX1"
+ }
+}

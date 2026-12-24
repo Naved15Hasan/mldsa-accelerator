@@ -1,0 +1,1055 @@
+{
+  "schema": "mcsa.compare.boundaries/1",
+  "eval_plan_section": "2",
+  "instrument": {
+    "counter": "HPM_TOTAL_CYC (64-bit, CSR 0x020/0x024), clk_sys = 150 MHz",
+    "increments_when": "hpm_active = sys_busy = (burst_gen.state != BG_IDLE)",
+    "starts": "cycle after the host's CTRL.START write is decoded (start_job_pulse registered in mcsa_csr_hpm, burst_gen moves BG_IDLE -> BG_DISPATCH); all job inputs are already in on-chip BRAM",
+    "stops": "cycle in which core_job_done (ctx_sequencer state ST_DONE) is seen in BG_WAIT_DONE; for Mode-2 bursts, when the N-th job's done is seen",
+    "handshake_overhead": "+1 dispatch cycle per job (BG_DISPATCH until job_ready = ST_IDLE) and the BG_WAIT_DONE -> BG_DISPATCH turnaround between burst jobs; demo_cli asserts burst total within 4 cycles/job of N x Mode-1 job (MODE2_DET_TOL_CYC_PER_JOB)",
+    "cleared_by": "separate CTRL.HPM_CLR write before JOB_CFG and START (UartAxiClient.run_single_job / run_burst)",
+    "not_counted": "anything the host drives while burst_gen is idle: packer unpack/pack, host BRAM writes and reads, HASH_TR / HINT_UNPACK commands on the host MMIO ports, and Mu-Gen streaming (Mu-Gen does not raise sys_busy, so CORE+MUGEN is not measurable with the HPM without an RTL change)",
+    "evidence": [
+      "rtl/top/mcsa_nexys_top.sv:~315 .hpm_active(sys_busy[gb])",
+      "rtl/top/mcsa_csr_hpm.sv:214-232 (if (hpm_active) hpm_total_cyc <= hpm_total_cyc + 1)",
+      "rtl/top/burst_gen.sv (assign sys_busy = (state != BG_IDLE); BG_IDLE/BG_DISPATCH/BG_WAIT_DONE)",
+      "rtl/core/ctx_sequencer.sv:619-620 (job_ready = ST_IDLE, job_done = ST_DONE)",
+      "host/demo_cli.py:301-339 (run_single_job / run_burst: clear_hpm -> JOB_CFG -> START -> wait_done -> read_hpm)"
+    ]
+  },
+  "op_scope": {
+    "keygen": {
+      "inside": [
+        "SeedExpand H(xi||k||l) (ST_KG_SEED_EXPAND)",
+        "rho tag check + ExpandA (Cold-A only)",
+        "RejBoundedPoly s1,s2",
+        "NTT(s1), A*s1^, INTT",
+        "+s2, Power2Round -> t1,t0",
+        "tr = H(pk) on Keccak-1 (ST_KG_HASH_TR, inside the job)"
+      ],
+      "outside": [
+        "upload of xi (host BRAM write)",
+        "pk / sk encoding and readback (host-driven packer after the job)"
+      ]
+    },
+    "sign": {
+      "inside": [
+        "rho'' = H(K||rnd||mu) (K1_OP_RHO_PP in ST_SG_PREP)",
+        "rho tag check + ExpandA (Cold-A only)",
+        "per-job NTT(s1)/NTT(s2) key-cache track",
+        "every rejection attempt: ExpandMask, NTT(y), A*y, INTT, HighBits/w1Encode, c_tilde = H(mu||w1), SampleInBall, z, r0/ct0 checks, NTT(t0)*c, MakeHint, hint weight check (2-stage speculative overlap)",
+        "hint packet into the aux output FIFO"
+      ],
+      "outside": [
+        "sk decoding: rho, K, tr written to BANK_META and s1/s2/t0 unpacked by the host-driven packer (McsaBoardDriver.unpack_sk) before START",
+        "mu = H(tr || M') : streamed through on-chip Mu-Gen (stream_mu_gen, ext_mu_mode=0) before START; the job runs with ext_mu=1",
+        "signature encoding: c_tilde readback, z bit-packing by the packer, hint FIFO drain (pack_sig)"
+      ]
+    },
+    "verify": {
+      "inside": [
+        "||z||inf check (ST_VF_NORM_Z)",
+        "rho tag check + ExpandA (Cold-A only)",
+        "SampleInBall(c)",
+        "NTT(z), NTT(t1), NTT(c), A*z^ - c^*t1^*2^13, INTT",
+        "UseHint, w1Encode, c_tilde' = H(mu||w1'), compare"
+      ],
+      "outside": [
+        "pk decoding (rho write + packer t1 unpack) and sig decoding (c_tilde write, packer z unpack, HINT_UNPACK on the host aux port)",
+        "tr = H(pk): HASH_TR issued by the host on the Keccak-1 MMIO port before START (unpack_pk_and_sig_for_verify(compute_tr=True))",
+        "mu = H(tr || M'): Mu-Gen streaming before START (ext_mu=1 job)",
+        "verify_valid status readback"
+      ]
+    }
+  },
+  "core_rows": [
+    {
+      "source": "README.md + docs/bench/results.md (host/bench_cold_warm.py -> docs/bench/cold_warm_numctx1.json)",
+      "build": "NUM_CTX1",
+      "level": "ML-DSA-44",
+      "op": "keygen",
+      "cache": "Cold-A",
+      "cycles": 6735.0,
+      "us": 44.9,
+      "clk_mhz": 150.0,
+      "boundary": "CORE",
+      "statistic": "single measured job (ACVP tcId 1); fixed-latency op",
+      "n": 1,
+      "inside": [
+        "SeedExpand H(xi||k||l) (ST_KG_SEED_EXPAND)",
+        "rho tag check + ExpandA (Cold-A only)",
+        "RejBoundedPoly s1,s2",
+        "NTT(s1), A*s1^, INTT",
+        "+s2, Power2Round -> t1,t0",
+        "tr = H(pk) on Keccak-1 (ST_KG_HASH_TR, inside the job)"
+      ],
+      "outside": [
+        "upload of xi (host BRAM write)",
+        "pk / sk encoding and readback (host-driven packer after the job)"
+      ]
+    },
+    {
+      "source": "README.md + docs/bench/results.md (host/bench_cold_warm.py -> docs/bench/cold_warm_numctx1.json)",
+      "build": "NUM_CTX1",
+      "level": "ML-DSA-44",
+      "op": "keygen",
+      "cache": "Warm-A",
+      "cycles": 2898.0,
+      "us": 19.32,
+      "clk_mhz": 150.0,
+      "boundary": "CORE",
+      "statistic": "single measured job (ACVP tcId 1); fixed-latency op",
+      "n": 1,
+      "inside": [
+        "SeedExpand H(xi||k||l) (ST_KG_SEED_EXPAND)",
+        "RejBoundedPoly s1,s2",
+        "NTT(s1), A*s1^, INTT",
+        "+s2, Power2Round -> t1,t0",
+        "tr = H(pk) on Keccak-1 (ST_KG_HASH_TR, inside the job)",
+        "rho tag check (hit: ExpandA skipped)"
+      ],
+      "outside": [
+        "upload of xi (host BRAM write)",
+        "pk / sk encoding and readback (host-driven packer after the job)"
+      ]
+    },
+    {
+      "source": "README.md + docs/bench/results.md (host/bench_cold_warm.py -> docs/bench/cold_warm_numctx1.json)",
+      "build": "NUM_CTX1",
+      "level": "ML-DSA-44",
+      "op": "sign",
+      "cache": "Cold-A",
+      "cycles": 23102.0,
+      "us": 154.01,
+      "clk_mhz": 150.0,
+      "boundary": "CORE",
+      "statistic": "model: least-squares base + per_attempt x attempts over n=15 deterministic ACVP vectors, evaluated at FIPS 204 E[attempts] = 4.25 (not a measured mean)",
+      "n": 15,
+      "inside": [
+        "rho'' = H(K||rnd||mu) (K1_OP_RHO_PP in ST_SG_PREP)",
+        "rho tag check + ExpandA (Cold-A only)",
+        "per-job NTT(s1)/NTT(s2) key-cache track",
+        "every rejection attempt: ExpandMask, NTT(y), A*y, INTT, HighBits/w1Encode, c_tilde = H(mu||w1), SampleInBall, z, r0/ct0 checks, NTT(t0)*c, MakeHint, hint weight check (2-stage speculative overlap)",
+        "hint packet into the aux output FIFO"
+      ],
+      "outside": [
+        "sk decoding: rho, K, tr written to BANK_META and s1/s2/t0 unpacked by the host-driven packer (McsaBoardDriver.unpack_sk) before START",
+        "mu = H(tr || M') : streamed through on-chip Mu-Gen (stream_mu_gen, ext_mu_mode=0) before START; the job runs with ext_mu=1",
+        "signature encoding: c_tilde readback, z bit-packing by the packer, hint FIFO drain (pack_sig)"
+      ]
+    },
+    {
+      "source": "README.md + docs/bench/results.md (host/bench_cold_warm.py -> docs/bench/cold_warm_numctx1.json)",
+      "build": "NUM_CTX1",
+      "level": "ML-DSA-44",
+      "op": "sign",
+      "cache": "Warm-A",
+      "cycles": 19146.0,
+      "us": 127.64,
+      "clk_mhz": 150.0,
+      "boundary": "CORE",
+      "statistic": "model: least-squares base + per_attempt x attempts over n=15 deterministic ACVP vectors, evaluated at FIPS 204 E[attempts] = 4.25 (not a measured mean)",
+      "n": 15,
+      "inside": [
+        "rho'' = H(K||rnd||mu) (K1_OP_RHO_PP in ST_SG_PREP)",
+        "per-job NTT(s1)/NTT(s2) key-cache track",
+        "every rejection attempt: ExpandMask, NTT(y), A*y, INTT, HighBits/w1Encode, c_tilde = H(mu||w1), SampleInBall, z, r0/ct0 checks, NTT(t0)*c, MakeHint, hint weight check (2-stage speculative overlap)",
+        "hint packet into the aux output FIFO",
+        "rho tag check (hit: ExpandA skipped)"
+      ],
+      "outside": [
+        "sk decoding: rho, K, tr written to BANK_META and s1/s2/t0 unpacked by the host-driven packer (McsaBoardDriver.unpack_sk) before START",
+        "mu = H(tr || M') : streamed through on-chip Mu-Gen (stream_mu_gen, ext_mu_mode=0) before START; the job runs with ext_mu=1",
+        "signature encoding: c_tilde readback, z bit-packing by the packer, hint FIFO drain (pack_sig)"
+      ]
+    },
+    {
+      "source": "README.md + docs/bench/results.md (host/bench_cold_warm.py -> docs/bench/cold_warm_numctx1.json)",
+      "build": "NUM_CTX1",
+      "level": "ML-DSA-44",
+      "op": "verify",
+      "cache": "Cold-A",
+      "cycles": 7134.0,
+      "us": 47.56,
+      "clk_mhz": 150.0,
+      "boundary": "CORE",
+      "statistic": "single measured job (ACVP tcId 1); fixed-latency op",
+      "n": 1,
+      "inside": [
+        "||z||inf check (ST_VF_NORM_Z)",
+        "rho tag check + ExpandA (Cold-A only)",
+        "SampleInBall(c)",
+        "NTT(z), NTT(t1), NTT(c), A*z^ - c^*t1^*2^13, INTT",
+        "UseHint, w1Encode, c_tilde' = H(mu||w1'), compare"
+      ],
+      "outside": [
+        "pk decoding (rho write + packer t1 unpack) and sig decoding (c_tilde write, packer z unpack, HINT_UNPACK on the host aux port)",
+        "tr = H(pk): HASH_TR issued by the host on the Keccak-1 MMIO port before START (unpack_pk_and_sig_for_verify(compute_tr=True))",
+        "mu = H(tr || M'): Mu-Gen streaming before START (ext_mu=1 job)",
+        "verify_valid status readback"
+      ]
+    },
+    {
+      "source": "README.md + docs/bench/results.md (host/bench_cold_warm.py -> docs/bench/cold_warm_numctx1.json)",
+      "build": "NUM_CTX1",
+      "level": "ML-DSA-44",
+      "op": "verify",
+      "cache": "Warm-A",
+      "cycles": 2901.0,
+      "us": 19.34,
+      "clk_mhz": 150.0,
+      "boundary": "CORE",
+      "statistic": "single measured job (ACVP tcId 1); fixed-latency op",
+      "n": 1,
+      "inside": [
+        "||z||inf check (ST_VF_NORM_Z)",
+        "SampleInBall(c)",
+        "NTT(z), NTT(t1), NTT(c), A*z^ - c^*t1^*2^13, INTT",
+        "UseHint, w1Encode, c_tilde' = H(mu||w1'), compare",
+        "rho tag check (hit: ExpandA skipped)"
+      ],
+      "outside": [
+        "pk decoding (rho write + packer t1 unpack) and sig decoding (c_tilde write, packer z unpack, HINT_UNPACK on the host aux port)",
+        "tr = H(pk): HASH_TR issued by the host on the Keccak-1 MMIO port before START (unpack_pk_and_sig_for_verify(compute_tr=True))",
+        "mu = H(tr || M'): Mu-Gen streaming before START (ext_mu=1 job)",
+        "verify_valid status readback"
+      ]
+    },
+    {
+      "source": "README.md + docs/bench/results.md (host/bench_cold_warm.py -> docs/bench/cold_warm_numctx1.json)",
+      "build": "NUM_CTX1",
+      "level": "ML-DSA-65",
+      "op": "keygen",
+      "cache": "Cold-A",
+      "cycles": 11788.0,
+      "us": 78.59,
+      "clk_mhz": 150.0,
+      "boundary": "CORE",
+      "statistic": "single measured job (ACVP tcId 26); fixed-latency op",
+      "n": 1,
+      "inside": [
+        "SeedExpand H(xi||k||l) (ST_KG_SEED_EXPAND)",
+        "rho tag check + ExpandA (Cold-A only)",
+        "RejBoundedPoly s1,s2",
+        "NTT(s1), A*s1^, INTT",
+        "+s2, Power2Round -> t1,t0",
+        "tr = H(pk) on Keccak-1 (ST_KG_HASH_TR, inside the job)"
+      ],
+      "outside": [
+        "upload of xi (host BRAM write)",
+        "pk / sk encoding and readback (host-driven packer after the job)"
+      ]
+    },
+    {
+      "source": "README.md + docs/bench/results.md (host/bench_cold_warm.py -> docs/bench/cold_warm_numctx1.json)",
+      "build": "NUM_CTX1",
+      "level": "ML-DSA-65",
+      "op": "keygen",
+      "cache": "Warm-A",
+      "cycles": 4238.0,
+      "us": 28.25,
+      "clk_mhz": 150.0,
+      "boundary": "CORE",
+      "statistic": "single measured job (ACVP tcId 26); fixed-latency op",
+      "n": 1,
+      "inside": [
+        "SeedExpand H(xi||k||l) (ST_KG_SEED_EXPAND)",
+        "RejBoundedPoly s1,s2",
+        "NTT(s1), A*s1^, INTT",
+        "+s2, Power2Round -> t1,t0",
+        "tr = H(pk) on Keccak-1 (ST_KG_HASH_TR, inside the job)",
+        "rho tag check (hit: ExpandA skipped)"
+      ],
+      "outside": [
+        "upload of xi (host BRAM write)",
+        "pk / sk encoding and readback (host-driven packer after the job)"
+      ]
+    },
+    {
+      "source": "README.md + docs/bench/results.md (host/bench_cold_warm.py -> docs/bench/cold_warm_numctx1.json)",
+      "build": "NUM_CTX1",
+      "level": "ML-DSA-65",
+      "op": "sign",
+      "cache": "Cold-A",
+      "cycles": 37711.0,
+      "us": 251.41,
+      "clk_mhz": 150.0,
+      "boundary": "CORE",
+      "statistic": "model: least-squares base + per_attempt x attempts over n=15 deterministic ACVP vectors, evaluated at FIPS 204 E[attempts] = 5.1 (not a measured mean)",
+      "n": 15,
+      "inside": [
+        "rho'' = H(K||rnd||mu) (K1_OP_RHO_PP in ST_SG_PREP)",
+        "rho tag check + ExpandA (Cold-A only)",
+        "per-job NTT(s1)/NTT(s2) key-cache track",
+        "every rejection attempt: ExpandMask, NTT(y), A*y, INTT, HighBits/w1Encode, c_tilde = H(mu||w1), SampleInBall, z, r0/ct0 checks, NTT(t0)*c, MakeHint, hint weight check (2-stage speculative overlap)",
+        "hint packet into the aux output FIFO"
+      ],
+      "outside": [
+        "sk decoding: rho, K, tr written to BANK_META and s1/s2/t0 unpacked by the host-driven packer (McsaBoardDriver.unpack_sk) before START",
+        "mu = H(tr || M') : streamed through on-chip Mu-Gen (stream_mu_gen, ext_mu_mode=0) before START; the job runs with ext_mu=1",
+        "signature encoding: c_tilde readback, z bit-packing by the packer, hint FIFO drain (pack_sig)"
+      ]
+    },
+    {
+      "source": "README.md + docs/bench/results.md (host/bench_cold_warm.py -> docs/bench/cold_warm_numctx1.json)",
+      "build": "NUM_CTX1",
+      "level": "ML-DSA-65",
+      "op": "sign",
+      "cache": "Warm-A",
+      "cycles": 29437.0,
+      "us": 196.24,
+      "clk_mhz": 150.0,
+      "boundary": "CORE",
+      "statistic": "model: least-squares base + per_attempt x attempts over n=15 deterministic ACVP vectors, evaluated at FIPS 204 E[attempts] = 5.1 (not a measured mean)",
+      "n": 15,
+      "inside": [
+        "rho'' = H(K||rnd||mu) (K1_OP_RHO_PP in ST_SG_PREP)",
+        "per-job NTT(s1)/NTT(s2) key-cache track",
+        "every rejection attempt: ExpandMask, NTT(y), A*y, INTT, HighBits/w1Encode, c_tilde = H(mu||w1), SampleInBall, z, r0/ct0 checks, NTT(t0)*c, MakeHint, hint weight check (2-stage speculative overlap)",
+        "hint packet into the aux output FIFO",
+        "rho tag check (hit: ExpandA skipped)"
+      ],
+      "outside": [
+        "sk decoding: rho, K, tr written to BANK_META and s1/s2/t0 unpacked by the host-driven packer (McsaBoardDriver.unpack_sk) before START",
+        "mu = H(tr || M') : streamed through on-chip Mu-Gen (stream_mu_gen, ext_mu_mode=0) before START; the job runs with ext_mu=1",
+        "signature encoding: c_tilde readback, z bit-packing by the packer, hint FIFO drain (pack_sig)"
+      ]
+    },
+    {
+      "source": "README.md + docs/bench/results.md (host/bench_cold_warm.py -> docs/bench/cold_warm_numctx1.json)",
+      "build": "NUM_CTX1",
+      "level": "ML-DSA-65",
+      "op": "verify",
+      "cache": "Cold-A",
+      "cycles": 12413.0,
+      "us": 82.75,
+      "clk_mhz": 150.0,
+      "boundary": "CORE",
+      "statistic": "single measured job (ACVP tcId 32); fixed-latency op",
+      "n": 1,
+      "inside": [
+        "||z||inf check (ST_VF_NORM_Z)",
+        "rho tag check + ExpandA (Cold-A only)",
+        "SampleInBall(c)",
+        "NTT(z), NTT(t1), NTT(c), A*z^ - c^*t1^*2^13, INTT",
+        "UseHint, w1Encode, c_tilde' = H(mu||w1'), compare"
+      ],
+      "outside": [
+        "pk decoding (rho write + packer t1 unpack) and sig decoding (c_tilde write, packer z unpack, HINT_UNPACK on the host aux port)",
+        "tr = H(pk): HASH_TR issued by the host on the Keccak-1 MMIO port before START (unpack_pk_and_sig_for_verify(compute_tr=True))",
+        "mu = H(tr || M'): Mu-Gen streaming before START (ext_mu=1 job)",
+        "verify_valid status readback"
+      ]
+    },
+    {
+      "source": "README.md + docs/bench/results.md (host/bench_cold_warm.py -> docs/bench/cold_warm_numctx1.json)",
+      "build": "NUM_CTX1",
+      "level": "ML-DSA-65",
+      "op": "verify",
+      "cache": "Warm-A",
+      "cycles": 4005.0,
+      "us": 26.7,
+      "clk_mhz": 150.0,
+      "boundary": "CORE",
+      "statistic": "single measured job (ACVP tcId 32); fixed-latency op",
+      "n": 1,
+      "inside": [
+        "||z||inf check (ST_VF_NORM_Z)",
+        "SampleInBall(c)",
+        "NTT(z), NTT(t1), NTT(c), A*z^ - c^*t1^*2^13, INTT",
+        "UseHint, w1Encode, c_tilde' = H(mu||w1'), compare",
+        "rho tag check (hit: ExpandA skipped)"
+      ],
+      "outside": [
+        "pk decoding (rho write + packer t1 unpack) and sig decoding (c_tilde write, packer z unpack, HINT_UNPACK on the host aux port)",
+        "tr = H(pk): HASH_TR issued by the host on the Keccak-1 MMIO port before START (unpack_pk_and_sig_for_verify(compute_tr=True))",
+        "mu = H(tr || M'): Mu-Gen streaming before START (ext_mu=1 job)",
+        "verify_valid status readback"
+      ]
+    },
+    {
+      "source": "README.md + docs/bench/results.md (host/bench_cold_warm.py -> docs/bench/cold_warm_numctx1.json)",
+      "build": "NUM_CTX1",
+      "level": "ML-DSA-87",
+      "op": "keygen",
+      "cache": "Cold-A",
+      "cycles": 20874.0,
+      "us": 139.16,
+      "clk_mhz": 150.0,
+      "boundary": "CORE",
+      "statistic": "single measured job (ACVP tcId 51); fixed-latency op",
+      "n": 1,
+      "inside": [
+        "SeedExpand H(xi||k||l) (ST_KG_SEED_EXPAND)",
+        "rho tag check + ExpandA (Cold-A only)",
+        "RejBoundedPoly s1,s2",
+        "NTT(s1), A*s1^, INTT",
+        "+s2, Power2Round -> t1,t0",
+        "tr = H(pk) on Keccak-1 (ST_KG_HASH_TR, inside the job)"
+      ],
+      "outside": [
+        "upload of xi (host BRAM write)",
+        "pk / sk encoding and readback (host-driven packer after the job)"
+      ]
+    },
+    {
+      "source": "README.md + docs/bench/results.md (host/bench_cold_warm.py -> docs/bench/cold_warm_numctx1.json)",
+      "build": "NUM_CTX1",
+      "level": "ML-DSA-87",
+      "op": "keygen",
+      "cache": "Warm-A",
+      "cycles": 5153.0,
+      "us": 34.35,
+      "clk_mhz": 150.0,
+      "boundary": "CORE",
+      "statistic": "single measured job (ACVP tcId 51); fixed-latency op",
+      "n": 1,
+      "inside": [
+        "SeedExpand H(xi||k||l) (ST_KG_SEED_EXPAND)",
+        "RejBoundedPoly s1,s2",
+        "NTT(s1), A*s1^, INTT",
+        "+s2, Power2Round -> t1,t0",
+        "tr = H(pk) on Keccak-1 (ST_KG_HASH_TR, inside the job)",
+        "rho tag check (hit: ExpandA skipped)"
+      ],
+      "outside": [
+        "upload of xi (host BRAM write)",
+        "pk / sk encoding and readback (host-driven packer after the job)"
+      ]
+    },
+    {
+      "source": "README.md + docs/bench/results.md (host/bench_cold_warm.py -> docs/bench/cold_warm_numctx1.json)",
+      "build": "NUM_CTX1",
+      "level": "ML-DSA-87",
+      "op": "sign",
+      "cache": "Cold-A",
+      "cycles": 52012.0,
+      "us": 346.75,
+      "clk_mhz": 150.0,
+      "boundary": "CORE",
+      "statistic": "model: least-squares base + per_attempt x attempts over n=15 deterministic ACVP vectors, evaluated at FIPS 204 E[attempts] = 3.85 (not a measured mean)",
+      "n": 15,
+      "inside": [
+        "rho'' = H(K||rnd||mu) (K1_OP_RHO_PP in ST_SG_PREP)",
+        "rho tag check + ExpandA (Cold-A only)",
+        "per-job NTT(s1)/NTT(s2) key-cache track",
+        "every rejection attempt: ExpandMask, NTT(y), A*y, INTT, HighBits/w1Encode, c_tilde = H(mu||w1), SampleInBall, z, r0/ct0 checks, NTT(t0)*c, MakeHint, hint weight check (2-stage speculative overlap)",
+        "hint packet into the aux output FIFO"
+      ],
+      "outside": [
+        "sk decoding: rho, K, tr written to BANK_META and s1/s2/t0 unpacked by the host-driven packer (McsaBoardDriver.unpack_sk) before START",
+        "mu = H(tr || M') : streamed through on-chip Mu-Gen (stream_mu_gen, ext_mu_mode=0) before START; the job runs with ext_mu=1",
+        "signature encoding: c_tilde readback, z bit-packing by the packer, hint FIFO drain (pack_sig)"
+      ]
+    },
+    {
+      "source": "README.md + docs/bench/results.md (host/bench_cold_warm.py -> docs/bench/cold_warm_numctx1.json)",
+      "build": "NUM_CTX1",
+      "level": "ML-DSA-87",
+      "op": "sign",
+      "cache": "Warm-A",
+      "cycles": 35478.0,
+      "us": 236.52,
+      "clk_mhz": 150.0,
+      "boundary": "CORE",
+      "statistic": "model: least-squares base + per_attempt x attempts over n=15 deterministic ACVP vectors, evaluated at FIPS 204 E[attempts] = 3.85 (not a measured mean)",
+      "n": 15,
+      "inside": [
+        "rho'' = H(K||rnd||mu) (K1_OP_RHO_PP in ST_SG_PREP)",
+        "per-job NTT(s1)/NTT(s2) key-cache track",
+        "every rejection attempt: ExpandMask, NTT(y), A*y, INTT, HighBits/w1Encode, c_tilde = H(mu||w1), SampleInBall, z, r0/ct0 checks, NTT(t0)*c, MakeHint, hint weight check (2-stage speculative overlap)",
+        "hint packet into the aux output FIFO",
+        "rho tag check (hit: ExpandA skipped)"
+      ],
+      "outside": [
+        "sk decoding: rho, K, tr written to BANK_META and s1/s2/t0 unpacked by the host-driven packer (McsaBoardDriver.unpack_sk) before START",
+        "mu = H(tr || M') : streamed through on-chip Mu-Gen (stream_mu_gen, ext_mu_mode=0) before START; the job runs with ext_mu=1",
+        "signature encoding: c_tilde readback, z bit-packing by the packer, hint FIFO drain (pack_sig)"
+      ]
+    },
+    {
+      "source": "README.md + docs/bench/results.md (host/bench_cold_warm.py -> docs/bench/cold_warm_numctx1.json)",
+      "build": "NUM_CTX1",
+      "level": "ML-DSA-87",
+      "op": "verify",
+      "cache": "Cold-A",
+      "cycles": 21823.0,
+      "us": 145.49,
+      "clk_mhz": 150.0,
+      "boundary": "CORE",
+      "statistic": "single measured job (ACVP tcId 63); fixed-latency op",
+      "n": 1,
+      "inside": [
+        "||z||inf check (ST_VF_NORM_Z)",
+        "rho tag check + ExpandA (Cold-A only)",
+        "SampleInBall(c)",
+        "NTT(z), NTT(t1), NTT(c), A*z^ - c^*t1^*2^13, INTT",
+        "UseHint, w1Encode, c_tilde' = H(mu||w1'), compare"
+      ],
+      "outside": [
+        "pk decoding (rho write + packer t1 unpack) and sig decoding (c_tilde write, packer z unpack, HINT_UNPACK on the host aux port)",
+        "tr = H(pk): HASH_TR issued by the host on the Keccak-1 MMIO port before START (unpack_pk_and_sig_for_verify(compute_tr=True))",
+        "mu = H(tr || M'): Mu-Gen streaming before START (ext_mu=1 job)",
+        "verify_valid status readback"
+      ]
+    },
+    {
+      "source": "README.md + docs/bench/results.md (host/bench_cold_warm.py -> docs/bench/cold_warm_numctx1.json)",
+      "build": "NUM_CTX1",
+      "level": "ML-DSA-87",
+      "op": "verify",
+      "cache": "Warm-A",
+      "cycles": 5792.0,
+      "us": 38.61,
+      "clk_mhz": 150.0,
+      "boundary": "CORE",
+      "statistic": "single measured job (ACVP tcId 63); fixed-latency op",
+      "n": 1,
+      "inside": [
+        "||z||inf check (ST_VF_NORM_Z)",
+        "SampleInBall(c)",
+        "NTT(z), NTT(t1), NTT(c), A*z^ - c^*t1^*2^13, INTT",
+        "UseHint, w1Encode, c_tilde' = H(mu||w1'), compare",
+        "rho tag check (hit: ExpandA skipped)"
+      ],
+      "outside": [
+        "pk decoding (rho write + packer t1 unpack) and sig decoding (c_tilde write, packer z unpack, HINT_UNPACK on the host aux port)",
+        "tr = H(pk): HASH_TR issued by the host on the Keccak-1 MMIO port before START (unpack_pk_and_sig_for_verify(compute_tr=True))",
+        "mu = H(tr || M'): Mu-Gen streaming before START (ext_mu=1 job)",
+        "verify_valid status readback"
+      ]
+    },
+    {
+      "source": "README.md + docs/bench/results.md (host/bench_cold_warm.py -> docs/bench/cold_warm_numctx2.json)",
+      "build": "NUM_CTX2",
+      "level": "ML-DSA-44",
+      "op": "keygen",
+      "cache": "Cold-A",
+      "cycles": 6756.0,
+      "us": 45.04,
+      "clk_mhz": 150.0,
+      "boundary": "CORE",
+      "statistic": "single measured job (ACVP tcId 1); fixed-latency op",
+      "n": 1,
+      "inside": [
+        "SeedExpand H(xi||k||l) (ST_KG_SEED_EXPAND)",
+        "rho tag check + ExpandA (Cold-A only)",
+        "RejBoundedPoly s1,s2",
+        "NTT(s1), A*s1^, INTT",
+        "+s2, Power2Round -> t1,t0",
+        "tr = H(pk) on Keccak-1 (ST_KG_HASH_TR, inside the job)"
+      ],
+      "outside": [
+        "upload of xi (host BRAM write)",
+        "pk / sk encoding and readback (host-driven packer after the job)"
+      ]
+    },
+    {
+      "source": "README.md + docs/bench/results.md (host/bench_cold_warm.py -> docs/bench/cold_warm_numctx2.json)",
+      "build": "NUM_CTX2",
+      "level": "ML-DSA-44",
+      "op": "keygen",
+      "cache": "Warm-A",
+      "cycles": 2942.0,
+      "us": 19.61,
+      "clk_mhz": 150.0,
+      "boundary": "CORE",
+      "statistic": "single measured job (ACVP tcId 1); fixed-latency op",
+      "n": 1,
+      "inside": [
+        "SeedExpand H(xi||k||l) (ST_KG_SEED_EXPAND)",
+        "RejBoundedPoly s1,s2",
+        "NTT(s1), A*s1^, INTT",
+        "+s2, Power2Round -> t1,t0",
+        "tr = H(pk) on Keccak-1 (ST_KG_HASH_TR, inside the job)",
+        "rho tag check (hit: ExpandA skipped)"
+      ],
+      "outside": [
+        "upload of xi (host BRAM write)",
+        "pk / sk encoding and readback (host-driven packer after the job)"
+      ]
+    },
+    {
+      "source": "README.md + docs/bench/results.md (host/bench_cold_warm.py -> docs/bench/cold_warm_numctx2.json)",
+      "build": "NUM_CTX2",
+      "level": "ML-DSA-44",
+      "op": "sign",
+      "cache": "Cold-A",
+      "cycles": 23497.0,
+      "us": 156.65,
+      "clk_mhz": 150.0,
+      "boundary": "CORE",
+      "statistic": "model: least-squares base + per_attempt x attempts over n=15 deterministic ACVP vectors, evaluated at FIPS 204 E[attempts] = 4.25 (not a measured mean)",
+      "n": 15,
+      "inside": [
+        "rho'' = H(K||rnd||mu) (K1_OP_RHO_PP in ST_SG_PREP)",
+        "rho tag check + ExpandA (Cold-A only)",
+        "per-job NTT(s1)/NTT(s2) key-cache track",
+        "every rejection attempt: ExpandMask, NTT(y), A*y, INTT, HighBits/w1Encode, c_tilde = H(mu||w1), SampleInBall, z, r0/ct0 checks, NTT(t0)*c, MakeHint, hint weight check (2-stage speculative overlap)",
+        "hint packet into the aux output FIFO"
+      ],
+      "outside": [
+        "sk decoding: rho, K, tr written to BANK_META and s1/s2/t0 unpacked by the host-driven packer (McsaBoardDriver.unpack_sk) before START",
+        "mu = H(tr || M') : streamed through on-chip Mu-Gen (stream_mu_gen, ext_mu_mode=0) before START; the job runs with ext_mu=1",
+        "signature encoding: c_tilde readback, z bit-packing by the packer, hint FIFO drain (pack_sig)"
+      ]
+    },
+    {
+      "source": "README.md + docs/bench/results.md (host/bench_cold_warm.py -> docs/bench/cold_warm_numctx2.json)",
+      "build": "NUM_CTX2",
+      "level": "ML-DSA-44",
+      "op": "sign",
+      "cache": "Warm-A",
+      "cycles": 19527.0,
+      "us": 130.18,
+      "clk_mhz": 150.0,
+      "boundary": "CORE",
+      "statistic": "model: least-squares base + per_attempt x attempts over n=15 deterministic ACVP vectors, evaluated at FIPS 204 E[attempts] = 4.25 (not a measured mean)",
+      "n": 15,
+      "inside": [
+        "rho'' = H(K||rnd||mu) (K1_OP_RHO_PP in ST_SG_PREP)",
+        "per-job NTT(s1)/NTT(s2) key-cache track",
+        "every rejection attempt: ExpandMask, NTT(y), A*y, INTT, HighBits/w1Encode, c_tilde = H(mu||w1), SampleInBall, z, r0/ct0 checks, NTT(t0)*c, MakeHint, hint weight check (2-stage speculative overlap)",
+        "hint packet into the aux output FIFO",
+        "rho tag check (hit: ExpandA skipped)"
+      ],
+      "outside": [
+        "sk decoding: rho, K, tr written to BANK_META and s1/s2/t0 unpacked by the host-driven packer (McsaBoardDriver.unpack_sk) before START",
+        "mu = H(tr || M') : streamed through on-chip Mu-Gen (stream_mu_gen, ext_mu_mode=0) before START; the job runs with ext_mu=1",
+        "signature encoding: c_tilde readback, z bit-packing by the packer, hint FIFO drain (pack_sig)"
+      ]
+    },
+    {
+      "source": "README.md + docs/bench/results.md (host/bench_cold_warm.py -> docs/bench/cold_warm_numctx2.json)",
+      "build": "NUM_CTX2",
+      "level": "ML-DSA-44",
+      "op": "verify",
+      "cache": "Cold-A",
+      "cycles": 7159.0,
+      "us": 47.73,
+      "clk_mhz": 150.0,
+      "boundary": "CORE",
+      "statistic": "single measured job (ACVP tcId 1); fixed-latency op",
+      "n": 1,
+      "inside": [
+        "||z||inf check (ST_VF_NORM_Z)",
+        "rho tag check + ExpandA (Cold-A only)",
+        "SampleInBall(c)",
+        "NTT(z), NTT(t1), NTT(c), A*z^ - c^*t1^*2^13, INTT",
+        "UseHint, w1Encode, c_tilde' = H(mu||w1'), compare"
+      ],
+      "outside": [
+        "pk decoding (rho write + packer t1 unpack) and sig decoding (c_tilde write, packer z unpack, HINT_UNPACK on the host aux port)",
+        "tr = H(pk): HASH_TR issued by the host on the Keccak-1 MMIO port before START (unpack_pk_and_sig_for_verify(compute_tr=True))",
+        "mu = H(tr || M'): Mu-Gen streaming before START (ext_mu=1 job)",
+        "verify_valid status readback"
+      ]
+    },
+    {
+      "source": "README.md + docs/bench/results.md (host/bench_cold_warm.py -> docs/bench/cold_warm_numctx2.json)",
+      "build": "NUM_CTX2",
+      "level": "ML-DSA-44",
+      "op": "verify",
+      "cache": "Warm-A",
+      "cycles": 2909.0,
+      "us": 19.39,
+      "clk_mhz": 150.0,
+      "boundary": "CORE",
+      "statistic": "single measured job (ACVP tcId 1); fixed-latency op",
+      "n": 1,
+      "inside": [
+        "||z||inf check (ST_VF_NORM_Z)",
+        "SampleInBall(c)",
+        "NTT(z), NTT(t1), NTT(c), A*z^ - c^*t1^*2^13, INTT",
+        "UseHint, w1Encode, c_tilde' = H(mu||w1'), compare",
+        "rho tag check (hit: ExpandA skipped)"
+      ],
+      "outside": [
+        "pk decoding (rho write + packer t1 unpack) and sig decoding (c_tilde write, packer z unpack, HINT_UNPACK on the host aux port)",
+        "tr = H(pk): HASH_TR issued by the host on the Keccak-1 MMIO port before START (unpack_pk_and_sig_for_verify(compute_tr=True))",
+        "mu = H(tr || M'): Mu-Gen streaming before START (ext_mu=1 job)",
+        "verify_valid status readback"
+      ]
+    },
+    {
+      "source": "README.md + docs/bench/results.md (host/bench_cold_warm.py -> docs/bench/cold_warm_numctx2.json)",
+      "build": "NUM_CTX2",
+      "level": "ML-DSA-65",
+      "op": "keygen",
+      "cache": "Cold-A",
+      "cycles": 11821.0,
+      "us": 78.81,
+      "clk_mhz": 150.0,
+      "boundary": "CORE",
+      "statistic": "single measured job (ACVP tcId 26); fixed-latency op",
+      "n": 1,
+      "inside": [
+        "SeedExpand H(xi||k||l) (ST_KG_SEED_EXPAND)",
+        "rho tag check + ExpandA (Cold-A only)",
+        "RejBoundedPoly s1,s2",
+        "NTT(s1), A*s1^, INTT",
+        "+s2, Power2Round -> t1,t0",
+        "tr = H(pk) on Keccak-1 (ST_KG_HASH_TR, inside the job)"
+      ],
+      "outside": [
+        "upload of xi (host BRAM write)",
+        "pk / sk encoding and readback (host-driven packer after the job)"
+      ]
+    },
+    {
+      "source": "README.md + docs/bench/results.md (host/bench_cold_warm.py -> docs/bench/cold_warm_numctx2.json)",
+      "build": "NUM_CTX2",
+      "level": "ML-DSA-65",
+      "op": "keygen",
+      "cache": "Warm-A",
+      "cycles": 4264.0,
+      "us": 28.43,
+      "clk_mhz": 150.0,
+      "boundary": "CORE",
+      "statistic": "single measured job (ACVP tcId 26); fixed-latency op",
+      "n": 1,
+      "inside": [
+        "SeedExpand H(xi||k||l) (ST_KG_SEED_EXPAND)",
+        "RejBoundedPoly s1,s2",
+        "NTT(s1), A*s1^, INTT",
+        "+s2, Power2Round -> t1,t0",
+        "tr = H(pk) on Keccak-1 (ST_KG_HASH_TR, inside the job)",
+        "rho tag check (hit: ExpandA skipped)"
+      ],
+      "outside": [
+        "upload of xi (host BRAM write)",
+        "pk / sk encoding and readback (host-driven packer after the job)"
+      ]
+    },
+    {
+      "source": "README.md + docs/bench/results.md (host/bench_cold_warm.py -> docs/bench/cold_warm_numctx2.json)",
+      "build": "NUM_CTX2",
+      "level": "ML-DSA-65",
+      "op": "sign",
+      "cache": "Cold-A",
+      "cycles": 37933.0,
+      "us": 252.88,
+      "clk_mhz": 150.0,
+      "boundary": "CORE",
+      "statistic": "model: least-squares base + per_attempt x attempts over n=15 deterministic ACVP vectors, evaluated at FIPS 204 E[attempts] = 5.1 (not a measured mean)",
+      "n": 15,
+      "inside": [
+        "rho'' = H(K||rnd||mu) (K1_OP_RHO_PP in ST_SG_PREP)",
+        "rho tag check + ExpandA (Cold-A only)",
+        "per-job NTT(s1)/NTT(s2) key-cache track",
+        "every rejection attempt: ExpandMask, NTT(y), A*y, INTT, HighBits/w1Encode, c_tilde = H(mu||w1), SampleInBall, z, r0/ct0 checks, NTT(t0)*c, MakeHint, hint weight check (2-stage speculative overlap)",
+        "hint packet into the aux output FIFO"
+      ],
+      "outside": [
+        "sk decoding: rho, K, tr written to BANK_META and s1/s2/t0 unpacked by the host-driven packer (McsaBoardDriver.unpack_sk) before START",
+        "mu = H(tr || M') : streamed through on-chip Mu-Gen (stream_mu_gen, ext_mu_mode=0) before START; the job runs with ext_mu=1",
+        "signature encoding: c_tilde readback, z bit-packing by the packer, hint FIFO drain (pack_sig)"
+      ]
+    },
+    {
+      "source": "README.md + docs/bench/results.md (host/bench_cold_warm.py -> docs/bench/cold_warm_numctx2.json)",
+      "build": "NUM_CTX2",
+      "level": "ML-DSA-65",
+      "op": "sign",
+      "cache": "Warm-A",
+      "cycles": 29662.0,
+      "us": 197.75,
+      "clk_mhz": 150.0,
+      "boundary": "CORE",
+      "statistic": "model: least-squares base + per_attempt x attempts over n=15 deterministic ACVP vectors, evaluated at FIPS 204 E[attempts] = 5.1 (not a measured mean)",
+      "n": 15,
+      "inside": [
+        "rho'' = H(K||rnd||mu) (K1_OP_RHO_PP in ST_SG_PREP)",
+        "per-job NTT(s1)/NTT(s2) key-cache track",
+        "every rejection attempt: ExpandMask, NTT(y), A*y, INTT, HighBits/w1Encode, c_tilde = H(mu||w1), SampleInBall, z, r0/ct0 checks, NTT(t0)*c, MakeHint, hint weight check (2-stage speculative overlap)",
+        "hint packet into the aux output FIFO",
+        "rho tag check (hit: ExpandA skipped)"
+      ],
+      "outside": [
+        "sk decoding: rho, K, tr written to BANK_META and s1/s2/t0 unpacked by the host-driven packer (McsaBoardDriver.unpack_sk) before START",
+        "mu = H(tr || M') : streamed through on-chip Mu-Gen (stream_mu_gen, ext_mu_mode=0) before START; the job runs with ext_mu=1",
+        "signature encoding: c_tilde readback, z bit-packing by the packer, hint FIFO drain (pack_sig)"
+      ]
+    },
+    {
+      "source": "README.md + docs/bench/results.md (host/bench_cold_warm.py -> docs/bench/cold_warm_numctx2.json)",
+      "build": "NUM_CTX2",
+      "level": "ML-DSA-65",
+      "op": "verify",
+      "cache": "Cold-A",
+      "cycles": 12454.0,
+      "us": 83.03,
+      "clk_mhz": 150.0,
+      "boundary": "CORE",
+      "statistic": "single measured job (ACVP tcId 32); fixed-latency op",
+      "n": 1,
+      "inside": [
+        "||z||inf check (ST_VF_NORM_Z)",
+        "rho tag check + ExpandA (Cold-A only)",
+        "SampleInBall(c)",
+        "NTT(z), NTT(t1), NTT(c), A*z^ - c^*t1^*2^13, INTT",
+        "UseHint, w1Encode, c_tilde' = H(mu||w1'), compare"
+      ],
+      "outside": [
+        "pk decoding (rho write + packer t1 unpack) and sig decoding (c_tilde write, packer z unpack, HINT_UNPACK on the host aux port)",
+        "tr = H(pk): HASH_TR issued by the host on the Keccak-1 MMIO port before START (unpack_pk_and_sig_for_verify(compute_tr=True))",
+        "mu = H(tr || M'): Mu-Gen streaming before START (ext_mu=1 job)",
+        "verify_valid status readback"
+      ]
+    },
+    {
+      "source": "README.md + docs/bench/results.md (host/bench_cold_warm.py -> docs/bench/cold_warm_numctx2.json)",
+      "build": "NUM_CTX2",
+      "level": "ML-DSA-65",
+      "op": "verify",
+      "cache": "Warm-A",
+      "cycles": 4022.0,
+      "us": 26.81,
+      "clk_mhz": 150.0,
+      "boundary": "CORE",
+      "statistic": "single measured job (ACVP tcId 32); fixed-latency op",
+      "n": 1,
+      "inside": [
+        "||z||inf check (ST_VF_NORM_Z)",
+        "SampleInBall(c)",
+        "NTT(z), NTT(t1), NTT(c), A*z^ - c^*t1^*2^13, INTT",
+        "UseHint, w1Encode, c_tilde' = H(mu||w1'), compare",
+        "rho tag check (hit: ExpandA skipped)"
+      ],
+      "outside": [
+        "pk decoding (rho write + packer t1 unpack) and sig decoding (c_tilde write, packer z unpack, HINT_UNPACK on the host aux port)",
+        "tr = H(pk): HASH_TR issued by the host on the Keccak-1 MMIO port before START (unpack_pk_and_sig_for_verify(compute_tr=True))",
+        "mu = H(tr || M'): Mu-Gen streaming before START (ext_mu=1 job)",
+        "verify_valid status readback"
+      ]
+    },
+    {
+      "source": "README.md + docs/bench/results.md (host/bench_cold_warm.py -> docs/bench/cold_warm_numctx2.json)",
+      "build": "NUM_CTX2",
+      "level": "ML-DSA-87",
+      "op": "keygen",
+      "cache": "Cold-A",
+      "cycles": 20939.0,
+      "us": 139.59,
+      "clk_mhz": 150.0,
+      "boundary": "CORE",
+      "statistic": "single measured job (ACVP tcId 51); fixed-latency op",
+      "n": 1,
+      "inside": [
+        "SeedExpand H(xi||k||l) (ST_KG_SEED_EXPAND)",
+        "rho tag check + ExpandA (Cold-A only)",
+        "RejBoundedPoly s1,s2",
+        "NTT(s1), A*s1^, INTT",
+        "+s2, Power2Round -> t1,t0",
+        "tr = H(pk) on Keccak-1 (ST_KG_HASH_TR, inside the job)"
+      ],
+      "outside": [
+        "upload of xi (host BRAM write)",
+        "pk / sk encoding and readback (host-driven packer after the job)"
+      ]
+    },
+    {
+      "source": "README.md + docs/bench/results.md (host/bench_cold_warm.py -> docs/bench/cold_warm_numctx2.json)",
+      "build": "NUM_CTX2",
+      "level": "ML-DSA-87",
+      "op": "keygen",
+      "cache": "Warm-A",
+      "cycles": 5192.0,
+      "us": 34.61,
+      "clk_mhz": 150.0,
+      "boundary": "CORE",
+      "statistic": "single measured job (ACVP tcId 51); fixed-latency op",
+      "n": 1,
+      "inside": [
+        "SeedExpand H(xi||k||l) (ST_KG_SEED_EXPAND)",
+        "RejBoundedPoly s1,s2",
+        "NTT(s1), A*s1^, INTT",
+        "+s2, Power2Round -> t1,t0",
+        "tr = H(pk) on Keccak-1 (ST_KG_HASH_TR, inside the job)",
+        "rho tag check (hit: ExpandA skipped)"
+      ],
+      "outside": [
+        "upload of xi (host BRAM write)",
+        "pk / sk encoding and readback (host-driven packer after the job)"
+      ]
+    },
+    {
+      "source": "README.md + docs/bench/results.md (host/bench_cold_warm.py -> docs/bench/cold_warm_numctx2.json)",
+      "build": "NUM_CTX2",
+      "level": "ML-DSA-87",
+      "op": "sign",
+      "cache": "Cold-A",
+      "cycles": 52259.0,
+      "us": 348.39,
+      "clk_mhz": 150.0,
+      "boundary": "CORE",
+      "statistic": "model: least-squares base + per_attempt x attempts over n=15 deterministic ACVP vectors, evaluated at FIPS 204 E[attempts] = 3.85 (not a measured mean)",
+      "n": 15,
+      "inside": [
+        "rho'' = H(K||rnd||mu) (K1_OP_RHO_PP in ST_SG_PREP)",
+        "rho tag check + ExpandA (Cold-A only)",
+        "per-job NTT(s1)/NTT(s2) key-cache track",
+        "every rejection attempt: ExpandMask, NTT(y), A*y, INTT, HighBits/w1Encode, c_tilde = H(mu||w1), SampleInBall, z, r0/ct0 checks, NTT(t0)*c, MakeHint, hint weight check (2-stage speculative overlap)",
+        "hint packet into the aux output FIFO"
+      ],
+      "outside": [
+        "sk decoding: rho, K, tr written to BANK_META and s1/s2/t0 unpacked by the host-driven packer (McsaBoardDriver.unpack_sk) before START",
+        "mu = H(tr || M') : streamed through on-chip Mu-Gen (stream_mu_gen, ext_mu_mode=0) before START; the job runs with ext_mu=1",
+        "signature encoding: c_tilde readback, z bit-packing by the packer, hint FIFO drain (pack_sig)"
+      ]
+    },
+    {
+      "source": "README.md + docs/bench/results.md (host/bench_cold_warm.py -> docs/bench/cold_warm_numctx2.json)",
+      "build": "NUM_CTX2",
+      "level": "ML-DSA-87",
+      "op": "sign",
+      "cache": "Warm-A",
+      "cycles": 35679.0,
+      "us": 237.86,
+      "clk_mhz": 150.0,
+      "boundary": "CORE",
+      "statistic": "model: least-squares base + per_attempt x attempts over n=15 deterministic ACVP vectors, evaluated at FIPS 204 E[attempts] = 3.85 (not a measured mean)",
+      "n": 15,
+      "inside": [
+        "rho'' = H(K||rnd||mu) (K1_OP_RHO_PP in ST_SG_PREP)",
+        "per-job NTT(s1)/NTT(s2) key-cache track",
+        "every rejection attempt: ExpandMask, NTT(y), A*y, INTT, HighBits/w1Encode, c_tilde = H(mu||w1), SampleInBall, z, r0/ct0 checks, NTT(t0)*c, MakeHint, hint weight check (2-stage speculative overlap)",
+        "hint packet into the aux output FIFO",
+        "rho tag check (hit: ExpandA skipped)"
+      ],
+      "outside": [
+        "sk decoding: rho, K, tr written to BANK_META and s1/s2/t0 unpacked by the host-driven packer (McsaBoardDriver.unpack_sk) before START",
+        "mu = H(tr || M') : streamed through on-chip Mu-Gen (stream_mu_gen, ext_mu_mode=0) before START; the job runs with ext_mu=1",
+        "signature encoding: c_tilde readback, z bit-packing by the packer, hint FIFO drain (pack_sig)"
+      ]
+    },
+    {
+      "source": "README.md + docs/bench/results.md (host/bench_cold_warm.py -> docs/bench/cold_warm_numctx2.json)",
+      "build": "NUM_CTX2",
+      "level": "ML-DSA-87",
+      "op": "verify",
+      "cache": "Cold-A",
+      "cycles": 21894.0,
+      "us": 145.96,
+      "clk_mhz": 150.0,
+      "boundary": "CORE",
+      "statistic": "single measured job (ACVP tcId 63); fixed-latency op",
+      "n": 1,
+      "inside": [
+        "||z||inf check (ST_VF_NORM_Z)",
+        "rho tag check + ExpandA (Cold-A only)",
+        "SampleInBall(c)",
+        "NTT(z), NTT(t1), NTT(c), A*z^ - c^*t1^*2^13, INTT",
+        "UseHint, w1Encode, c_tilde' = H(mu||w1'), compare"
+      ],
+      "outside": [
+        "pk decoding (rho write + packer t1 unpack) and sig decoding (c_tilde write, packer z unpack, HINT_UNPACK on the host aux port)",
+        "tr = H(pk): HASH_TR issued by the host on the Keccak-1 MMIO port before START (unpack_pk_and_sig_for_verify(compute_tr=True))",
+        "mu = H(tr || M'): Mu-Gen streaming before START (ext_mu=1 job)",
+        "verify_valid status readback"
+      ]
+    },
+    {
+      "source": "README.md + docs/bench/results.md (host/bench_cold_warm.py -> docs/bench/cold_warm_numctx2.json)",
+      "build": "NUM_CTX2",
+      "level": "ML-DSA-87",
+      "op": "verify",
+      "cache": "Warm-A",
+      "cycles": 5814.0,
+      "us": 38.76,
+      "clk_mhz": 150.0,
+      "boundary": "CORE",
+      "statistic": "single measured job (ACVP tcId 63); fixed-latency op",
+      "n": 1,
+      "inside": [
+        "||z||inf check (ST_VF_NORM_Z)",
+        "SampleInBall(c)",
+        "NTT(z), NTT(t1), NTT(c), A*z^ - c^*t1^*2^13, INTT",
+        "UseHint, w1Encode, c_tilde' = H(mu||w1'), compare",
+        "rho tag check (hit: ExpandA skipped)"
+      ],
+      "outside": [
+        "pk decoding (rho write + packer t1 unpack) and sig decoding (c_tilde write, packer z unpack, HINT_UNPACK on the host aux port)",
+        "tr = H(pk): HASH_TR issued by the host on the Keccak-1 MMIO port before START (unpack_pk_and_sig_for_verify(compute_tr=True))",
+        "mu = H(tr || M'): Mu-Gen streaming before START (ext_mu=1 job)",
+        "verify_valid status readback"
+      ]
+    }
+  ],
+  "other_numbers": [
+    {
+      "source": "host/bench_cold_warm.py field host_prep_s (in docs/bench/cold_warm_*.json)",
+      "what": "Sign: sk unpack + Mu-Gen streaming; Verify: pk/sig unpack + HASH_TR + HINT_UNPACK + Mu-Gen, wall time",
+      "boundary": "none (partial host time)",
+      "note": "time.monotonic() around host preparation only; excludes START, the job, and signature readback. It is NOT E2E and is not reported as a latency."
+    },
+    {
+      "source": "host/demo_cli.py --live-board Mode-2 (run_mode2_bursts): mean_job_us, mean_job_cyc, ops_per_sec",
+      "what": "10,000 back-to-back ML-DSA-65 Sign (one fixed ACVP vector, 5 attempts, kappa = 20) and 10,000 Verify jobs",
+      "boundary": "BURST",
+      "note": "HPM total over N jobs / N; Warm-A (Mode-1 reference runs precede the burst, cache_hit asserted); ext_mu=1 with mu loaded once (stream_mu_gen ext_mu_mode=1, no hashing); includes the per-job dispatch turnaround (<= 4 cyc/job checked); ops/s = N x f / total_cyc.  Same inputs every job, so this is a throughput figure for one 5-attempt Sign, not a latency distribution."
+    },
+    {
+      "source": "README.md 'Sprint 1 baseline (ML-DSA-65, Warm-A) Sign 482.9 us, Verify 76.3 us'",
+      "what": "historic Sprint-1 RTL",
+      "boundary": "BURST (Verify measured) / BURST-derived extrapolation (Sign)",
+      "note": "docs/sprint_1_showcase_report.md: Mode-2 10k burst, Warm-A, ext_mu=1: Sign 361.19 us/job on a 3-attempt vector (tcId 31), Verify 76.28 us/job.  482.85 us is the action-plan extrapolation of the 3-attempt burst to 5.10 attempts (docs/mcsa_lite_v2_0_ranked_nexys_a7_100t_action_plan.md Rank 2.1), not a measurement.  Superseded RTL; Sprint-1 Verify ran without a matching pk/sig."
+    },
+    {
+      "source": "docs/sprint_1_showcase_report.md Mode-1 table (KeyGen 91.05/156.05/252.98 us, SigGen single vectors)",
+      "what": "historic Sprint-1 RTL, single ACVP vectors",
+      "boundary": "CORE",
+      "note": "Superseded RTL; Sign rows are single vectors with kappa 8/10/84 (not averages)."
+    },
+    {
+      "source": "README.md architecture bullets (~129 cyc/poly NTT 2-slot, ~65 cyc/poly aux, 32 cyc/poly PWM)",
+      "what": "engine throughput rates",
+      "boundary": "engine-level (not a job latency)",
+      "note": "Per-polynomial issue rates of one engine in simulation; not comparable to any job latency."
+    },
+    {
+      "source": "docs/s2_12_numctx2_timing_rca.md (Mode-2 Sign 199.33 us/job, Verify 26.81 us, KeyGen-65 78.81 us)",
+      "what": "S2_12 silicon check, NUM_CTX=2",
+      "boundary": "BURST (Sign/Verify), CORE (KeyGen)",
+      "note": "Pre-hint-FIFO-fix bitstream; superseded by docs/bench/results.md."
+    },
+    {
+      "source": "tb/integration t13 soak latency report (make gate_t13_soak)",
+      "what": "simulated core latencies of 1,000 random jobs",
+      "boundary": "CORE (simulation)",
+      "note": "Cycles from the cocotb driver's job_valid/job_done on mcsa_core; not quoted in README."
+    }
+  ],
+  "e2e_definition": {
+    "boundary": "E2E",
+    "starts": "first UART byte of the job's host flow (key / pk+sig upload, Mu-Gen stream, JOB_CFG, START)",
+    "ends": "last result byte read by the host (pk+sk / signature / verify status)",
+    "instrument": "host time.perf_counter_ns(), 3 Mbps UART (UartAxiClient, ~13 bytes per 32-bit register write)",
+    "status": "measured by host/compare_e2e.py -> docs/validation/results/compare/e2e_numctx1.json (if present)"
+  },
+  "core_mugen_note": "No currently reported number uses CORE+MUGEN: Mu-Gen runs before START while burst_gen is idle, so the HPM does not count it. Every Sign/Verify CORE number therefore excludes mu = H(tr||M') (and Verify excludes tr = H(pk)).",
+  "bench_json_manifest_caveat": "docs/bench/cold_warm_numctx{1,2}.json predate the toolchain manifest (no embedded manifest); the bitstream hashes below are of the files in vivado/output/ now, assumed to be the benched ones (commit e89f3b1 rebuilt them).",
+  "manifest": {
+    "git_commit": "5bcab5848807093720efbe09b7268b82e246a799",
+    "git_dirty": false,
+    "verilator": "Verilator 4.038 2020-07-11 rev v4.036-114-g0cd4a57ad",
+    "cocotb": "1.9.2",
+    "python": "3.10.12",
+    "os": "Linux 6.8.0-149-generic (Linux-6.8.0-149-generic-x86_64-with-glibc2.35)",
+    "vivado": "2024.2",
+    "place_directive": "\"ExtraTimingOpt\"",
+    "argv": [
+      "host/compare_boundaries.py"
+    ]
+  },
+  "bitstreams": {
+    "NUM_CTX1": {
+      "path": "vivado/output/mcsa_lite_v2_nexys_a7_100t_numctx1.bit",
+      "sha256": "b018b1b76650c2ba705058b04bf5f002507285e083eba8028203937c8295f6a8"
+    },
+    "NUM_CTX2": {
+      "path": "vivado/output/mcsa_lite_v2_nexys_a7_100t.bit",
+      "sha256": "458639622e92e73971822b2adfb551760f9a0732537a1a74851cb75012b0013a"
+    }
+  }
+}

@@ -1,0 +1,620 @@
+{
+ "manifest": {
+  "git_commit": "5bcab5848807093720efbe09b7268b82e246a799",
+  "git_dirty": false,
+  "verilator": "Verilator 4.038 2020-07-11 rev v4.036-114-g0cd4a57ad",
+  "cocotb": "1.9.2",
+  "python": "3.10.12",
+  "os": "Linux 6.8.0-149-generic (Linux-6.8.0-149-generic-x86_64-with-glibc2.35)",
+  "vivado": "2024.2",
+  "place_directive": "\"ExtraTimingOpt\"",
+  "argv": [
+   "tools/rejvec/run_sim.py",
+   "--makehint"
+  ]
+ },
+ "workstream": "rejvec",
+ "test": "directed MAKEHINT fault injection, NOT a vector result. Modes: fail_accum (deposit u_aux.fail_accum=1: sequencer reject handling only); wcnt_over (deposit u_aux.hint_weight_cnt=omega+1-w_i at op start: exercises the real per-poly comparator hint_weight_cnt > omega); wcnt_at (deposit omega-w_i: final count == omega must not reject)",
+ "why": "MAKEHINT fails only if one polynomial holds > omega hints. It is not reached by any leancrypto vector; it is not structurally impossible (a polynomial can hold up to 256 hints), and per-poly > omega implies total > omega (HINT_CHK). Max per-poly hint weight observed in golden traces: 29/18/19 vs omega 80/55/75 (ML-DSA-44/65/87)",
+ "expected_model": "tools/rejvec/rejlib.py golden_forced: FIPS 204 Sign_internal with the target attempt rejected; final signature is the next accepted attempt and must verify",
+ "jobs": [
+  [
+   "extmu",
+   44,
+   1,
+   32,
+   0,
+   "fail_accum"
+  ],
+  [
+   "extmu",
+   44,
+   1,
+   32,
+   3,
+   "fail_accum"
+  ],
+  [
+   "extmu",
+   44,
+   1,
+   32,
+   0,
+   "wcnt_over"
+  ],
+  [
+   "extmu",
+   44,
+   1,
+   32,
+   3,
+   "wcnt_over"
+  ],
+  [
+   "extmu",
+   44,
+   1,
+   32,
+   3,
+   "wcnt_at"
+  ],
+  [
+   "extmu",
+   65,
+   1,
+   80,
+   0,
+   "fail_accum"
+  ],
+  [
+   "extmu",
+   65,
+   1,
+   80,
+   5,
+   "fail_accum"
+  ],
+  [
+   "extmu",
+   65,
+   1,
+   80,
+   0,
+   "wcnt_over"
+  ],
+  [
+   "extmu",
+   65,
+   1,
+   80,
+   5,
+   "wcnt_over"
+  ],
+  [
+   "extmu",
+   65,
+   1,
+   80,
+   5,
+   "wcnt_at"
+  ],
+  [
+   "extmu",
+   87,
+   1,
+   98,
+   0,
+   "fail_accum"
+  ],
+  [
+   "extmu",
+   87,
+   1,
+   98,
+   7,
+   "fail_accum"
+  ],
+  [
+   "extmu",
+   87,
+   1,
+   98,
+   0,
+   "wcnt_over"
+  ],
+  [
+   "extmu",
+   87,
+   1,
+   98,
+   7,
+   "wcnt_over"
+  ],
+  [
+   "extmu",
+   87,
+   1,
+   98,
+   7,
+   "wcnt_at"
+  ]
+ ],
+ "ran": 15,
+ "shard_returncodes": [
+  0,
+  0,
+  0
+ ],
+ "wall_s": 26.7,
+ "passes": 15,
+ "pass_by_mode": {
+  "fail_accum": 6,
+  "wcnt_over": 6,
+  "wcnt_at": 3
+ },
+ "pass": true,
+ "cases": [
+  {
+   "family": "extmu",
+   "level": 44,
+   "tcId": 1,
+   "target_kappa": 32,
+   "target_poly": 0,
+   "mode": "fail_accum",
+   "omega": 80,
+   "golden_poly_hint_weight": 15,
+   "deposit": 1,
+   "injections": 1,
+   "sig_match_leancrypto": false,
+   "sig_match_forced_golden": true,
+   "sig_valid_ref_verify": true,
+   "final_kappa": 60,
+   "final_kappa_golden": 60,
+   "reason_seq_match": true,
+   "reject_kappa_seq_match": true,
+   "makehint_reject": [
+    {
+     "kind": "reject",
+     "reason": "MAKEHINT",
+     "poly": 0,
+     "kappa": 32,
+     "s0_kappa": 36,
+     "s0_post_fin": 1,
+     "cycle": 46551,
+     "spec_hit": 1
+    }
+   ],
+   "attempts": 16,
+   "pass": true
+  },
+  {
+   "family": "extmu",
+   "level": 44,
+   "tcId": 1,
+   "target_kappa": 32,
+   "target_poly": 3,
+   "mode": "wcnt_over",
+   "omega": 80,
+   "golden_poly_hint_weight": 14,
+   "deposit": 67,
+   "injections": 1,
+   "sig_match_leancrypto": false,
+   "sig_match_forced_golden": true,
+   "sig_valid_ref_verify": true,
+   "final_kappa": 60,
+   "final_kappa_golden": 60,
+   "reason_seq_match": true,
+   "reject_kappa_seq_match": true,
+   "makehint_reject": [
+    {
+     "kind": "reject",
+     "reason": "MAKEHINT",
+     "poly": 3,
+     "kappa": 32,
+     "s0_kappa": 36,
+     "s0_post_fin": 1,
+     "cycle": 43778,
+     "spec_hit": 1
+    }
+   ],
+   "attempts": 16,
+   "pass": true
+  },
+  {
+   "family": "extmu",
+   "level": 65,
+   "tcId": 1,
+   "target_kappa": 80,
+   "target_poly": 5,
+   "mode": "fail_accum",
+   "omega": 55,
+   "golden_poly_hint_weight": 9,
+   "deposit": 1,
+   "injections": 1,
+   "sig_match_leancrypto": false,
+   "sig_match_forced_golden": true,
+   "sig_valid_ref_verify": true,
+   "final_kappa": 85,
+   "final_kappa_golden": 85,
+   "reason_seq_match": true,
+   "reject_kappa_seq_match": true,
+   "makehint_reject": [
+    {
+     "kind": "reject",
+     "reason": "MAKEHINT",
+     "poly": 5,
+     "kappa": 80,
+     "s0_kappa": 85,
+     "s0_post_fin": 1,
+     "cycle": 97067,
+     "spec_hit": 1
+    }
+   ],
+   "attempts": 18,
+   "pass": true
+  },
+  {
+   "family": "extmu",
+   "level": 65,
+   "tcId": 1,
+   "target_kappa": 80,
+   "target_poly": 5,
+   "mode": "wcnt_at",
+   "omega": 55,
+   "golden_poly_hint_weight": 9,
+   "deposit": 46,
+   "injections": 1,
+   "sig_match_leancrypto": true,
+   "sig_match_forced_golden": true,
+   "sig_valid_ref_verify": true,
+   "final_kappa": 80,
+   "final_kappa_golden": 80,
+   "reason_seq_match": true,
+   "reject_kappa_seq_match": true,
+   "makehint_reject": [],
+   "attempts": 17,
+   "pass": true
+  },
+  {
+   "family": "extmu",
+   "level": 87,
+   "tcId": 1,
+   "target_kappa": 98,
+   "target_poly": 0,
+   "mode": "wcnt_over",
+   "omega": 75,
+   "golden_poly_hint_weight": 8,
+   "deposit": 68,
+   "injections": 1,
+   "sig_match_leancrypto": false,
+   "sig_match_forced_golden": true,
+   "sig_valid_ref_verify": true,
+   "final_kappa": 105,
+   "final_kappa_golden": 105,
+   "reason_seq_match": true,
+   "reject_kappa_seq_match": true,
+   "makehint_reject": [
+    {
+     "kind": "reject",
+     "reason": "MAKEHINT",
+     "poly": 0,
+     "kappa": 98,
+     "s0_kappa": 105,
+     "s0_post_fin": 1,
+     "cycle": 131346,
+     "spec_hit": 1
+    }
+   ],
+   "attempts": 16,
+   "pass": true
+  },
+  {
+   "family": "extmu",
+   "level": 44,
+   "tcId": 1,
+   "target_kappa": 32,
+   "target_poly": 3,
+   "mode": "fail_accum",
+   "omega": 80,
+   "golden_poly_hint_weight": 14,
+   "deposit": 1,
+   "injections": 1,
+   "sig_match_leancrypto": false,
+   "sig_match_forced_golden": true,
+   "sig_valid_ref_verify": true,
+   "final_kappa": 60,
+   "final_kappa_golden": 60,
+   "reason_seq_match": true,
+   "reject_kappa_seq_match": true,
+   "makehint_reject": [
+    {
+     "kind": "reject",
+     "reason": "MAKEHINT",
+     "poly": 3,
+     "kappa": 32,
+     "s0_kappa": 36,
+     "s0_post_fin": 1,
+     "cycle": 47733,
+     "spec_hit": 1
+    }
+   ],
+   "attempts": 16,
+   "pass": true
+  },
+  {
+   "family": "extmu",
+   "level": 44,
+   "tcId": 1,
+   "target_kappa": 32,
+   "target_poly": 3,
+   "mode": "wcnt_at",
+   "omega": 80,
+   "golden_poly_hint_weight": 14,
+   "deposit": 66,
+   "injections": 1,
+   "sig_match_leancrypto": true,
+   "sig_match_forced_golden": true,
+   "sig_valid_ref_verify": true,
+   "final_kappa": 32,
+   "final_kappa_golden": 32,
+   "reason_seq_match": true,
+   "reject_kappa_seq_match": true,
+   "makehint_reject": [],
+   "attempts": 9,
+   "pass": true
+  },
+  {
+   "family": "extmu",
+   "level": 65,
+   "tcId": 1,
+   "target_kappa": 80,
+   "target_poly": 0,
+   "mode": "wcnt_over",
+   "omega": 55,
+   "golden_poly_hint_weight": 6,
+   "deposit": 50,
+   "injections": 1,
+   "sig_match_leancrypto": false,
+   "sig_match_forced_golden": true,
+   "sig_valid_ref_verify": true,
+   "final_kappa": 85,
+   "final_kappa_golden": 85,
+   "reason_seq_match": true,
+   "reject_kappa_seq_match": true,
+   "makehint_reject": [
+    {
+     "kind": "reject",
+     "reason": "MAKEHINT",
+     "poly": 0,
+     "kappa": 80,
+     "s0_kappa": 85,
+     "s0_post_fin": 1,
+     "cycle": 94967,
+     "spec_hit": 1
+    }
+   ],
+   "attempts": 18,
+   "pass": true
+  },
+  {
+   "family": "extmu",
+   "level": 87,
+   "tcId": 1,
+   "target_kappa": 98,
+   "target_poly": 0,
+   "mode": "fail_accum",
+   "omega": 75,
+   "golden_poly_hint_weight": 8,
+   "deposit": 1,
+   "injections": 1,
+   "sig_match_leancrypto": false,
+   "sig_match_forced_golden": true,
+   "sig_valid_ref_verify": true,
+   "final_kappa": 105,
+   "final_kappa_golden": 105,
+   "reason_seq_match": true,
+   "reject_kappa_seq_match": true,
+   "makehint_reject": [
+    {
+     "kind": "reject",
+     "reason": "MAKEHINT",
+     "poly": 0,
+     "kappa": 98,
+     "s0_kappa": 105,
+     "s0_post_fin": 1,
+     "cycle": 131346,
+     "spec_hit": 1
+    }
+   ],
+   "attempts": 16,
+   "pass": true
+  },
+  {
+   "family": "extmu",
+   "level": 87,
+   "tcId": 1,
+   "target_kappa": 98,
+   "target_poly": 7,
+   "mode": "wcnt_over",
+   "omega": 75,
+   "golden_poly_hint_weight": 5,
+   "deposit": 71,
+   "injections": 1,
+   "sig_match_leancrypto": false,
+   "sig_match_forced_golden": true,
+   "sig_valid_ref_verify": true,
+   "final_kappa": 105,
+   "final_kappa_golden": 105,
+   "reason_seq_match": true,
+   "reject_kappa_seq_match": true,
+   "makehint_reject": [
+    {
+     "kind": "reject",
+     "reason": "MAKEHINT",
+     "poly": 7,
+     "kappa": 98,
+     "s0_kappa": 105,
+     "s0_post_fin": 1,
+     "cycle": 117852,
+     "spec_hit": 1
+    }
+   ],
+   "attempts": 16,
+   "pass": true
+  },
+  {
+   "family": "extmu",
+   "level": 44,
+   "tcId": 1,
+   "target_kappa": 32,
+   "target_poly": 0,
+   "mode": "wcnt_over",
+   "omega": 80,
+   "golden_poly_hint_weight": 15,
+   "deposit": 66,
+   "injections": 1,
+   "sig_match_leancrypto": false,
+   "sig_match_forced_golden": true,
+   "sig_valid_ref_verify": true,
+   "final_kappa": 60,
+   "final_kappa_golden": 60,
+   "reason_seq_match": true,
+   "reject_kappa_seq_match": true,
+   "makehint_reject": [
+    {
+     "kind": "reject",
+     "reason": "MAKEHINT",
+     "poly": 0,
+     "kappa": 32,
+     "s0_kappa": 36,
+     "s0_post_fin": 1,
+     "cycle": 46551,
+     "spec_hit": 1
+    }
+   ],
+   "attempts": 16,
+   "pass": true
+  },
+  {
+   "family": "extmu",
+   "level": 65,
+   "tcId": 1,
+   "target_kappa": 80,
+   "target_poly": 0,
+   "mode": "fail_accum",
+   "omega": 55,
+   "golden_poly_hint_weight": 6,
+   "deposit": 1,
+   "injections": 1,
+   "sig_match_leancrypto": false,
+   "sig_match_forced_golden": true,
+   "sig_valid_ref_verify": true,
+   "final_kappa": 85,
+   "final_kappa_golden": 85,
+   "reason_seq_match": true,
+   "reject_kappa_seq_match": true,
+   "makehint_reject": [
+    {
+     "kind": "reject",
+     "reason": "MAKEHINT",
+     "poly": 0,
+     "kappa": 80,
+     "s0_kappa": 85,
+     "s0_post_fin": 1,
+     "cycle": 94967,
+     "spec_hit": 1
+    }
+   ],
+   "attempts": 18,
+   "pass": true
+  },
+  {
+   "family": "extmu",
+   "level": 65,
+   "tcId": 1,
+   "target_kappa": 80,
+   "target_poly": 5,
+   "mode": "wcnt_over",
+   "omega": 55,
+   "golden_poly_hint_weight": 9,
+   "deposit": 47,
+   "injections": 1,
+   "sig_match_leancrypto": false,
+   "sig_match_forced_golden": true,
+   "sig_valid_ref_verify": true,
+   "final_kappa": 85,
+   "final_kappa_golden": 85,
+   "reason_seq_match": true,
+   "reject_kappa_seq_match": true,
+   "makehint_reject": [
+    {
+     "kind": "reject",
+     "reason": "MAKEHINT",
+     "poly": 5,
+     "kappa": 80,
+     "s0_kappa": 85,
+     "s0_post_fin": 1,
+     "cycle": 88789,
+     "spec_hit": 1
+    }
+   ],
+   "attempts": 18,
+   "pass": true
+  },
+  {
+   "family": "extmu",
+   "level": 87,
+   "tcId": 1,
+   "target_kappa": 98,
+   "target_poly": 7,
+   "mode": "fail_accum",
+   "omega": 75,
+   "golden_poly_hint_weight": 5,
+   "deposit": 1,
+   "injections": 1,
+   "sig_match_leancrypto": false,
+   "sig_match_forced_golden": true,
+   "sig_valid_ref_verify": true,
+   "final_kappa": 105,
+   "final_kappa_golden": 105,
+   "reason_seq_match": true,
+   "reject_kappa_seq_match": true,
+   "makehint_reject": [
+    {
+     "kind": "reject",
+     "reason": "MAKEHINT",
+     "poly": 7,
+     "kappa": 98,
+     "s0_kappa": 105,
+     "s0_post_fin": 1,
+     "cycle": 134386,
+     "spec_hit": 1
+    }
+   ],
+   "attempts": 16,
+   "pass": true
+  },
+  {
+   "family": "extmu",
+   "level": 87,
+   "tcId": 1,
+   "target_kappa": 98,
+   "target_poly": 7,
+   "mode": "wcnt_at",
+   "omega": 75,
+   "golden_poly_hint_weight": 5,
+   "deposit": 70,
+   "injections": 1,
+   "sig_match_leancrypto": true,
+   "sig_match_forced_golden": true,
+   "sig_valid_ref_verify": true,
+   "final_kappa": 98,
+   "final_kappa_golden": 98,
+   "reason_seq_match": true,
+   "reject_kappa_seq_match": true,
+   "makehint_reject": [],
+   "attempts": 15,
+   "pass": true
+  }
+ ]
+}

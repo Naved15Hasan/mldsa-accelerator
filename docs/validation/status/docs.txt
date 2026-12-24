@@ -1,0 +1,1 @@
+PASS threat_model.md + timing_sources (17 sources, 360-job reject probe, xctx probe) + docker sim image 800 MB, gate_t03/t07/t14 PASS in container (7 pytest / 19 cocotb)
