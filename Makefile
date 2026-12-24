@@ -61,6 +61,7 @@ gate_t14_wrapper:
 	$(VERILATOR) -y rtl/core -y rtl/math -y rtl/hash -y rtl/aux --top-module mcsa_nexys_top rtl/pkg/mcsa_pkg.sv rtl/top/*.sv
 	$(VERILATOR) --top-module mcsa_wrapper rtl/pkg/mcsa_pkg.sv rtl/top/uart_axi_bridge.sv rtl/top/mcsa_csr_hpm.sv rtl/top/burst_gen.sv rtl/top/mcsa_wrapper.sv
 	python3 -m pytest tb/unit/test_uart_csr_burst.py -q
+	python3 -m pytest tb/unit/test_host_mmio_hint_fifo.py -q
 
 gate_t15_vivado_150mhz:
 	vivado -mode batch -source vivado/build_bitstream.tcl -log logs/vivado_build.log
