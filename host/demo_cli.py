@@ -66,6 +66,19 @@ MODE2_BURST_JOBS = 10000
 # delta (burst_gen BG_WAIT_DONE -> BG_DISPATCH turnaround only).
 MODE2_DET_TOL_CYC_PER_JOB = 4
 
+# S2_12 dual-context (NUM_CTX >= 2) live phase (Action Plan Rank 4.3)
+# Phase A: one context's long Sign burst covers the other context's whole host-side
+#          KeyGen / Verify preparation (packer, HASH_TR on Keccak-1, HINT_UNPACK on Aux,
+#          Mu-Gen on Keccak-0) and its Verify burst.
+DUAL_A_SIGN_JOBS = 10000
+DUAL_A_VERIFY_JOBS = 5000
+# Phase B: roles swapped, both bursts launched in one UART batch (aggregate throughput).
+DUAL_B_SIGN_JOBS = 2000
+DUAL_B_VERIFY_JOBS = 6000
+# Phase C: tampered-c_tilde Verify negative control concurrent with a short Sign burst.
+DUAL_C_SIGN_JOBS = 500
+DUAL_C_NEG_JOBS = 100
+
 # ---------------------------------------------------------------------------
 # Host MMIO Map (0x1000..0x10AF, rtl/top/mcsa_host_mmio.sv)
 # ---------------------------------------------------------------------------
@@ -93,6 +106,14 @@ MMIO_AUX_OUT_HI = 0x1098
 MMIO_AUX_OUT_CTRL = 0x109C
 MMIO_K1_CMD_LO = 0x10A0
 MMIO_K1_CMD_HI = 0x10A4
+MMIO_HW_CFG = 0x10AC  # RO (S2_12): {16'h4D43 "MC", 8'h02, NUM_CTX[7:0]}
+HW_CFG_MAGIC = 0x4D43
+
+# NUM_CTX >= 2 context banking (S2_12, Action Plan Rank 4.3): context c's CSR/HPM bank
+# sits at 0x0000 + 0x100*c and its host MMIO window (ctx_id of every host memory /
+# Mu-Gen / packer / aux / Keccak-1 command, per-context mu_done and HINT_PACK FIFO)
+# at 0x1000 + 0x100*c. Context 0 keeps the single-context map unchanged.
+CTX_STRIDE = 0x100
 
 # mcsa_pkg enums & BRAM slot layout
 BANK_KEYS = 5
@@ -172,12 +193,22 @@ class StatusReg:
 
 
 class UartAxiClient:
-    """Client for the MCSA-Lite v2.0 3 Mbps UART-AXI4-Lite bridge."""
+    """Client for the MCSA-Lite v2.0 3 Mbps UART-AXI4-Lite bridge.
 
-    def __init__(self, transport: ByteTransport) -> None:
+    `ctx` selects the context bank: every CSR (0x0xxx) and host MMIO (0x1xxx) address
+    is offset by CTX_STRIDE * ctx. Several clients may share one transport.
+    """
+
+    def __init__(self, transport: ByteTransport, ctx: int = 0) -> None:
         self.transport = transport
+        self.ctx = ctx
+        self.base = CTX_STRIDE * ctx
+
+    def for_ctx(self, ctx: int) -> "UartAxiClient":
+        return UartAxiClient(self.transport, ctx)
 
     def write_csr(self, addr: int, value: int) -> None:
+        addr += self.base
         self.transport.write(encode_write_frame(addr, value))
         ack = self.transport.read(1)
         if len(ack) != 1:
@@ -186,6 +217,7 @@ class UartAxiClient:
             raise RuntimeError(f"UART write NAK (0x{ack[0]:02X}) at 0x{addr:03X}")
 
     def read_csr(self, addr: int) -> int:
+        addr += self.base
         self.transport.write(encode_read_frame(addr))
         resp = self.transport.read(5)
         if len(resp) != 5:
@@ -197,6 +229,7 @@ class UartAxiClient:
     def batch_ops(self, ops: Sequence[Tuple[str, int, int]], chunk_size: int = 30) -> List[int]:
         """Pipeline UART-AXI write ('W', addr, val) and read ('R', addr, 0) frames to amortize USB latency."""
         results: List[int] = []
+        ops = [(kind, addr + self.base, val) for kind, addr, val in ops]
         for start in range(0, len(ops), chunk_size):
             chunk = ops[start : start + chunk_size]
             tx = bytearray()
@@ -308,44 +341,67 @@ class UartAxiClient:
 
 
 class MockSerialTransport:
-    """In-memory behavioral model of uart_axi_bridge + mcsa_csr_hpm + burst_gen."""
+    """In-memory behavioral model of uart_axi_bridge + NUM_CTX x (mcsa_csr_hpm + burst_gen) banks.
 
-    def __init__(self) -> None:
+    CSR bank c answers at 0x0000 + CTX_STRIDE*c (like mcsa_nexys_top's NUM_CTX >= 2 decode);
+    0x1xAC returns the host MMIO HW_CFG word. Any other address NAKs.
+    """
+
+    def __init__(self, num_ctx: int = 2) -> None:
+        self.num_ctx = num_ctx
         self._rx_buf = bytearray()
         self._tx_buf = bytearray()
-        self.regs: Dict[int, int] = {
-            CSR_CTRL: 0,
-            CSR_JOB_CFG: 0,
-            CSR_STATUS: 0,
-            CSR_BURST_CNT: 10000,
-            CSR_BURST_DONE_CNT: 0,
-            CSR_BURST_VALID_CNT: 0,
-        }
-        self.hpm = {
-            "total": 0,
-            "ntt": 0,
-            "pwm": 0,
-            "spec": 0,
-        }
-        self._hi_shadow: Dict[int, int] = {}
+        self.banks = [self._new_bank() for _ in range(num_ctx)]
+        # Context-0 views (single-context API kept for callers/tests)
+        self.regs = self.banks[0]["regs"]
+        self.hpm = self.banks[0]["hpm"]
 
-    def _exec_job_burst(self, n_jobs: int) -> None:
-        cfg = self.regs[CSR_JOB_CFG]
+    @staticmethod
+    def _new_bank() -> Dict[str, Dict[int, int]]:
+        return {
+            "regs": {
+                CSR_CTRL: 0,
+                CSR_JOB_CFG: 0,
+                CSR_STATUS: 0,
+                CSR_BURST_CNT: 10000,
+                CSR_BURST_DONE_CNT: 0,
+                CSR_BURST_VALID_CNT: 0,
+            },
+            "hpm": {"total": 0, "ntt": 0, "pwm": 0, "spec": 0},
+            "hi": {},
+        }
+
+    def _decode(self, addr: int) -> Tuple[Optional[Dict[str, Dict[int, int]]], int]:
+        bank = (addr >> 8) & 0xF
+        if addr < 0x1000 and bank < self.num_ctx:
+            return self.banks[bank], addr & 0xFF
+        return (self.banks[0], addr) if addr < 0x1000 else (None, addr)
+
+    @staticmethod
+    def _clear_hpm(bank: Dict[str, Dict[int, int]]) -> None:
+        for k in bank["hpm"]:
+            bank["hpm"][k] = 0
+
+    @staticmethod
+    def _exec_job_burst(bank: Dict[str, Dict[int, int]], n_jobs: int) -> None:
+        regs = bank["regs"]
+        hpm = bank["hpm"]
+        cfg = regs[CSR_JOB_CFG]
         op = cfg & 0x3
         lvl = (cfg >> 2) & 0x3
         cyc_per_job = 8
         for _ in range(n_jobs):
-            self.hpm["total"] += cyc_per_job
-            self.hpm["ntt"] += 6
-            self.hpm["pwm"] += 6
+            hpm["total"] += cyc_per_job
+            hpm["ntt"] += 6
+            hpm["pwm"] += 6
             if op == 1:
-                self.hpm["spec"] += 1
-        self.regs[CSR_BURST_DONE_CNT] = n_jobs
+                hpm["spec"] += 1
+        regs[CSR_BURST_DONE_CNT] = n_jobs
         verify_valid = 1 if op == 2 else 0
-        self.regs[CSR_BURST_VALID_CNT] = n_jobs if verify_valid else 0
+        regs[CSR_BURST_VALID_CNT] = n_jobs if verify_valid else 0
         cache_hit = 1 if ((cfg >> 4) & 0x3) else 0
         kappa = lvl + 1
-        self.regs[CSR_STATUS] = (
+        regs[CSR_STATUS] = (
             (0 << 0)
             | (1 << 1)
             | (verify_valid << 2)
@@ -362,21 +418,27 @@ class MockSerialTransport:
                     break
                 _, addr, val = struct.unpack("<BHI", bytes(self._rx_buf[:7]))
                 del self._rx_buf[:7]
-                if addr == CSR_CTRL:
+                bank, off = self._decode(addr)
+                if bank is None:
+                    self._tx_buf.append(RESP_NAK)
+                elif off == CSR_CTRL:
+                    regs = bank["regs"]
                     if val & CTRL_SOFT_RST:
-                        self.regs[CSR_STATUS] = 0
-                        self.regs[CSR_BURST_DONE_CNT] = 0
-                        self.regs[CSR_BURST_VALID_CNT] = 0
-                        self.hpm = {"total": 0, "ntt": 0, "pwm": 0, "spec": 0}
+                        # CTRL[1] from any bank resets every context (shared engines)
+                        for b in self.banks:
+                            b["regs"][CSR_STATUS] = 0
+                            b["regs"][CSR_BURST_DONE_CNT] = 0
+                            b["regs"][CSR_BURST_VALID_CNT] = 0
+                            self._clear_hpm(b)
                     if val & CTRL_HPM_CLR:
-                        self.hpm = {"total": 0, "ntt": 0, "pwm": 0, "spec": 0}
-                    self.regs[CSR_CTRL] = val & CTRL_BURST_EN
+                        self._clear_hpm(bank)
+                    regs[CSR_CTRL] = val & CTRL_BURST_EN
                     if val & CTRL_START:
-                        n_jobs = self.regs[CSR_BURST_CNT] if (val & CTRL_BURST_EN) else 1
-                        self._exec_job_burst(n_jobs)
+                        n_jobs = regs[CSR_BURST_CNT] if (val & CTRL_BURST_EN) else 1
+                        self._exec_job_burst(bank, n_jobs)
                     self._tx_buf.append(RESP_ACK)
-                elif addr in (CSR_JOB_CFG, CSR_BURST_CNT):
-                    self.regs[addr] = val & (0x3F if addr == CSR_JOB_CFG else 0xFFFFFFFF)
+                elif off in (CSR_JOB_CFG, CSR_BURST_CNT):
+                    bank["regs"][off] = val & (0x3F if off == CSR_JOB_CFG else 0xFFFFFFFF)
                     self._tx_buf.append(RESP_ACK)
                 else:
                     self._tx_buf.append(RESP_NAK)
@@ -397,16 +459,24 @@ class MockSerialTransport:
                     CSR_HPM_PWM_HI: CSR_HPM_PWM_LO,
                     CSR_HPM_SPEC_HI: CSR_HPM_SPEC_LO,
                 }
-                if addr in self.regs:
+                bank, off = self._decode(addr)
+                if bank is None:
+                    if (addr & 0xF0FF) == MMIO_HW_CFG:
+                        self._tx_buf.append(RESP_ACK)
+                        self._tx_buf.extend(struct.pack("<I", (HW_CFG_MAGIC << 16) | (0x02 << 8) | self.num_ctx))
+                    else:
+                        self._tx_buf.append(RESP_NAK)
+                        self._tx_buf.extend(struct.pack("<I", 0xDEADBEEF))
+                elif off in bank["regs"]:
                     self._tx_buf.append(RESP_ACK)
-                    self._tx_buf.extend(struct.pack("<I", self.regs[addr]))
-                elif addr in hpm_lo_map:
-                    val64 = self.hpm[hpm_lo_map[addr]]
-                    self._hi_shadow[addr] = (val64 >> 32) & 0xFFFFFFFF
+                    self._tx_buf.extend(struct.pack("<I", bank["regs"][off]))
+                elif off in hpm_lo_map:
+                    val64 = bank["hpm"][hpm_lo_map[off]]
+                    bank["hi"][off] = (val64 >> 32) & 0xFFFFFFFF
                     self._tx_buf.append(RESP_ACK)
                     self._tx_buf.extend(struct.pack("<I", val64 & 0xFFFFFFFF))
-                elif addr in hpm_hi_map:
-                    val32 = self._hi_shadow.get(hpm_hi_map[addr], 0)
+                elif off in hpm_hi_map:
+                    val32 = bank["hi"].get(hpm_hi_map[off], 0)
                     self._tx_buf.append(RESP_ACK)
                     self._tx_buf.extend(struct.pack("<I", val32))
                 else:
@@ -507,9 +577,29 @@ def run_self_test() -> int:
     assert vec["final_kappa"] == (MODE2_SIGN_ATTEMPTS - 1) * vec["params"].l == 20
     assert ref.verify_internal(vec["pk"], vec["mu"], vec["sig"], vec["params"])
 
+    # 6. NUM_CTX >= 2 context banking (S2_12): HW_CFG, per-context CSR bank offsets,
+    #    bank isolation, concurrent burst launch, any-bank soft reset
+    assert read_num_ctx(client) == 2
+    assert read_num_ctx(UartAxiClient(MockSerialTransport(num_ctx=1))) == 1
+    c1 = client.for_ctx(1)
+    assert c1.base == CTX_STRIDE and encode_write_frame(CSR_BURST_CNT + c1.base, 7) == b"W\x10\x01\x07\x00\x00\x00"
+    _arm_burst(c1, "verify", 1234)
+    _arm_burst(client, "sign", 4321)
+    _fire_bursts([c1, client])
+    sts, _ = _wait_all_done([c1, client], timeout_s=1.0)
+    r_c1, r_c0 = _burst_counts(c1), _burst_counts(client)
+    assert r_c1["burst_done_cnt"] == 1234 and r_c1["burst_valid_cnt"] == 1234 and sts[0].verify_valid
+    assert r_c0["burst_done_cnt"] == 4321 and r_c0["burst_valid_cnt"] == 0 and not sts[1].verify_valid
+    assert r_c0["spec_hits"] == 4321 and r_c1["spec_hits"] == 0
+    c1.soft_reset()  # CTRL[1] in any bank resets every context
+    assert client.read_csr(CSR_BURST_DONE_CNT) == 0 and c1.read_csr(CSR_BURST_DONE_CNT) == 0
+    sv_path = REPO_ROOT / "golden" / "vectors" / "acvp" / "ML-DSA-sigVer-FIPS204.json"
+    vv = select_sigver_vector(json.loads(sv_path.read_text(encoding="utf-8")))
+
     print(
         "host/demo_cli.py --self-test: PASS (Mode 1 + Mode 2 10k-job Sign/Verify burst + "
-        f"BURST_VALID_CNT + 64b HPM; Mode-2 Sign ref tcId={vec['tcId']} kappa={vec['final_kappa']})"
+        f"BURST_VALID_CNT + 64b HPM; Mode-2 Sign ref tcId={vec['tcId']} kappa={vec['final_kappa']}; "
+        f"NUM_CTX=2 CSR banking + dual-ctx SigVer ref tcId={vv['tcId']})"
     )
     return 0
 
@@ -951,6 +1041,264 @@ def run_mode2_bursts(drv: "McsaBoardDriver", sg_data: Dict[str, object], count: 
     return out
 
 
+def read_num_ctx(client: UartAxiClient) -> int:
+    """NUM_CTX of the programmed bitstream from host MMIO HW_CFG (0x10AC).
+
+    Pre-S2_12 bitstreams leave 0x10AC unmapped (SLVERR -> UART NAK): single context.
+    """
+    try:
+        word = client.for_ctx(0).read_csr(MMIO_HW_CFG)
+    except RuntimeError:
+        return 1
+    if (word >> 16) != HW_CFG_MAGIC:
+        return 1
+    return max(1, word & 0xFF)
+
+
+def select_sigver_vector(sv_data: Dict[str, object], lvl: int = MODE2_LVL) -> Dict[str, object]:
+    """First passing external/pure NIST ACVP SigVer vector of ML-DSA-<lvl> (golden-model cross-checked).
+
+    Its Verify needs the full host flow: tr = H(pk) on the host Keccak-1 port (HASH_TR) and
+    mu = H(tr || M') hashed by Keccak-0 Mu-Gen from the AXI-Stream ctx || msg payload.
+    """
+    p = ref.get_params(f"ML-DSA-{lvl}")
+    for g in sv_data["testGroups"]:  # type: ignore[index]
+        if g["parameterSet"] != p.name or g["signatureInterface"] != "external" or g.get("preHash") != "pure":
+            continue
+        for tc in g["tests"]:
+            if not tc["testPassed"]:
+                continue
+            pk = bytes.fromhex(tc["pk"])
+            sig = bytes.fromhex(tc["signature"])
+            msg = bytes.fromhex(tc["message"])
+            ctx = bytes.fromhex(tc.get("context", ""))
+            if not ref.verify(pk, msg, sig, p, ctx=ctx):
+                raise RuntimeError(f"Golden model rejects passing ACVP SigVer tcId={tc['tcId']}")
+            return {"tcId": tc["tcId"], "tgId": g["tgId"], "params": p, "pk": pk, "sig": sig, "msg": msg, "ctx": ctx}
+    raise RuntimeError(f"No passing external/pure {p.name} ACVP SigVer vector")
+
+
+def _arm_burst(cl: UartAxiClient, op: str, count: int) -> None:
+    """Configure one context's Mode-2 burst (HPM clear, JOB_CFG, BURST_CNT) without starting it."""
+    cl.clear_hpm()
+    cl.write_csr(CSR_JOB_CFG, pack_job_cfg(op, MODE2_LVL, ext_mu=True))
+    cl.write_csr(CSR_BURST_CNT, count)
+
+
+def _fire_bursts(clients: Sequence[UartAxiClient]) -> None:
+    """START every armed context burst back to back in one pipelined UART batch."""
+    clients[0].for_ctx(0).batch_ops([("W", CSR_CTRL + cl.base, CTRL_BURST_EN | CTRL_START) for cl in clients])
+
+
+def _status_all(clients: Sequence[UartAxiClient]) -> List[StatusReg]:
+    words = clients[0].for_ctx(0).batch_ops([("R", CSR_STATUS + cl.base, 0) for cl in clients])
+    return [StatusReg.from_word(w) for w in words]
+
+
+def _wait_all_done(clients: Sequence[UartAxiClient], timeout_s: float) -> Tuple[List[StatusReg], int]:
+    """Poll every context's STATUS until all are done.
+
+    Returns the final per-context status and the number of polls that observed every
+    context busy at the same time (direct on-chip evidence of concurrent execution).
+    """
+    deadline = time.monotonic() + timeout_s
+    all_busy = 0
+    while True:
+        sts = _status_all(clients)
+        if all(st.busy for st in sts):
+            all_busy += 1
+        if all((not st.busy) and st.done for st in sts):
+            return sts, all_busy
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"Dual-context bursts timed out: {sts}")
+        time.sleep(0.002)
+
+
+def _burst_counts(cl: UartAxiClient) -> Dict[str, object]:
+    done_cnt = cl.read_csr(CSR_BURST_DONE_CNT)
+    valid_cnt = cl.read_csr(CSR_BURST_VALID_CNT)
+    hpm = cl.read_hpm()
+    return {"burst_done_cnt": done_cnt, "burst_valid_cnt": valid_cnt, **hpm,
+            "mean_job_us": (hpm["elapsed_us"] / done_cnt) if done_cnt else 0.0}
+
+
+def _check_sign_burst(drv: "McsaBoardDriver", st: StatusReg, res: Dict[str, object], count: int,
+                      vec: Dict[str, object], label: str) -> None:
+    """Sign burst on drv's context: job count, final kappa, Warm-A hit and NIST ACVP bit-exact
+    signature (c_tilde / z of the last job + HINT_PACK of jobs #1/#2 from this context's FIFO)."""
+    p: ref.MLDSAParams = vec["params"]  # type: ignore[assignment]
+    assert res["burst_done_cnt"] == count, f"{label}: Sign burst done {res['burst_done_cnt']} != {count}"
+    assert res["burst_valid_cnt"] == 0, f"{label}: Sign burst must not count verify_valid"
+    assert st.final_kappa == vec["final_kappa"], f"{label}: Sign final kappa={st.final_kappa}, expected {vec['final_kappa']}"
+    assert st.cache_hit, f"{label}: Sign burst expected Warm-A cache hit"
+    beats = drv.drain_hint_fifo()
+    hint_words = (p.omega + p.k + 7) // 8
+    assert len(beats) >= 2 * hint_words, f"{label}: context hint FIFO holds {len(beats)} beats, need {2 * hint_words}"
+    assert beats[:hint_words] == beats[hint_words : 2 * hint_words], f"{label}: burst jobs #1/#2 hints differ"
+    drv.last_hint_beats = beats[:hint_words]
+    assert drv.pack_sig(p) == vec["sig"], f"{label}: Sign burst signature mismatch vs NIST ACVP"
+
+
+def _check_verify_burst(drv: "McsaBoardDriver", st: StatusReg, res: Dict[str, object], count: int,
+                        expect_valid: bool, label: str) -> None:
+    assert res["burst_done_cnt"] == count, f"{label}: Verify burst done {res['burst_done_cnt']} != {count}"
+    want = count if expect_valid else 0
+    assert res["burst_valid_cnt"] == want, f"{label}: verify_valid {res['burst_valid_cnt']}/{count}, expected {want}"
+    assert bool(st.verify_valid) is expect_valid, f"{label}: final verify_valid={st.verify_valid}"
+    # Verify / HINT_UNPACK emit no HINT_PACK beats: any beat here leaked from the other context's Sign
+    leaked = drv.drain_hint_fifo()
+    assert not leaked, f"{label}: {len(leaked)} HINT_PACK beats routed to the Verify context's FIFO"
+
+
+def _load_sign_ctx(drv: "McsaBoardDriver", vec: Dict[str, object], label: str) -> int:
+    """Load the Mode-2 Sign vector on drv's context and run cold + warm Mode-1 reference jobs."""
+    p: ref.MLDSAParams = vec["params"]  # type: ignore[assignment]
+    assert drv.unpack_sk(vec["sk"], p, strict=1), f"{label}: sk unpack failed"  # type: ignore[arg-type]
+    drv.stream_mu_gen(vec["mu"], ext_mu_mode=1)  # type: ignore[arg-type]
+    ref_cyc = 0
+    for warm_pass in (False, True):
+        st, hpm = drv.run_job("sign", MODE2_LVL, hedged=False, ext_mu=True)
+        assert st.final_kappa == vec["final_kappa"], f"{label}: Mode-1 Sign kappa={st.final_kappa}"
+        assert drv.pack_sig(p) == vec["sig"], f"{label}: Mode-1 Sign signature mismatch vs NIST ACVP"
+        if warm_pass:
+            assert st.cache_hit, f"{label}: Mode-1 Sign expected Warm-A cache hit"
+        ref_cyc = int(hpm["total_cyc"])
+    return ref_cyc
+
+
+def _prep_verify_ctx(drv: "McsaBoardDriver", vv: Dict[str, object], label: str) -> None:
+    """Full host-side Verify preparation on drv's context: packer pk/sig unpack, HASH_TR
+    (host Keccak-1), HINT_UNPACK (host Aux), Mu-Gen of ctx || msg (Keccak-0 AXI-Stream)."""
+    p: ref.MLDSAParams = vv["params"]  # type: ignore[assignment]
+    assert drv.unpack_pk_and_sig_for_verify(vv["pk"], vv["sig"], p, compute_tr=True), f"{label}: pk/sig unpack failed"  # type: ignore[arg-type]
+    ctx: bytes = vv["ctx"]  # type: ignore[assignment]
+    drv.stream_mu_gen(ctx + vv["msg"], ext_mu_mode=0, ctx_len=len(ctx))  # type: ignore[operator]
+
+
+def run_dual_ctx_concurrent(drvs: Sequence["McsaBoardDriver"], kg_data: Dict[str, object],
+                            sg_data: Dict[str, object], sv_data: Dict[str, object]) -> Dict[str, object]:
+    """NUM_CTX >= 2 silicon check (S2_12, Action Plan Rank 4.3): concurrent dual-context
+    Sign + KeyGen / Verify / Mu-Gen on the shared engines, bit-exact vs NIST ACVP.
+
+    Phase A: context 0 runs a long Mode-2 Sign burst while the host drives context 1 through
+             ACVP KeyGen (pk/sk bit-exact), the full Verify preparation (packer, HASH_TR,
+             HINT_UNPACK, Mu-Gen of ctx || msg) and a Mode-2 Verify burst.
+    Phase B: roles swapped (context 1 signs, context 0 verifies), both bursts launched in one
+             UART batch; the concurrent makespan must beat the serialized solo sum.
+    Phase C: tampered-c_tilde Verify burst on context 0 concurrent with a context-1 Sign burst
+             (0 valid; the Sign stays bit-exact).
+    """
+    d0, d1 = drvs[0], drvs[1]
+    c0, c1 = d0.client, d1.client
+    sv = select_mode2_sign_vector(sg_data)
+    vv = select_sigver_vector(sv_data)
+    p: ref.MLDSAParams = sv["params"]  # type: ignore[assignment]
+    out: Dict[str, object] = {"sign_vector_tcId": sv["tcId"], "verify_vector_tcId": vv["tcId"]}
+    skew_cyc = int(2 * 9 * 10 / 3_000_000 * CLK_FREQ_MHZ * 1e6)  # START-frame spacing bound (2 x 9 bytes)
+
+    kg_g = next(g for g in kg_data["testGroups"] if g["parameterSet"] == p.name)  # type: ignore[index]
+    kg_tc = kg_g["tests"][0]
+
+    # ---------------- Phase A ----------------
+    sign_ref0 = _load_sign_ctx(d0, sv, "ctx0")
+    c0.write_csr(MMIO_AUX_OUT_CTRL, 0x2)
+    c1.write_csr(MMIO_AUX_OUT_CTRL, 0x2)
+    _arm_burst(c0, "sign", DUAL_A_SIGN_JOBS)
+    _fire_bursts([c0])
+    t0 = time.monotonic()
+    # ctx1: ACVP KeyGen while ctx0 signs
+    d1.host_write_bytes(BANK_META, META_XI_POLY, bytes.fromhex(kg_tc["seed"]))
+    st_kg, hpm_kg = d1.run_job("keygen", MODE2_LVL)
+    assert d1.pack_pk(p) == bytes.fromhex(kg_tc["pk"]), "ctx1 concurrent KeyGen pk mismatch vs NIST ACVP"
+    assert d1.pack_sk(p) == bytes.fromhex(kg_tc["sk"]), "ctx1 concurrent KeyGen sk mismatch vs NIST ACVP"
+    st_kg_warm, _ = d1.run_job("keygen", MODE2_LVL)
+    assert st_kg_warm.cache_hit, "ctx1 warm KeyGen expected its own rho_tag cache hit"
+    # ctx1: Verify preparation (packer + HASH_TR + HINT_UNPACK + Mu-Gen) while ctx0 signs
+    _prep_verify_ctx(d1, vv, "ctx1")
+    t_prep = time.monotonic() - t0
+    st0 = StatusReg.from_word(c0.read_csr(CSR_STATUS))
+    assert st0.busy, (
+        f"ctx0 Sign burst ({DUAL_A_SIGN_JOBS} jobs) finished before ctx1 KeyGen/Verify prep ({t_prep:.2f} s): no overlap"
+    )
+    _arm_burst(c1, "verify", DUAL_A_VERIFY_JOBS)
+    _fire_bursts([c1])
+    sts, both_busy = _wait_all_done([c0, c1], timeout_s=120.0)
+    assert both_busy >= 1, "Phase A: never observed both contexts busy"
+    r0 = _burst_counts(c0)
+    r1 = _burst_counts(c1)
+    _check_verify_burst(d1, sts[1], r1, DUAL_A_VERIFY_JOBS, True, "Phase A ctx1")
+    _check_sign_burst(d0, sts[0], r0, DUAL_A_SIGN_JOBS, sv, "Phase A ctx0")
+    print(
+        f"[DUAL A] ctx0 {DUAL_A_SIGN_JOBS:,}x {p.name} SIGN burst (tcId={sv['tcId']}) || ctx1 ACVP KeyGen "
+        f"(tcId={kg_tc['tcId']}, {hpm_kg['total_cyc']} cyc) + Verify prep [packer, HASH_TR, HINT_UNPACK, Mu-Gen] "
+        f"({t_prep:.2f} s, ctx0 busy) + {DUAL_A_VERIFY_JOBS:,}x VERIFY burst (SigVer tcId={vv['tcId']}): "
+        f"ctx0 sig bit-exact, {r0['mean_job_us']:.2f} us/job; ctx1 verify_valid={r1['burst_valid_cnt']:,}/{DUAL_A_VERIFY_JOBS:,}, "
+        f"{r1['mean_job_us']:.2f} us/job; both-busy polls={both_busy} (PASS)"
+    )
+    out["phase_a"] = {"ctx0_sign": r0, "ctx1_verify": r1, "ctx1_keygen_cyc": hpm_kg["total_cyc"],
+                      "ctx1_prep_s": t_prep, "both_busy_polls": both_busy, "ctx0_solo_sign_cyc": sign_ref0}
+
+    # ---------------- Phase B ----------------
+    sign_ref1 = _load_sign_ctx(d1, sv, "ctx1")
+    _prep_verify_ctx(d0, vv, "ctx0")
+    verify_ref0 = 0
+    for warm_pass in (False, True):
+        st, hpm = d0.run_job("verify", MODE2_LVL, hedged=False, ext_mu=True)
+        assert st.verify_valid, "ctx0 Mode-1 Verify of the ACVP SigVer vector returned verify_valid=0"
+        if warm_pass:
+            assert st.cache_hit, "ctx0 Mode-1 Verify expected Warm-A cache hit"
+        verify_ref0 = int(hpm["total_cyc"])
+    c0.write_csr(MMIO_AUX_OUT_CTRL, 0x2)
+    c1.write_csr(MMIO_AUX_OUT_CTRL, 0x2)
+    _arm_burst(c1, "sign", DUAL_B_SIGN_JOBS)
+    _arm_burst(c0, "verify", DUAL_B_VERIFY_JOBS)
+    _fire_bursts([c1, c0])
+    sts, both_busy = _wait_all_done([c1, c0], timeout_s=120.0)
+    assert both_busy >= 1, "Phase B: never observed both contexts busy"
+    r1 = _burst_counts(c1)
+    r0 = _burst_counts(c0)
+    _check_verify_burst(d0, sts[1], r0, DUAL_B_VERIFY_JOBS, True, "Phase B ctx0")
+    _check_sign_burst(d1, sts[0], r1, DUAL_B_SIGN_JOBS, sv, "Phase B ctx1")
+    makespan = max(int(r1["total_cyc"]), int(r0["total_cyc"])) + skew_cyc
+    serial = DUAL_B_SIGN_JOBS * sign_ref1 + DUAL_B_VERIFY_JOBS * verify_ref0
+    assert makespan < serial, (
+        f"Phase B: concurrent makespan {makespan:,} cyc not below serialized solo sum {serial:,} cyc"
+    )
+    agg_ops = (DUAL_B_SIGN_JOBS + DUAL_B_VERIFY_JOBS) / (makespan / (CLK_FREQ_MHZ * 1e6))
+    print(
+        f"[DUAL B] ctx1 {DUAL_B_SIGN_JOBS:,}x SIGN || ctx0 {DUAL_B_VERIFY_JOBS:,}x VERIFY (same-batch launch): "
+        f"ctx1 sig bit-exact, {r1['mean_job_us']:.2f} us/job (solo {sign_ref1 / CLK_FREQ_MHZ:.2f}); "
+        f"ctx0 verify_valid={r0['burst_valid_cnt']:,}/{DUAL_B_VERIFY_JOBS:,}, {r0['mean_job_us']:.2f} us/job "
+        f"(solo {verify_ref0 / CLK_FREQ_MHZ:.2f}); makespan<={makespan / CLK_FREQ_MHZ / 1e3:.2f} ms vs serialized "
+        f"{serial / CLK_FREQ_MHZ / 1e3:.2f} ms (x{serial / makespan:.3f}), {agg_ops:,.0f} ops/s aggregate (PASS)"
+    )
+    out["phase_b"] = {"ctx1_sign": r1, "ctx0_verify": r0, "ctx1_solo_sign_cyc": sign_ref1,
+                      "ctx0_solo_verify_cyc": verify_ref0, "makespan_cyc_upper": makespan,
+                      "serialized_cyc": serial, "speedup": serial / makespan, "aggregate_ops_per_s": agg_ops,
+                      "both_busy_polls": both_busy}
+
+    # ---------------- Phase C ----------------
+    bad_ctilde = bytearray(vv["sig"][: p.c_tilde_bytes])  # type: ignore[index]
+    bad_ctilde[0] ^= 0x01
+    d0.host_write_bytes(BANK_META, META_CTILDE_POLY, bytes(bad_ctilde))
+    c0.write_csr(MMIO_AUX_OUT_CTRL, 0x2)
+    c1.write_csr(MMIO_AUX_OUT_CTRL, 0x2)
+    _arm_burst(c1, "sign", DUAL_C_SIGN_JOBS)
+    _arm_burst(c0, "verify", DUAL_C_NEG_JOBS)
+    _fire_bursts([c1, c0])
+    sts, both_busy = _wait_all_done([c1, c0], timeout_s=60.0)
+    r1 = _burst_counts(c1)
+    r0 = _burst_counts(c0)
+    _check_verify_burst(d0, sts[1], r0, DUAL_C_NEG_JOBS, False, "Phase C ctx0")
+    _check_sign_burst(d1, sts[0], r1, DUAL_C_SIGN_JOBS, sv, "Phase C ctx1")
+    print(
+        f"[DUAL C] ctx0 {DUAL_C_NEG_JOBS}x tampered-c_tilde VERIFY || ctx1 {DUAL_C_SIGN_JOBS}x SIGN: "
+        f"verify_valid=0/{DUAL_C_NEG_JOBS}, ctx1 sig bit-exact, both-busy polls={both_busy} (PASS)"
+    )
+    out["phase_c"] = {"ctx1_sign": r1, "ctx0_verify_neg": r0, "both_busy_polls": both_busy}
+    return out
+
+
 def run_live_board(port: str, baud: int, json_out: Optional[str] = None) -> int:
     """Run live Mode-1 NIST ACVP checks + Mode-2 10,000-job Burst Generator HPM on Nexys A7-100T."""
     acvp_dir = REPO_ROOT / "golden" / "vectors" / "acvp"
@@ -959,9 +1307,10 @@ def run_live_board(port: str, baud: int, json_out: Optional[str] = None) -> int:
         client = UartAxiClient(ser)
         drv = McsaBoardDriver(client)
         drv.reset_and_check()
-        print(f"[LIVE] Connected to Nexys A7-100T on {port} @ {baud:,} bps (150 MHz clk_sys)")
+        num_ctx = read_num_ctx(client)
+        print(f"[LIVE] Connected to Nexys A7-100T on {port} @ {baud:,} bps (150 MHz clk_sys, NUM_CTX={num_ctx})")
 
-        telemetry: Dict[str, object] = {"port": port, "baud": baud, "mode1_acvp": {}, "mode2_burst": {}}
+        telemetry: Dict[str, object] = {"port": port, "baud": baud, "num_ctx": num_ctx, "mode1_acvp": {}, "mode2_burst": {}}
 
         # --- Mode 1: NIST ACVP KeyGen (-44, -65, -87) + Warm-A cache hit ---
         kg_data = json.loads((acvp_dir / "ML-DSA-keyGen-FIPS204.json").read_text(encoding="utf-8"))
@@ -1045,10 +1394,20 @@ def run_live_board(port: str, baud: int, json_out: Optional[str] = None) -> int:
         # --- Mode 2: 10,000-Job Hardware Burst Generator (Sign & Verify ML-DSA-65) ---
         telemetry["mode2_burst"] = run_mode2_bursts(drv, sg_data)
 
+        # --- NUM_CTX >= 2: concurrent dual-context Sign + KeyGen / Verify / Mu-Gen ---
+        dual_note = ""
+        if num_ctx >= 2:
+            drvs = [drv, McsaBoardDriver(client.for_ctx(1))]
+            telemetry["dual_ctx"] = run_dual_ctx_concurrent(drvs, kg_data, sg_data, sv_data)
+            dual_note = " + NUM_CTX=2 concurrent dual-context Sign || KeyGen/Verify/Mu-Gen bit-exact"
+        else:
+            print("[DUAL] Single-context bitstream (HW_CFG NUM_CTX=1): dual-context phase skipped")
+
         if json_out:
             Path(json_out).write_text(json.dumps(telemetry, indent=2), encoding="utf-8")
             print(f"[LIVE] Telemetry saved to {json_out}")
-        print("host/demo_cli.py --live-board: PASS (Mode-1 ACVP + Mode-2 10k-job 5-attempt Sign / 10k-valid Verify Burst HPM)")
+        print("host/demo_cli.py --live-board: PASS (Mode-1 ACVP + Mode-2 10k-job 5-attempt Sign / 10k-valid Verify Burst HPM"
+              f"{dual_note})")
         return 0
     finally:
         ser.close()

@@ -51,6 +51,7 @@ module rej_ntt_poly #(
   output logic [3:0]          mem_slice_vld,
   output logic                nxt_mem_req_valid,
   output logic [3:0]          nxt_mem_slice_vld,
+  output logic [CTX_W-1:0]    nxt_mem_ctx_id,   // ctx_id_q next-state (S2_12)
 
   // Shared Keccak-0 Sponge Interface
   output logic                sp_start,
@@ -234,6 +235,7 @@ module rej_ntt_poly #(
   assign mem_slice_vld     = req_slice_vld_q;
   assign nxt_mem_req_valid = nxt_req_vld;
   assign nxt_mem_slice_vld = nxt_req_slice_vld;
+  assign nxt_mem_ctx_id    = ((state_q == RN_IDLE) && cmd_valid) ? cmd_ctx_id : ctx_id_q;
   assign mem_we        = req_we_q;
   assign mem_ctx_id    = ctx_id_q;
   assign mem_bank_id   = req_bank_q;

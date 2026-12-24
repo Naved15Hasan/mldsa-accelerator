@@ -78,3 +78,7 @@
 - [2026-12-24T01:55:29Z] PASS S2_10_P3_VIVADO_SILICON (gate `make gate_s2_10_p3_silicon`, rc=0, worker 2h02m, gate 12m59s)
 - [2026-12-24T02:06:19Z] RECHECK S2_04_P2_BENCH_CI: full `make gate_s2_04_p2_bench` PASS at 2355565 (t01-t14 incl. unmodified t13 soak, self-test, live-board Sign 197.96us / Verify 26.70us 10000/10000). Waiver resolved; STATE flip to completed pending queue idle.
 - [2026-12-24T02:42:42Z] PASS S2_11_P4_NUMCTX2_CORE (gate `make gate_s2_11_ctx2_core`, rc=0, worker 43m15s, gate 3m37s)
+- [2026-12-24T02:52:15Z] QUOTA_WAIT S2_12_P4_NUMCTX2_SILICON (1800s, retries preserved)
+- [2026-12-24T03:22:18Z] QUOTA_WAIT S2_12_P4_NUMCTX2_SILICON (1800s, retries preserved)
+- [2026-12-24T04:06:23Z] NOTE S2_12 (supervisor RCA): unpadded NUM_CTX=2 post-route WNS -0.772 / TNS -370.8 (2,091 eps), 82% route delay. Family A: seq->engine_arbiter(comb RR)->engine cfg (worst, 9 LUT) => register arbiter engine-side cmd + done routing. Family B: engine/host ctx_id demux -> slice BRAM pins (bulk TNS) => source-side one-hot slice select + reg duplication, host pipe reg, per-slice Pblocks; keep 2-cycle BRAM latency. Full analysis: docs/s2_12_numctx2_timing_rca.md
+- [2026-12-24T06:50:50Z] PASS S2_12_P4_NUMCTX2_SILICON (gate `make gate_s2_12_ctx2_silicon`, rc=0, worker 2h46m, gate 14m14s)

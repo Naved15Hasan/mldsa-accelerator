@@ -4,11 +4,24 @@
 // Description : Digilent Nexys A7-100T Top-Level (100 MHz -> 150 MHz clk_sys,
 //               3 Mbps UART-AXI, CSR/HPM, Burst Gen, Host MMIO, and full
 //               integrated mcsa_core).
+//               S2_12 (Action Plan Rank 4.3) NUM_CTX >= 2 bring-up:
+//                 - One mcsa_csr_hpm + burst_gen bank per context: context c's
+//                   CSR/HPM map sits at 0x0000 + 0x100*c (bank 0 also absorbs
+//                   every other non-MMIO address, so unmapped CSR accesses
+//                   still SLVERR exactly as with NUM_CTX=1).
+//                 - Host MMIO context window at 0x1000 + 0x100*c selects the
+//                   ctx_id of every host memory / Mu-Gen / packer / aux / K1
+//                   command (see mcsa_host_mmio.sv).
+//                 - CTRL[1] soft_reset in any bank resets every context (the
+//                   datapath engines are shared, so a per-context engine
+//                   squash would strand the other context's in-flight ops).
+//               vivado/build_bitstream.tcl builds NUM_CTX=2 (MCSA_NUM_CTX env).
 // =============================================================================
 
 module mcsa_nexys_top #(
   parameter int CLK_FREQ_HZ = 150_000_000,
-  parameter int BAUD_RATE   = 3_000_000
+  parameter int BAUD_RATE   = 3_000_000,
+  parameter int NUM_CTX     = 1
 ) (
   input  logic       clk_100m,
   input  logic       rst_n,
@@ -18,6 +31,8 @@ module mcsa_nexys_top #(
 );
 
   import mcsa_pkg::*;
+
+  localparam int TOP_CTX_W = (NUM_CTX > 1) ? $clog2(NUM_CTX) : 1;
 
   logic clk_sys;
   logic sys_rst_n;
@@ -115,13 +130,15 @@ module mcsa_nexys_top #(
   logic [1:0]  axi_rresp;
   logic        axi_rvalid, axi_rready;
 
-  logic        csr_awvalid, csr_awready, csr_wvalid, csr_wready;
-  logic [1:0]  csr_bresp;
-  logic        csr_bvalid;
-  logic        csr_arvalid, csr_arready;
-  logic [31:0] csr_rdata;
-  logic [1:0]  csr_rresp;
-  logic        csr_rvalid;
+  // Per-context CSR/HPM bank AXI4-Lite slave ports
+  logic [NUM_CTX-1:0]    csr_awvalid, csr_awready, csr_wvalid, csr_wready;
+  logic [NUM_CTX*2-1:0]  csr_bresp;
+  logic [NUM_CTX-1:0]    csr_bvalid;
+  logic [NUM_CTX-1:0]    csr_arvalid, csr_arready;
+  logic [NUM_CTX*32-1:0] csr_rdata;
+  logic [NUM_CTX*2-1:0]  csr_rresp;
+  logic [NUM_CTX-1:0]    csr_rvalid;
+  logic [NUM_CTX*16-1:0] csr_awaddr, csr_araddr;
 
   logic        mmio_awvalid, mmio_awready, mmio_wvalid, mmio_wready;
   logic [1:0]  mmio_bresp;
@@ -134,21 +151,62 @@ module mcsa_nexys_top #(
   wire wr_sel_mmio = (axi_awaddr[15:12] == 4'h1);
   wire rd_sel_mmio = (axi_araddr[15:12] == 4'h1);
 
-  assign csr_awvalid  = axi_awvalid && !wr_sel_mmio;
-  assign mmio_awvalid = axi_awvalid &&  wr_sel_mmio;
-  assign csr_wvalid   = axi_wvalid  && !wr_sel_mmio;
-  assign mmio_wvalid  = axi_wvalid  &&  wr_sel_mmio;
-  assign axi_awready  = wr_sel_mmio ? mmio_awready : csr_awready;
-  assign axi_wready   = wr_sel_mmio ? mmio_wready  : csr_wready;
-  assign axi_bvalid   = csr_bvalid || mmio_bvalid;
-  assign axi_bresp    = mmio_bvalid ? mmio_bresp : csr_bresp;
+  // CSR bank of a non-MMIO address: 0x0c00..0x0cFF -> context c (c < NUM_CTX);
+  // everything else -> bank 0 (full-address decode there -> SLVERR as before).
+  function automatic int csr_bank(input logic [7:0] a_hi);
+    if (NUM_CTX <= 1) return 0;
+    if ((a_hi[7:4] == 4'h0) && (int'(a_hi[3:0]) < NUM_CTX)) return int'(a_hi[3:0]);
+    return 0;
+  endfunction
+  wire [3:0] wr_csr_bank = 4'(csr_bank(axi_awaddr[15:8]));
+  wire [3:0] rd_csr_bank = 4'(csr_bank(axi_araddr[15:8]));
 
-  assign csr_arvalid  = axi_arvalid && !rd_sel_mmio;
+  always_comb begin
+    axi_awready = mmio_awready;
+    axi_wready  = mmio_wready;
+    axi_arready = mmio_arready;
+    for (int c = 0; c < NUM_CTX; c++) begin
+      csr_awvalid[c] = axi_awvalid && !wr_sel_mmio && (int'(wr_csr_bank) == c);
+      csr_wvalid[c]  = axi_wvalid  && !wr_sel_mmio && (int'(wr_csr_bank) == c);
+      csr_arvalid[c] = axi_arvalid && !rd_sel_mmio && (int'(rd_csr_bank) == c);
+      // Bank c >= 1 sees its window rebased to 0x00xx; bank 0 keeps the full address
+      csr_awaddr[c*16 +: 16] = (c == 0) ? axi_awaddr : {axi_awaddr[15:12], 4'h0, axi_awaddr[7:0]};
+      csr_araddr[c*16 +: 16] = (c == 0) ? axi_araddr : {axi_araddr[15:12], 4'h0, axi_araddr[7:0]};
+      if (!wr_sel_mmio && (int'(wr_csr_bank) == c)) begin
+        axi_awready = csr_awready[c];
+        axi_wready  = csr_wready[c];
+      end
+      if (!rd_sel_mmio && (int'(rd_csr_bank) == c)) begin
+        axi_arready = csr_arready[c];
+      end
+    end
+  end
+
+  assign mmio_awvalid = axi_awvalid &&  wr_sel_mmio;
+  assign mmio_wvalid  = axi_wvalid  &&  wr_sel_mmio;
   assign mmio_arvalid = axi_arvalid &&  rd_sel_mmio;
-  assign axi_arready  = rd_sel_mmio ? mmio_arready : csr_arready;
-  assign axi_rvalid   = csr_rvalid || mmio_rvalid;
-  assign axi_rdata    = mmio_rvalid ? mmio_rdata : csr_rdata;
-  assign axi_rresp    = mmio_rvalid ? mmio_rresp : csr_rresp;
+
+  // Responses: the UART bridge has one transaction in flight, so at most one
+  // slave answers at a time.
+  always_comb begin
+    axi_bvalid = mmio_bvalid || (|csr_bvalid);
+    axi_bresp  = csr_bresp[1:0];
+    axi_rvalid = mmio_rvalid || (|csr_rvalid);
+    axi_rdata  = csr_rdata[31:0];
+    axi_rresp  = csr_rresp[1:0];
+    for (int c = NUM_CTX - 1; c >= 1; c--) begin
+      if (csr_bvalid[c]) axi_bresp = csr_bresp[c*2 +: 2];
+      if (csr_rvalid[c]) begin
+        axi_rdata = csr_rdata[c*32 +: 32];
+        axi_rresp = csr_rresp[c*2 +: 2];
+      end
+    end
+    if (mmio_bvalid) axi_bresp = mmio_bresp;
+    if (mmio_rvalid) begin
+      axi_rdata = mmio_rdata;
+      axi_rresp = mmio_rresp;
+    end
+  end
 
   uart_axi_bridge #(
     .CLK_FREQ_HZ (CLK_FREQ_HZ),
@@ -178,29 +236,29 @@ module mcsa_nexys_top #(
   );
 
   // ---------------------------------------------------------------------------
-  // CSR/HPM + Mode 2 Burst Generator
+  // Per-Context CSR/HPM + Mode 2 Burst Generator Banks
   // ---------------------------------------------------------------------------
-  logic        sys_busy;
-  logic        burst_mode_en;
-  logic        start_job_pulse;
-  logic        soft_reset_pulse;
-  logic [31:0] burst_cnt;
-  logic        sys_done_pulse;
-  logic [31:0] burst_done_cnt;
-  logic [31:0] burst_valid_cnt;
+  logic [NUM_CTX-1:0]    sys_busy;
+  logic [NUM_CTX-1:0]    burst_mode_en;
+  logic [NUM_CTX-1:0]    start_job_pulse;
+  logic [NUM_CTX-1:0]    soft_reset_pulse;
+  logic [NUM_CTX*32-1:0] burst_cnt;
+  logic [NUM_CTX-1:0]    sys_done_pulse;
+  logic [NUM_CTX*32-1:0] burst_done_cnt;
+  logic [NUM_CTX*32-1:0] burst_valid_cnt;
 
-  logic        core_job_valid;
-  logic        core_job_ready;
-  logic [1:0]  core_job_op;
-  logic [1:0]  core_job_lvl;
-  logic        core_job_hedged;
-  logic        core_job_ext_mu;
-  logic        core_job_done;
-  logic        core_verify_valid;
-  logic        core_cache_hit;
-  logic [15:0] core_final_kappa;
-  logic        core_spec_hit_pulse;
-  logic        core_rho_tag_valid;
+  logic [NUM_CTX-1:0]    core_job_valid;
+  logic [NUM_CTX-1:0]    core_job_ready;
+  logic [NUM_CTX*2-1:0]  core_job_op;
+  logic [NUM_CTX*2-1:0]  core_job_lvl;
+  logic [NUM_CTX-1:0]    core_job_hedged;
+  logic [NUM_CTX-1:0]    core_job_ext_mu;
+  logic [NUM_CTX-1:0]    core_job_done;
+  logic [NUM_CTX-1:0]    core_verify_valid;
+  logic [NUM_CTX-1:0]    core_cache_hit;
+  logic [NUM_CTX*16-1:0] core_final_kappa;
+  logic [NUM_CTX-1:0]    core_spec_hit_pulse;
+  logic [NUM_CTX-1:0]    core_rho_tag_valid;
   logic        core_ntt_busy;
   logic        core_pwm_busy;
   logic        core_k0_busy;
@@ -208,94 +266,102 @@ module mcsa_nexys_top #(
   logic        core_aux_busy;
   logic        core_packer_busy;
 
-  mcsa_csr_hpm u_csr_hpm (
-    .clk_sys          (clk_sys),
-    .rst_n            (rst_csr_n),
-    .s_axi_awaddr     (axi_awaddr),
-    .s_axi_awvalid    (csr_awvalid),
-    .s_axi_awready    (csr_awready),
-    .s_axi_wdata      (axi_wdata),
-    .s_axi_wstrb      (axi_wstrb),
-    .s_axi_wvalid     (csr_wvalid),
-    .s_axi_wready     (csr_wready),
-    .s_axi_bresp      (csr_bresp),
-    .s_axi_bvalid     (csr_bvalid),
-    .s_axi_bready     (axi_bready),
-    .s_axi_araddr     (axi_araddr),
-    .s_axi_arvalid    (csr_arvalid),
-    .s_axi_arready    (csr_arready),
-    .s_axi_rdata      (csr_rdata),
-    .s_axi_rresp      (csr_rresp),
-    .s_axi_rvalid     (csr_rvalid),
-    .s_axi_rready     (axi_rready),
-    .start_job_pulse  (start_job_pulse),
-    .soft_reset_pulse (soft_reset_pulse),
-    .burst_mode_en    (burst_mode_en),
-    .job_op           (core_job_op),
-    .job_lvl          (core_job_lvl),
-    .job_hedged       (core_job_hedged),
-    .job_ext_mu       (core_job_ext_mu),
-    .burst_cnt        (burst_cnt),
-    .sys_busy         (sys_busy),
-    .sys_done_pulse   (sys_done_pulse),
-    .verify_valid     (core_verify_valid),
-    .cache_hit        (core_cache_hit),
-    .final_kappa      (core_final_kappa),
-    .burst_done_cnt   (burst_done_cnt),
-    .burst_valid_cnt  (burst_valid_cnt),
-    .hpm_active       (sys_busy),
-    .ntt_busy         (core_ntt_busy),
-    .pwm_busy         (core_pwm_busy),
-    .spec_hit_pulse   (core_spec_hit_pulse)
-  );
+  // CTRL[1] from any bank resets every context (shared engines)
+  wire soft_reset_any = |soft_reset_pulse;
 
-  burst_gen u_burst_gen (
-    .clk_sys          (clk_sys),
-    .rst_n            (rst_burst_n),
-    .start_job_pulse  (start_job_pulse),
-    .soft_reset_pulse (soft_reset_pulse),
-    .burst_mode_en    (burst_mode_en),
-    .burst_cnt        (burst_cnt),
-    .sys_busy         (sys_busy),
-    .sys_done_pulse   (sys_done_pulse),
-    .burst_done_cnt   (burst_done_cnt),
-    .burst_valid_cnt  (burst_valid_cnt),
-    .core_job_valid   (core_job_valid),
-    .core_job_ready   (core_job_ready),
-    .core_job_done    (core_job_done),
-    .core_verify_valid(core_verify_valid)
-  );
+  genvar gb;
+  generate
+    for (gb = 0; gb < NUM_CTX; gb++) begin : gen_ctx_bank
+      mcsa_csr_hpm u_csr_hpm (
+        .clk_sys          (clk_sys),
+        .rst_n            (rst_csr_n),
+        .s_axi_awaddr     (csr_awaddr[gb*16 +: 16]),
+        .s_axi_awvalid    (csr_awvalid[gb]),
+        .s_axi_awready    (csr_awready[gb]),
+        .s_axi_wdata      (axi_wdata),
+        .s_axi_wstrb      (axi_wstrb),
+        .s_axi_wvalid     (csr_wvalid[gb]),
+        .s_axi_wready     (csr_wready[gb]),
+        .s_axi_bresp      (csr_bresp[gb*2 +: 2]),
+        .s_axi_bvalid     (csr_bvalid[gb]),
+        .s_axi_bready     (axi_bready),
+        .s_axi_araddr     (csr_araddr[gb*16 +: 16]),
+        .s_axi_arvalid    (csr_arvalid[gb]),
+        .s_axi_arready    (csr_arready[gb]),
+        .s_axi_rdata      (csr_rdata[gb*32 +: 32]),
+        .s_axi_rresp      (csr_rresp[gb*2 +: 2]),
+        .s_axi_rvalid     (csr_rvalid[gb]),
+        .s_axi_rready     (axi_rready),
+        .start_job_pulse  (start_job_pulse[gb]),
+        .soft_reset_pulse (soft_reset_pulse[gb]),
+        .burst_mode_en    (burst_mode_en[gb]),
+        .job_op           (core_job_op[gb*2 +: 2]),
+        .job_lvl          (core_job_lvl[gb*2 +: 2]),
+        .job_hedged       (core_job_hedged[gb]),
+        .job_ext_mu       (core_job_ext_mu[gb]),
+        .burst_cnt        (burst_cnt[gb*32 +: 32]),
+        .sys_busy         (sys_busy[gb]),
+        .sys_done_pulse   (sys_done_pulse[gb]),
+        .verify_valid     (core_verify_valid[gb]),
+        .cache_hit        (core_cache_hit[gb]),
+        .final_kappa      (core_final_kappa[gb*16 +: 16]),
+        .burst_done_cnt   (burst_done_cnt[gb*32 +: 32]),
+        .burst_valid_cnt  (burst_valid_cnt[gb*32 +: 32]),
+        .hpm_active       (sys_busy[gb]),
+        .ntt_busy         (core_ntt_busy),
+        .pwm_busy         (core_pwm_busy),
+        .spec_hit_pulse   (core_spec_hit_pulse[gb])
+      );
+
+      burst_gen u_burst_gen (
+        .clk_sys          (clk_sys),
+        .rst_n            (rst_burst_n),
+        .start_job_pulse  (start_job_pulse[gb]),
+        .soft_reset_pulse (soft_reset_any),
+        .burst_mode_en    (burst_mode_en[gb]),
+        .burst_cnt        (burst_cnt[gb*32 +: 32]),
+        .sys_busy         (sys_busy[gb]),
+        .sys_done_pulse   (sys_done_pulse[gb]),
+        .burst_done_cnt   (burst_done_cnt[gb*32 +: 32]),
+        .burst_valid_cnt  (burst_valid_cnt[gb*32 +: 32]),
+        .core_job_valid   (core_job_valid[gb]),
+        .core_job_ready   (core_job_ready[gb]),
+        .core_job_done    (core_job_done[gb]),
+        .core_verify_valid(core_verify_valid[gb])
+      );
+    end
+  endgenerate
 
   // ---------------------------------------------------------------------------
   // Host MMIO Bridge (0x1000..0x10AF) <-> mcsa_core Host Ports
   // ---------------------------------------------------------------------------
   logic              host_mem_req_valid, host_mem_req_ready, host_mem_we;
-  logic [CTX_W-1:0]  host_mem_ctx_id;
+  logic [TOP_CTX_W-1:0] host_mem_ctx_id;
   logic [3:0]        host_mem_bank_id;
   logic [5:0]        host_mem_poly_idx;
   logic [4:0]        host_mem_word_idx;
   logic [WORD_W-1:0] host_mem_wdata, host_mem_rdata;
   logic              host_mem_rvalid;
-  logic [3:0]        host_mem_slice_vld;
+  logic [((NUM_CTX > 1) ? NUM_CTX : 1)*4-1:0] host_mem_slice_vld;
 
   logic [63:0]       s_axis_tdata;
   logic [7:0]        s_axis_tkeep;
   logic              s_axis_tvalid, s_axis_tready, s_axis_tlast;
-  logic [CTX_W-1:0]  s_axis_ctx_id;
+  logic [TOP_CTX_W-1:0] s_axis_ctx_id;
   logic              s_axis_ext_mu_mode;
   logic [7:0]        s_axis_ctx_len;
   logic              mu_done;
-  logic [CTX_W-1:0]  mu_done_ctx_id;
+  logic [TOP_CTX_W-1:0] mu_done_ctx_id;
 
   logic              pack_cmd_valid, pack_cmd_ready;
-  logic [CTX_W-1:0]  pack_cmd_ctx_id;
+  logic [TOP_CTX_W-1:0] pack_cmd_ctx_id;
   logic [3:0]        pack_cmd_engine_op;
   logic [2:0]        pack_cmd_width_mode;
   logic [1:0]        pack_cmd_sec_lvl;
   logic [3:0]        pack_cmd_src_a_bank, pack_cmd_dst_bank;
   logic [5:0]        pack_cmd_src_a_poly, pack_cmd_dst_poly;
   logic              pack_done_valid, pack_poly_fail_flag;
-  logic [CTX_W-1:0]  pack_done_ctx_id;
+  logic [TOP_CTX_W-1:0] pack_done_ctx_id;
   logic              pack_out_tvalid, pack_out_tready, pack_out_tlast;
   logic [63:0]       pack_out_tdata;
   logic              pack_in_tvalid, pack_in_tready, pack_in_tlast;
@@ -303,41 +369,39 @@ module mcsa_nexys_top #(
 
   logic              aux_out_tvalid, aux_out_tready, aux_out_tlast;
   logic [63:0]       aux_out_tdata;
-  /* verilator lint_off UNUSED */
-  logic [CTX_W-1:0]  aux_out_ctx_id; // HINT_PACK stream context (NUM_CTX=1: always 0)
-  /* verilator lint_on UNUSED */
+  logic [TOP_CTX_W-1:0] aux_out_ctx_id; // HINT_PACK stream context -> per-ctx MMIO hint FIFO
   logic              aux_in_tvalid, aux_in_tready, aux_in_tlast;
   logic [63:0]       aux_in_tdata;
   logic [8:0]        aux_hint_weight;
 
   logic              host_aux_cmd_valid, host_aux_cmd_ready;
-  logic [CTX_W-1:0]  host_aux_cmd_ctx_id;
+  logic [TOP_CTX_W-1:0] host_aux_cmd_ctx_id;
   logic [3:0]        host_aux_cmd_op;
   logic [1:0]        host_aux_cmd_lvl;
   logic [3:0]        host_aux_src_a_bank, host_aux_src_b_bank, host_aux_dst_bank;
   logic [5:0]        host_aux_src_a_poly, host_aux_src_b_poly, host_aux_dst_poly;
   logic              host_aux_done_valid, host_aux_done_poly_fail;
-  logic [CTX_W-1:0]  host_aux_done_ctx_id;
+  logic [TOP_CTX_W-1:0] host_aux_done_ctx_id;
 
   logic              host_k1_cmd_valid, host_k1_cmd_ready;
-  logic [CTX_W-1:0]  host_k1_cmd_ctx_id;
+  logic [TOP_CTX_W-1:0] host_k1_cmd_ctx_id;
   logic [3:0]        host_k1_cmd_op;
   logic [1:0]        host_k1_cmd_lvl;
   logic [3:0]        host_k1_src_a_bank, host_k1_src_b_bank, host_k1_dst_bank;
   logic [5:0]        host_k1_src_a_poly, host_k1_src_b_poly, host_k1_dst_poly;
   logic [15:0]       host_k1_cmd_nonce;
   logic              host_k1_done_valid;
-  logic [CTX_W-1:0]  host_k1_done_ctx_id;
+  logic [TOP_CTX_W-1:0] host_k1_done_ctx_id;
 
   /* verilator lint_off UNUSED */
   logic _unused_top_ids;
-  assign _unused_top_ids = &{1'b0, mu_done_ctx_id, pack_done_ctx_id,
-                             host_aux_done_ctx_id, host_k1_done_ctx_id};
+  assign _unused_top_ids = &{1'b0, pack_done_ctx_id, host_aux_done_ctx_id, host_k1_done_ctx_id};
   /* verilator lint_on UNUSED */
 
   mcsa_host_mmio #(
-    .CTX_W  (CTX_W),
-    .WORD_W (WORD_W)
+    .NUM_CTX (NUM_CTX),
+    .CTX_W   (TOP_CTX_W),
+    .WORD_W  (WORD_W)
   ) u_host_mmio (
     .clk_sys                 (clk_sys),
     .rst_n                   (rst_mmio_n),
@@ -384,6 +448,7 @@ module mcsa_nexys_top #(
     .s_axis_ext_mu_mode      (s_axis_ext_mu_mode),
     .s_axis_ctx_len          (s_axis_ctx_len),
     .mu_done                 (mu_done),
+    .mu_done_ctx_id          (mu_done_ctx_id),
     .pack_cmd_valid          (pack_cmd_valid),
     .pack_cmd_ready          (pack_cmd_ready),
     .pack_cmd_ctx_id         (pack_cmd_ctx_id),
@@ -408,6 +473,7 @@ module mcsa_nexys_top #(
     .aux_out_tready          (aux_out_tready),
     .aux_out_tdata           (aux_out_tdata),
     .aux_out_tlast           (aux_out_tlast),
+    .aux_out_ctx_id          (aux_out_ctx_id),
     .aux_in_tvalid           (aux_in_tvalid),
     .aux_in_tready           (aux_in_tready),
     .aux_in_tdata            (aux_in_tdata),
@@ -442,10 +508,11 @@ module mcsa_nexys_top #(
   );
 
   // ---------------------------------------------------------------------------
-  // Full Integrated ML-DSA Core (NUM_CTX = 1, CACHE_MAT_A = 1)
+  // Full Integrated ML-DSA Core (NUM_CTX contexts, CACHE_MAT_A = 1)
   // ---------------------------------------------------------------------------
   mcsa_core #(
-    .NUM_CTX            (1),
+    .NUM_CTX            (NUM_CTX),
+    .CTX_W              (TOP_CTX_W),
     .WORD_W             (WORD_W),
     .CACHE_MAT_A        (1),
     .HOST_USE_PRE_SLICE (1'b1),
@@ -453,7 +520,7 @@ module mcsa_nexys_top #(
   ) u_core (
     .clk_sys                 (clk_sys),
     .rst_n                   (rst_core_n),
-    .soft_reset              (soft_reset_pulse),
+    .soft_reset              ({NUM_CTX{soft_reset_any}}),
     .job_valid               (core_job_valid),
     .job_ready               (core_job_ready),
     .job_op                  (core_job_op),
@@ -554,8 +621,8 @@ module mcsa_nexys_top #(
     .host_k1_done_ctx_id     (host_k1_done_ctx_id)
   );
 
-  assign led[0] = sys_busy;
-  assign led[1] = burst_mode_en;
+  assign led[0] = sys_busy[0];
+  assign led[1] = (NUM_CTX > 1) ? sys_busy[NUM_CTX-1] : burst_mode_en[0];
   assign led[2] = ~uart_rx;
   assign led[3] = ~uart_tx;
 

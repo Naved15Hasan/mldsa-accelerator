@@ -4,11 +4,25 @@
 // Description : AXI4-Lite MMIO Bridge (0x1000-0x10AF) connecting uart_axi_bridge
 //               to mcsa_core host memory, Mu-Gen AXI-Stream, 8-mode Packer,
 //               Aux Poly Units, and Keccak-1 host ports.
+//               S2_12 (Action Plan Rank 4.3) ctx_id selection for NUM_CTX >= 2:
+//                 - Context-banked window: context c's MMIO registers sit at
+//                   0x1000 + 0x100*c (address bits [8 +: CTX_W]); the bank of
+//                   the issuing write is latched as the ctx_id of every host
+//                   memory / Mu-Gen / packer / host-aux / host-Keccak-1
+//                   command (0x10xx keeps context 0, NUM_CTX=1 unchanged).
+//                 - Per-context mu_done flags (mu_done_ctx_id) and per-context
+//                   16-entry HINT_PACK FIFOs (aux_out_ctx_id), read/popped
+//                   through the same context bank.
+//                 - 0x10AC HW_CFG (RO): {16'h4D43, 8'h02, NUM_CTX[7:0]}.
 // =============================================================================
 
 module mcsa_host_mmio #(
-  parameter int CTX_W  = mcsa_pkg::CTX_W,
-  parameter int WORD_W = mcsa_pkg::WORD_W
+  parameter int NUM_CTX = 1,
+  parameter int CTX_W   = (NUM_CTX > 1) ? $clog2(NUM_CTX) : 1,
+  parameter int WORD_W  = mcsa_pkg::WORD_W,
+  // Context groups in host_mem_slice_vld (NUM_CTX >= 2: one registered 4-bit
+  // slice-valid group per context, [c*4 +: 4] = slice valid & (ctx_id == c))
+  parameter int SLV_CTX = (NUM_CTX > 1) ? NUM_CTX : 1
 ) (
   input  logic                clk_sys,
   input  logic                rst_n,
@@ -32,9 +46,9 @@ module mcsa_host_mmio #(
   output logic                s_axi_rvalid,
   input  logic                s_axi_rready,
 
-  // Core Status Inputs
-  input  logic                core_job_ready,
-  input  logic                core_rho_tag_valid,
+  // Core Status Inputs (per context)
+  input  logic [NUM_CTX-1:0]  core_job_ready,
+  input  logic [NUM_CTX-1:0]  core_rho_tag_valid,
   input  logic                core_k0_busy,
   input  logic                core_k1_busy,
   input  logic                core_aux_busy,
@@ -51,7 +65,7 @@ module mcsa_host_mmio #(
   output logic [WORD_W-1:0]   host_mem_wdata,
   input  logic [WORD_W-1:0]   host_mem_rdata,
   input  logic                host_mem_rvalid,
-  output logic [3:0]          host_mem_slice_vld,
+  output logic [SLV_CTX*4-1:0] host_mem_slice_vld,
 
   // 64-bit AXI-Stream Mu-Gen Front-End
   output logic [63:0]         s_axis_tdata,
@@ -63,6 +77,7 @@ module mcsa_host_mmio #(
   output logic                s_axis_ext_mu_mode,
   output logic [7:0]          s_axis_ctx_len,
   input  logic                mu_done,
+  input  logic [CTX_W-1:0]    mu_done_ctx_id,
 
   // 8-Mode Bit-Packer / Unpacker
   output logic                pack_cmd_valid,
@@ -91,6 +106,7 @@ module mcsa_host_mmio #(
   output logic                aux_out_tready,
   input  logic [63:0]         aux_out_tdata,
   input  logic                aux_out_tlast,
+  input  logic [CTX_W-1:0]    aux_out_ctx_id,
   output logic                aux_in_tvalid,
   input  logic                aux_in_tready,
   output logic [63:0]         aux_in_tdata,
@@ -127,12 +143,15 @@ module mcsa_host_mmio #(
   input  logic                host_k1_done_valid
 );
 
-  // Constant ctx_id = 0 for NUM_CTX=1 Sprint 1
-  assign host_mem_ctx_id     = '0;
-  assign s_axis_ctx_id       = '0;
-  assign pack_cmd_ctx_id     = '0;
-  assign host_aux_cmd_ctx_id = '0;
-  assign host_k1_cmd_ctx_id  = '0;
+  localparam logic [31:0] HW_CFG_WORD = {16'h4D43, 8'h02, 8'(NUM_CTX)};
+
+  // Context bank of an MMIO address (bits [8 +: CTX_W]); banks >= NUM_CTX alias
+  // context 0. NUM_CTX=1: always context 0 (0x11xx..0x1Fxx alias 0x10xx as before).
+  function automatic logic [CTX_W-1:0] clip_ctx(input logic [CTX_W-1:0] c);
+    if (NUM_CTX <= 1) return '0;
+    if (int'(c) >= NUM_CTX) return '0;
+    return c;
+  endfunction
 
   // ---------------------------------------------------------------------------
   // Register Storage
@@ -143,7 +162,7 @@ module mcsa_host_mmio #(
   logic         inv_rd_s1_q;
   logic         inv_rd_s2_q;
 
-  logic         mu_done_q;
+  logic [NUM_CTX-1:0] mu_done_q;
   logic         pack_done_q;
   logic         pack_fail_q;
   logic         pack_out_valid_q;
@@ -158,18 +177,11 @@ module mcsa_host_mmio #(
   logic [25:0]  k1_cmd_lo_q;
   logic         k1_done_q;
 
-  // 16-entry Hint Output FIFO (never stalls Sign)
-`ifdef SYNTHESIS
-  (* ram_style = "distributed" *)
-`endif
-  logic [64:0]  aux_fifo_mem [0:15];
-  logic [3:0]   aux_fifo_wr_ptr;
-  logic [3:0]   aux_fifo_rd_ptr;
-  logic [4:0]   aux_fifo_cnt;
-
-  wire aux_fifo_empty = (aux_fifo_cnt == 5'd0);
-  wire aux_fifo_full  = (aux_fifo_cnt == 5'd16);
-  wire [64:0] aux_fifo_head = aux_fifo_mem[aux_fifo_rd_ptr];
+  // Per-context 16-entry Hint Output FIFOs (never stall Sign): the HINT_PACK
+  // stream is routed by aux_out_ctx_id (see gen_hint_fifo below).
+  logic [NUM_CTX-1:0] aux_fifo_empty;
+  logic [64:0]        aux_fifo_head [0:NUM_CTX-1];
+  logic [4:0]         aux_fifo_cnt  [0:NUM_CTX-1];
 
   assign aux_out_tready  = 1'b1;
   assign pack_out_tready = !pack_out_valid_q;
@@ -181,8 +193,21 @@ module mcsa_host_mmio #(
   logic [3:0]        mem_cmd_bank_q;
   logic [5:0]        mem_cmd_poly_q;
   logic [4:0]        mem_cmd_word_q;
+  logic [CTX_W-1:0]  mem_cmd_ctx_q;
   logic [WORD_W-1:0] host_mem_wdata_q;
   assign host_mem_wdata = host_mem_wdata_q;
+
+  // Command ctx_id registers (latched from the context bank of the issuing write)
+  logic [CTX_W-1:0]  host_mem_ctx_q;
+  logic [CTX_W-1:0]  axis_ctx_q;
+  logic [CTX_W-1:0]  pack_ctx_q;
+  logic [CTX_W-1:0]  aux_ctx_q;
+  logic [CTX_W-1:0]  k1_ctx_q;
+  assign host_mem_ctx_id     = host_mem_ctx_q;
+  assign s_axis_ctx_id       = axis_ctx_q;
+  assign pack_cmd_ctx_id     = pack_ctx_q;
+  assign host_aux_cmd_ctx_id = aux_ctx_q;
+  assign host_k1_cmd_ctx_id  = k1_ctx_q;
 
   // ---------------------------------------------------------------------------
   // AXI4-Lite Write Latching
@@ -204,6 +229,7 @@ module mcsa_host_mmio #(
   wire [15:0] wr_addr = aw_addr_latched;
   wire [31:0] wr_data = w_data_latched;
   wire [3:0]  wr_strb = w_strb_latched;
+  wire [CTX_W-1:0] wr_ctx = clip_ctx(wr_addr[8 +: CTX_W]);
 
   /* verilator lint_off UNUSED */
   logic _unused_wstrb;
@@ -228,7 +254,11 @@ module mcsa_host_mmio #(
   (* equivalent_register_removal = "no", max_fanout = 8 *)
 `endif
   logic [3:0] host_mem_bank_id_q;
-  assign host_mem_slice_vld = host_mem_slice_vld_q;
+`ifdef SYNTHESIS
+  (* equivalent_register_removal = "no", max_fanout = 8 *)
+`endif
+  logic [SLV_CTX*4-1:0] host_mem_cslice_q;
+  assign host_mem_slice_vld = (SLV_CTX == 1) ? host_mem_slice_vld_q : host_mem_cslice_q;
   assign host_mem_bank_id   = host_mem_bank_id_q;
 
   // ---------------------------------------------------------------------------
@@ -250,6 +280,11 @@ module mcsa_host_mmio #(
       mem_cmd_bank_q      <= 4'd0;
       mem_cmd_poly_q      <= 6'd0;
       mem_cmd_word_q      <= 5'd0;
+      mem_cmd_ctx_q       <= '0;
+      axis_ctx_q          <= '0;
+      pack_ctx_q          <= '0;
+      aux_ctx_q           <= '0;
+      k1_ctx_q            <= '0;
       mem_wdata_q         <= 192'd0;
       mem_rdata_q         <= 192'd0;
       mem_rvalid_q        <= 1'b0;
@@ -262,7 +297,7 @@ module mcsa_host_mmio #(
       s_axis_tlast        <= 1'b0;
       s_axis_ext_mu_mode  <= 1'b0;
       s_axis_ctx_len      <= 8'd0;
-      mu_done_q           <= 1'b0;
+      mu_done_q           <= '0;
 
       pack_cmd_valid      <= 1'b0;
       pack_cmd_engine_op  <= 4'd0;
@@ -310,13 +345,9 @@ module mcsa_host_mmio #(
       host_k1_dst_poly    <= 6'd0;
       host_k1_cmd_nonce   <= 16'd0;
       k1_done_q           <= 1'b0;
-
-      aux_fifo_wr_ptr     <= 4'd0;
-      aux_fifo_rd_ptr     <= 4'd0;
-      aux_fifo_cnt        <= 5'd0;
     end else begin
-      // Handshake clears
-      if (mem_cmd_vld_q && (!host_mem_req_valid || host_mem_req_ready)) begin
+      // Handshake clears (the port slice below loads only while empty)
+      if (mem_cmd_vld_q && !host_mem_req_valid) begin
         mem_cmd_vld_q       <= 1'b0;
         mem_cmd_slice_vld_q <= 4'd0;
       end
@@ -331,7 +362,7 @@ module mcsa_host_mmio #(
         s_axis_tvalid <= 1'b0;
       end
       if (mu_done) begin
-        mu_done_q <= 1'b1;
+        mu_done_q[clip_ctx(mu_done_ctx_id)] <= 1'b1;
       end
 
       if (pack_cmd_valid && pack_cmd_ready) begin
@@ -369,35 +400,6 @@ module mcsa_host_mmio #(
         k1_done_q <= 1'b1;
       end
 
-      // Hint output FIFO push/pop
-      begin
-        logic fifo_push;
-        logic fifo_pop;
-        logic fifo_clr;
-        fifo_push = aux_out_tvalid && !aux_fifo_full;
-        fifo_pop  = wr_fire && (wr_addr[7:0] == 8'h9C) && wr_data[0] && !aux_fifo_empty;
-        fifo_clr  = wr_fire && (wr_addr[7:0] == 8'h9C) && wr_data[1];
-
-        if (fifo_clr) begin
-          aux_fifo_wr_ptr <= 4'd0;
-          aux_fifo_rd_ptr <= 4'd0;
-          aux_fifo_cnt    <= 5'd0;
-        end else begin
-          if (fifo_push) begin
-            aux_fifo_mem[aux_fifo_wr_ptr] <= {aux_out_tlast, aux_out_tdata};
-            aux_fifo_wr_ptr               <= aux_fifo_wr_ptr + 4'd1;
-          end
-          if (fifo_pop) begin
-            aux_fifo_rd_ptr <= aux_fifo_rd_ptr + 4'd1;
-          end
-          if (fifo_push && !fifo_pop) begin
-            aux_fifo_cnt <= aux_fifo_cnt + 5'd1;
-          end else if (!fifo_push && fifo_pop) begin
-            aux_fifo_cnt <= aux_fifo_cnt - 5'd1;
-          end
-        end
-      end
-
       // AXI write latching
       if (s_axi_awvalid && s_axi_awready) begin
         aw_latched      <= 1'b1;
@@ -417,7 +419,7 @@ module mcsa_host_mmio #(
 
         case (wr_addr[7:0])
           8'h00: begin
-            if (wr_data[0]) mu_done_q <= 1'b0;
+            if (wr_data[0]) mu_done_q[wr_ctx] <= 1'b0;
           end
           8'h04: begin : blk_host_mem_cmd
             logic       h_addr_ok;
@@ -432,6 +434,7 @@ module mcsa_host_mmio #(
                         ((h_bank == mcsa_pkg::BANK_KEYS) && !h_poly[5]) ||
                         ((h_bank == mcsa_pkg::BANK_SCRATCH) && !h_poly[5] && (h_poly[4:3] != 2'b11));
             mem_cmd_word_q      <= wr_data[4:0];
+            mem_cmd_ctx_q       <= wr_ctx;
             mem_cmd_poly_q      <= h_poly;
             mem_cmd_bank_q      <= h_bank;
             mem_cmd_we_q        <= wr_data[15];
@@ -456,9 +459,10 @@ module mcsa_host_mmio #(
             s_axis_ext_mu_mode <= wr_data[16];
             s_axis_tlast       <= wr_data[17];
             if (wr_data[18]) begin
-              mu_done_q <= 1'b0;
+              mu_done_q[wr_ctx] <= 1'b0;
             end else begin
               s_axis_tvalid <= 1'b1;
+              axis_ctx_q    <= wr_ctx;
             end
           end
 
@@ -470,6 +474,7 @@ module mcsa_host_mmio #(
             pack_cmd_src_a_poly <= wr_data[18:13];
             pack_cmd_dst_bank   <= wr_data[22:19];
             pack_cmd_dst_poly   <= wr_data[28:23];
+            pack_ctx_q          <= wr_ctx;
             pack_cmd_valid      <= 1'b1;
             pack_done_q         <= 1'b0;
             pack_fail_q         <= 1'b0;
@@ -494,6 +499,7 @@ module mcsa_host_mmio #(
             host_aux_src_b_poly <= aux_cmd_lo_q[25:20];
             host_aux_dst_bank   <= wr_data[3:0];
             host_aux_dst_poly   <= wr_data[9:4];
+            aux_ctx_q           <= wr_ctx;
             host_aux_cmd_valid  <= 1'b1;
             aux_done_q          <= 1'b0;
             aux_fail_q          <= 1'b0;
@@ -519,6 +525,7 @@ module mcsa_host_mmio #(
             host_k1_dst_bank   <= wr_data[3:0];
             host_k1_dst_poly   <= wr_data[9:4];
             host_k1_cmd_nonce  <= wr_data[25:10];
+            k1_ctx_q           <= wr_ctx;
             host_k1_cmd_valid  <= 1'b1;
             k1_done_q          <= 1'b0;
           end
@@ -531,24 +538,95 @@ module mcsa_host_mmio #(
     end
   end
 
+  // ---------------------------------------------------------------------------
+  // Per-Context Hint Output FIFOs (HINT_PACK stream routed by aux_out_ctx_id)
+  // ---------------------------------------------------------------------------
+  wire fifo_wr_9c = wr_fire && (wr_addr[7:0] == 8'h9C);
+
+  genvar gf;
+  generate
+    for (gf = 0; gf < NUM_CTX; gf++) begin : gen_hint_fifo
+`ifdef SYNTHESIS
+      (* ram_style = "distributed" *)
+`endif
+      logic [64:0] mem [0:15];
+      logic [3:0]  wr_ptr;
+      logic [3:0]  rd_ptr;
+      logic [4:0]  cnt;
+      logic        push, pop, clr;
+
+      assign aux_fifo_empty[gf] = (cnt == 5'd0);
+      assign aux_fifo_head[gf]  = mem[rd_ptr];
+      assign aux_fifo_cnt[gf]   = cnt;
+
+      always_comb begin
+        push = aux_out_tvalid && (cnt != 5'd16) &&
+               ((NUM_CTX == 1) || (int'(aux_out_ctx_id) == gf));
+        pop  = fifo_wr_9c && (int'(wr_ctx) == gf) && wr_data[0] && (cnt != 5'd0);
+        clr  = fifo_wr_9c && (int'(wr_ctx) == gf) && wr_data[1];
+      end
+
+      always_ff @(posedge clk_sys) begin
+        if (!clr && push) begin
+          mem[wr_ptr] <= {aux_out_tlast, aux_out_tdata};
+        end
+      end
+
+      always_ff @(posedge clk_sys) begin
+        if (!rst_n) begin
+          wr_ptr <= 4'd0;
+          rd_ptr <= 4'd0;
+          cnt    <= 5'd0;
+        end else if (clr) begin
+          wr_ptr <= 4'd0;
+          rd_ptr <= 4'd0;
+          cnt    <= 5'd0;
+        end else begin
+          if (push) wr_ptr <= wr_ptr + 4'd1;
+          if (pop)  rd_ptr <= rd_ptr + 4'd1;
+          if (push && !pop) begin
+            cnt <= cnt + 5'd1;
+          end else if (!push && pop) begin
+            cnt <= cnt - 5'd1;
+          end
+        end
+      end
+    end
+  endgenerate
+
   // Dedicated Port 0 Output Pipeline Register Slice (breaks AXI -> u_mem_pool routing)
+  //   Loads only while empty and drops valid on the grant, so the command/data
+  //   register clock enable never depends on the pool arbitration (host_mem_req_ready):
+  //   one idle cycle per host request, which the UART-paced host never notices.
+  //   host_mem_cslice_q: per-context pre-decoded slice valids (SLV_CTX >= 2).
   always_ff @(posedge clk_sys) begin
     if (!rst_n) begin
       host_mem_req_valid   <= 1'b0;
       host_mem_slice_vld_q <= 4'd0;
+      host_mem_cslice_q    <= '0;
+      host_mem_ctx_q       <= '0;
       host_mem_we          <= 1'b0;
       host_mem_bank_id_q   <= 4'd0;
       host_mem_poly_idx    <= 6'd0;
       host_mem_word_idx    <= 5'd0;
       host_mem_wdata_q     <= {WORD_W{1'b0}};
-    end else if (!host_mem_req_valid || host_mem_req_ready) begin
+    end else if (!host_mem_req_valid) begin
       host_mem_req_valid   <= mem_cmd_vld_q;
       host_mem_slice_vld_q <= mem_cmd_vld_q ? mem_cmd_slice_vld_q : 4'd0;
+      for (int c = 0; c < SLV_CTX; c++) begin
+        host_mem_cslice_q[c*4 +: 4] <= (mem_cmd_vld_q && ((SLV_CTX == 1) || (int'(mem_cmd_ctx_q) == c)))
+                                       ? mem_cmd_slice_vld_q : 4'd0;
+      end
+      host_mem_ctx_q       <= mem_cmd_ctx_q;
       host_mem_we          <= mem_cmd_we_q;
       host_mem_bank_id_q   <= mem_cmd_bank_q;
       host_mem_poly_idx    <= mem_cmd_poly_q;
       host_mem_word_idx    <= mem_cmd_word_q;
       host_mem_wdata_q     <= mem_wdata_q[WORD_W-1:0];
+    end else if (host_mem_req_ready) begin
+      host_mem_req_valid   <= 1'b0;
+      host_mem_slice_vld_q <= 4'd0;
+      host_mem_cslice_q    <= '0;
     end
   end
 
@@ -556,6 +634,7 @@ module mcsa_host_mmio #(
   // AXI4-Lite Read Channel
   // ---------------------------------------------------------------------------
   assign s_axi_arready = !s_axi_rvalid;
+  wire [CTX_W-1:0] rd_ctx = clip_ctx(s_axi_araddr[8 +: CTX_W]);
 
   always_ff @(posedge clk_sys) begin
     if (!rst_n) begin
@@ -567,8 +646,8 @@ module mcsa_host_mmio #(
         s_axi_rvalid <= 1'b1;
         s_axi_rresp  <= 2'b00;
         case (s_axi_araddr[7:0])
-          8'h00: s_axi_rdata <= {25'd0, core_rho_tag_valid, mu_done_q, core_packer_busy,
-                                 core_aux_busy, core_k1_busy, core_k0_busy, core_job_ready};
+          8'h00: s_axi_rdata <= {25'd0, core_rho_tag_valid[rd_ctx], mu_done_q[rd_ctx], core_packer_busy,
+                                 core_aux_busy, core_k1_busy, core_k0_busy, core_job_ready[rd_ctx]};
           8'h04: s_axi_rdata <= {30'd0, mem_rvalid_q, mem_cmd_vld_q || host_mem_req_valid};
           8'h10: s_axi_rdata <= mem_wdata_q[31:0];
           8'h14: s_axi_rdata <= mem_wdata_q[63:32];
@@ -584,7 +663,7 @@ module mcsa_host_mmio #(
           8'h44: s_axi_rdata <= mem_rdata_q[191:160];
           8'h50: s_axi_rdata <= s_axis_tdata[31:0];
           8'h54: s_axi_rdata <= s_axis_tdata[63:32];
-          8'h58: s_axi_rdata <= {30'd0, mu_done_q, s_axis_tvalid};
+          8'h58: s_axi_rdata <= {30'd0, mu_done_q[rd_ctx], s_axis_tvalid};
           8'h60: s_axi_rdata <= {29'd0, pack_fail_q, pack_done_q, pack_cmd_valid || core_packer_busy};
           8'h6C: s_axi_rdata <= {31'd0, pack_in_tvalid};
           8'h70: s_axi_rdata <= pack_out_data_q[31:0];
@@ -593,10 +672,12 @@ module mcsa_host_mmio #(
           8'h84: s_axi_rdata <= {20'd0, aux_hint_weight_q, aux_fail_q, aux_done_q,
                                  host_aux_cmd_valid || core_aux_busy};
           8'h90: s_axi_rdata <= {31'd0, aux_in_tvalid};
-          8'h94: s_axi_rdata <= aux_fifo_head[31:0];
-          8'h98: s_axi_rdata <= aux_fifo_head[63:32];
-          8'h9C: s_axi_rdata <= {24'd0, aux_fifo_cnt, 1'b0, aux_fifo_head[64], !aux_fifo_empty};
+          8'h94: s_axi_rdata <= aux_fifo_head[rd_ctx][31:0];
+          8'h98: s_axi_rdata <= aux_fifo_head[rd_ctx][63:32];
+          8'h9C: s_axi_rdata <= {24'd0, aux_fifo_cnt[rd_ctx], 1'b0, aux_fifo_head[rd_ctx][64],
+                                 !aux_fifo_empty[rd_ctx]};
           8'hA4: s_axi_rdata <= {30'd0, k1_done_q, host_k1_cmd_valid || core_k1_busy};
+          8'hAC: s_axi_rdata <= HW_CFG_WORD;
           default: begin
             s_axi_rdata <= 32'hDEAD_BEEF;
             s_axi_rresp <= 2'b10;

@@ -37,7 +37,10 @@ module pwm_8lane #(
   parameter logic [3:0] A_PORT_MASK = 4'b1111,
   parameter logic [3:0] B_PORT_MASK = 4'b1111,
   parameter logic [3:0] D_PORT_MASK = 4'b1111,
-  parameter logic [3:0] W_PORT_MASK = 4'b1111
+  parameter logic [3:0] W_PORT_MASK = 4'b1111,
+  // S2_12: contexts in mem_slice_vld (NUM_CTX >= 2: registered per-context 4-bit
+  // slice valid groups, mem_slice_vld[c*4 +: 4] = slice valid & (ctx_id_q == c))
+  parameter int SLV_CTX = 1
 ) (
   input  logic                               clk_sys,
   input  logic                               rst_n,
@@ -70,7 +73,7 @@ module pwm_8lane #(
   output logic [NUM_MEM_PORTS*WORD_W-1:0]    mem_wdata,
   input  logic [NUM_MEM_PORTS*WORD_W-1:0]    mem_rdata,
   input  logic [NUM_MEM_PORTS-1:0]           mem_rvalid,
-  output logic [3:0]                         mem_slice_vld,
+  output logic [SLV_CTX*4-1:0]               mem_slice_vld,
 
   // HPM Telemetry
   output logic                               pwm_busy
@@ -234,6 +237,15 @@ module pwm_8lane #(
 
   // Per-port registered request slots (0 LUT levels to ctx_mem_pool)
   logic             slot_vld  [0:NP-1];
+  // S2_12: per-context twin of slot_vld (slot_cvld_q[s][c] == slot_vld[s] & (ctx_id_q == c)),
+  // assigned next to every slot_vld assignment with ctx_id_q's next-state value
+  /* verilator lint_off UNUSED */
+`ifdef SYNTHESIS
+  (* max_fanout = 16 *)
+`endif
+  logic [SLV_CTX-1:0] slot_cvld_q [0:NP-1];
+  /* verilator lint_on UNUSED */
+  logic [CTX_W-1:0] ctx_id_nxt;
   logic             slot_we   [0:NP-1];
   logic [1:0]       slot_tag  [0:NP-1];
   logic [3:0]       slot_bank [0:NP-1];
@@ -545,6 +557,7 @@ module pwm_8lane #(
       slot_sl4_q     <= 4'd0;
       for (int s = 0; s < NP; s++) begin
         slot_vld[s] <= 1'b0;
+        for (int c = 0; c < SLV_CTX; c++) slot_cvld_q[s][c] <= ((SLV_CTX == 1) || (int'(ctx_id_nxt) == c)) ? (1'b0) : 1'b0;
         slot_we[s]  <= 1'b0;
         slot_tag[s] <= TAG_A;
         tq_wp[s]    <= 2'd0;
@@ -601,6 +614,7 @@ module pwm_8lane #(
           slot_sl4_q <= 4'd0;
           for (int s = 0; s < NP; s++) begin
             slot_vld[s] <= 1'b0;
+            for (int c = 0; c < SLV_CTX; c++) slot_cvld_q[s][c] <= ((SLV_CTX == 1) || (int'(ctx_id_nxt) == c)) ? (1'b0) : 1'b0;
             slot_we[s]  <= 1'b0;
             slot_tag[s] <= TAG_A;
           end
@@ -624,6 +638,7 @@ module pwm_8lane #(
             slot_sl4_q <= pwm_bank_slice4(cmd_src_a_bank);
             for (int s = 0; s < NP; s++) begin
               slot_vld[s] <= cmd_a_port[s];
+              for (int c = 0; c < SLV_CTX; c++) slot_cvld_q[s][c] <= ((SLV_CTX == 1) || (int'(ctx_id_nxt) == c)) ? (cmd_a_port[s]) : 1'b0;
             end
           end
         end
@@ -633,6 +648,7 @@ module pwm_8lane #(
           for (int s = 0; s < NP; s++) begin
             if (load_en[s]) begin
               slot_vld[s] <= sel_a[s] | sel_d[s] | sel_b[s] | sel_w[s];
+              for (int c = 0; c < SLV_CTX; c++) slot_cvld_q[s][c] <= ((SLV_CTX == 1) || (int'(ctx_id_nxt) == c)) ? (sel_a[s] | sel_d[s] | sel_b[s] | sel_w[s]) : 1'b0;
               slot_we[s]  <= sel_w[s];
               slot_tag[s] <= sel_a[s] ? TAG_A : (sel_d[s] ? TAG_D : (sel_b[s] ? TAG_B : TAG_W));
             end
@@ -820,8 +836,37 @@ module pwm_8lane #(
     end
   end
 
+  // ctx_id_q reloads from cmd_ctx_id in every ST_IDLE cycle
+  assign ctx_id_nxt = (state == ST_IDLE) ? cmd_ctx_id : ctx_id_q;
+
   generate
-    if (SLICE_MODE) begin : gen_slice_vld
+    if (SLICE_MODE && (SLV_CTX > 1)) begin : gen_cslice_vld
+      /* verilator lint_off UNUSED */
+      logic _unused_sl4;
+      assign _unused_sl4 = &{1'b0, slot_sl4_q, a_sl4_q, b_sl4_q, d_sl4_q};
+      /* verilator lint_on UNUSED */
+      // Port s only ever targets slice s; one registered valid per (context, port)
+      always_comb begin
+        for (int c = 0; c < SLV_CTX; c++) begin
+          for (int s = 0; s < 4; s++) begin
+            mem_slice_vld[c*4 + s] = slot_cvld_q[s][c];
+          end
+        end
+      end
+`ifndef SYNTHESIS
+      always_ff @(posedge clk_sys) begin
+        if (rst_n) begin
+          for (int s = 0; s < 4; s++) begin
+            for (int c = 0; c < SLV_CTX; c++) begin
+              if (slot_cvld_q[s][c] != (slot_vld[s] && (int'(ctx_id_q) == c))) begin
+                $fatal(1, "pwm_8lane: per-context slot valid diverged (port %0d ctx %0d)", s, c);
+              end
+            end
+          end
+        end
+      end
+`endif
+    end else if (SLICE_MODE) begin : gen_slice_vld
       /* verilator lint_off UNUSED */
       logic _unused_sl4;
       assign _unused_sl4 = &{1'b0, slot_sl4_q, a_sl4_q, b_sl4_q, d_sl4_q};
@@ -833,7 +878,12 @@ module pwm_8lane #(
         end
       end
     end else begin : gen_sp_slice_vld
-      assign mem_slice_vld = slot_sl4_q;
+      // Single-port mode: per-context split is combinational (not timing-optimized)
+      always_comb begin
+        for (int c = 0; c < SLV_CTX; c++) begin
+          mem_slice_vld[c*4 +: 4] = ((SLV_CTX == 1) || (int'(ctx_id_q) == c)) ? slot_sl4_q : 4'd0;
+        end
+      end
     end
   endgenerate
 
