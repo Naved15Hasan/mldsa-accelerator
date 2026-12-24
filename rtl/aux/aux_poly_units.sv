@@ -1547,7 +1547,9 @@ module aux_poly_units #(
 
     case (state)
       ST_IDLE: begin
-        mkh_pass_wt_q     <= 3'd0;
+        // (mkh_pass_wt_q is owned by the stage-3 always_ff above; a second
+        //  driver here made Vivado tie it to GND -> no omega rejection on HW.
+        //  It is always rewritten the cycle before mkh_wt_vld_q consumes it.)
         ctx_id_q          <= cmd_ctx_id;
         op_is_poly_add    <= (cmd_engine_op == AUX_OP_POLY_ADD);
         op_is_poly_neg    <= (cmd_engine_op == AUX_OP_POLY_NEG);
