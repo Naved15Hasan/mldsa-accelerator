@@ -67,12 +67,15 @@ set_clock_uncertainty -hold 0.090 $clk_sys_obj
 #   with    control_set_merge: 0.50 +0.114/480, 0.55 +0.178/449, 0.60 +0.329/474,
 #                              0.65 +0.050/475, 0.70 <0/472
 set_clock_uncertainty -setup 0.600 $clk_sys_obj
-# Placement directive: NUM_CTX=1 keeps S2_10's Explore. NUM_CTX=2 roughly doubles
+# Placement directive: ExtraTimingOpt for both builds. NUM_CTX=1 used S2_10's Explore
+# until the 2026-12-24 hint-FIFO fix + lint cleanup, after which Explore landed at
+# -0.566 ns (NTT load_ptr -> mem_slice_vld fanout, 75% route) and ExtraTimingOpt
+# closed at +0.148 ns from the same RTL. NUM_CTX=2 roughly doubles
 # the pool slice / write-mux fabric around the BRAM columns, and Explore leaves
 # level-4 E/W routing congestion there. S2_12 sweep from one post_synth.dcp
 # (0.6 over-constraint, final real WNS): Explore -0.095, ExtraNetDelay_high <0,
 # AltSpreadLogic_high +0.133, ExtraTimingOpt +0.160.
-set place_dir [expr {$num_ctx > 1 ? "ExtraTimingOpt" : "Explore"}]
+set place_dir "ExtraTimingOpt"
 if {[info exists ::env(MCSA_PLACE_DIRECTIVE)]} {
     set place_dir $::env(MCSA_PLACE_DIRECTIVE)
 }
