@@ -25,6 +25,7 @@
     "S2_01_P1_KECCAK_TIMING",
     "S2_02_P1_RESET_HARDENING",
     "S2_03_P1_VIVADO_HARDEN",
+    "S2_04_P2_BENCH_CI",
     "S2_05_P3_AUX_PIPELINE",
     "S2_06_P3_PWM_MULTIPORT",
     "S2_07_P3_NTT_2SLOT_CACHE",
@@ -43,17 +44,19 @@
   "last_hints": {
     "S2_04_P2_BENCH_CI": "Prev summary: Live on board: 10k Mode-2 Sign with ACVP tcId=122 (kappa=20, 5 attempts) ran 75,115 cyc every job (delta 0, 500.77us), sig bit-exact. 10k Verify: new BURST_VALID_CNT (0x018) = 10000/10000; tampered control 0/100. Soak replays cycle-exact. t01-12, t14 green. gate fails only on t13's existing ML-DSA-65 latency ceilings. | Next hint: S2_05-S2_08 depend on S2_04 (deadlock). Human: waive S2_04 or drop the S2_05 dep, run Priority 3, then re-run make gate_s2_04_p2_bench. Rebuilt bit: WNS +0.252 (<0.4 S2_03 target, re-close at S2_10)."
   },
-  "waived": {
+  "waived": {},
+  "waiver_proposals": {
+    "S2_04_P2_BENCH_CI": "Metric: gate_t13 ML-DSA-65 latency means (not a Vivado-signoff metric). Best achieved: Sign 5.10-attempt model 484.64us (raw sample 506.21), Verify 76.55, Cold KeyGen 156.70. Evidence: logs/t13_soak_report.json; replays are cycle-exact; latencies match the plan baseline. Proposal: keep the thresholds, defer gate_s2_04_p2_bench until after S2_08, and unblock S2_05 now."
+  },
+  "blocked": {},
+  "resolved_waivers": {
     "S2_04_P2_BENCH_CI": {
       "ts": "2026-12-23T14:39:12Z",
       "attempts": 1,
       "granted_by": "supervisor (interactive Claude session) per user propose-and-continue policy",
       "metrics": "gate_t13_soak latency only: Warm-A Sign model 484.64us (sample 506.21) >475; Warm-A Verify 76.55>75; Cold KeyGen 156.70>155. All soak bit-exact shards, t14, self-test, live-board Mode-1 ACVP + Mode-2 (5-att Sign 500.77us, verify_valid 10000/10000, neg control 0/100) PASS. Rebuilt bit WNS +0.252 (re-close at S2_10).",
-      "proposal": "Keep Sprint-1 Option-A bounds as-is; latency is superseded by Priority-3 targets enforced in S2_09 (Sign 140-200us, Verify<=35us, Cold KeyGen<=85us). Re-run make gate_s2_04_p2_bench after S2_08 to confirm it passes."
+      "proposal": "Keep Sprint-1 Option-A bounds as-is; latency is superseded by Priority-3 targets enforced in S2_09 (Sign 140-200us, Verify<=35us, Cold KeyGen<=85us). Re-run make gate_s2_04_p2_bench after S2_08 to confirm it passes.",
+      "resolution": "Full original make gate_s2_04_p2_bench PASS at 2355565 on 2026-12-24T02:06Z; log logs/gate_S2_04_P2_BENCH_CI_recheck_at_2355565.log"
     }
-  },
-  "waiver_proposals": {
-    "S2_04_P2_BENCH_CI": "Metric: gate_t13 ML-DSA-65 latency means (not a Vivado-signoff metric). Best achieved: Sign 5.10-attempt model 484.64us (raw sample 506.21), Verify 76.55, Cold KeyGen 156.70. Evidence: logs/t13_soak_report.json; replays are cycle-exact; latencies match the plan baseline. Proposal: keep the thresholds, defer gate_s2_04_p2_bench until after S2_08, and unblock S2_05 now."
-  },
-  "blocked": {}
+  }
 }
