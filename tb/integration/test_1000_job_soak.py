@@ -991,6 +991,10 @@ def _build_sim() -> Tuple[Path, Path, bool]:
         *[str(s) for s in sources],
     ]
     subprocess.run(cmd, check=True, cwd=sim_build)
+    # verilated.mk builds Vtop__ALL.a with `ar -cr` (append): objects left over from an
+    # older RTL file split cause duplicate-symbol link errors, so always relink fresh.
+    for stale in sim_build.glob("*.a"):
+        stale.unlink()
     subprocess.run(
         [
             "make", "-j8", "-C", str(sim_build), "-f", "Vtop.mk",

@@ -289,6 +289,10 @@ module tb_fsm_kv_wrap #(
   logic [3:0]          grp_req_ready_nc;
   logic [4*WORD_W-1:0] grp_rdata_nc;
   logic [3:0]          grp_rvalid_nc;
+  // Slice-local context lanes are unused in this wrapper (LOC_PORT = -1)
+  logic [NUM_CTX-1:0]        loc_req_ready_nc;
+  logic [NUM_CTX*WORD_W-1:0] loc_rdata_nc;
+  logic [NUM_CTX-1:0]        loc_rvalid_nc;
   /* verilator lint_on UNUSED */
 
   ctx_mem_pool #(
@@ -322,6 +326,17 @@ module tb_fsm_kv_wrap #(
     .grp_wdata         ('0),
     .grp_rdata         (grp_rdata_nc),
     .grp_rvalid        (grp_rvalid_nc),
+    .loc_req_valid     ({NUM_CTX{1'b0}}),
+    .loc_req_ready     (loc_req_ready_nc),
+    .loc_we            ({NUM_CTX{1'b0}}),
+    .loc_ctx_id        ('0),
+    .loc_bank_id       ('0),
+    .loc_poly_idx      ('0),
+    .loc_word_idx      ('0),
+    .loc_wdata         ('0),
+    .loc_rdata         (loc_rdata_nc),
+    .loc_rvalid        (loc_rvalid_nc),
+    .loc_slice_vld_i   ('0),
     .rho_chk_ctx_id    (rho_chk_ctx_id),
     .rho_chk_val       (rho_chk_val),
     .rho_chk_lvl       (rho_chk_lvl),

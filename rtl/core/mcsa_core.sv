@@ -8,6 +8,17 @@
 //                   Matrix-A 256-bit rho_tag cache directory)
 //                 - NUM_CTX x ctx_sequencer (KeyGen, Verify, 2-stage Spec Sign)
 //                 - 5 x engine_arbiter (pass-through when NUM_CTX=1)
+//               S2_11 (Action Plan Ranks 4.1 / 4.2) clean NUM_CTX >= 2:
+//                 - ctx_sequencer[c] is a slice-local port (ctx_mem_pool
+//                   LOC_PORT lane c, bound to context c's slices only), so the
+//                   pool stays at 8 arbitration ports for every NUM_CTX and
+//                   keeps the timing-closed gen_fast8_arb (wide arb removed).
+//                 - rho_tag directory: parallel per-context rho_chk / rho_upd
+//                   vectors (no shared check mux, no dropped updates).
+//                 - NUM_CTX >= 2: host Keccak-1 commands (HASH_TR) interleave
+//                   with busy contexts (host priority on a pending command)
+//                   instead of waiting for every context to be idle.
+//                 - aux_out_ctx_id tags the HINT_PACK stream with its context.
 //                 - Team 1: ntt_8bfu, pwm_8lane
 //                 - Team 2: hash_keccak0 (mu_gen + rej_ntt_poly), hash_keccak1
 //                 - Team 3: aux_poly_units, packer_8mode
@@ -104,6 +115,7 @@ module mcsa_core #(
   input  logic                       aux_out_tready,
   output logic [63:0]                aux_out_tdata,
   output logic                       aux_out_tlast,
+  output logic [CTX_W-1:0]           aux_out_ctx_id,
   input  logic                       aux_in_tvalid,
   output logic                       aux_in_tready,
   input  logic [63:0]                aux_in_tdata,
@@ -143,23 +155,25 @@ module mcsa_core #(
 
   import mcsa_pkg::*;
 
-  // Port layout on ctx_mem_pool:
-  //   0               : Host / DMA
-  //   1 .. NUM_CTX    : ctx_sequencer[0 .. NUM_CTX-1]
-  //   NUM_CTX + 1     : ntt_8bfu
-  //   NUM_CTX + 2     : pwm_8lane (slice-parallel group port: 4 grp_* lanes, one
-  //                     per BRAM slice; the regular mem_* port slot is unused)
-  //   NUM_CTX + 3     : hash_keccak0
-  //   NUM_CTX + 4     : hash_keccak1
-  //   NUM_CTX + 5     : aux_poly_units
-  //   NUM_CTX + 6     : packer_8mode
-  localparam int NUM_MEM_PORTS = 7 + NUM_CTX;
-  localparam int P_NTT         = NUM_CTX + 1;
-  localparam int P_PWM         = NUM_CTX + 2;
-  localparam int P_K0          = NUM_CTX + 3;
-  localparam int P_K1          = NUM_CTX + 4;
-  localparam int P_AUX         = NUM_CTX + 5;
-  localparam int P_PACK        = NUM_CTX + 6;
+  // Port layout on ctx_mem_pool (fixed 8 arbitration ports for every NUM_CTX):
+  //   0 : Host / DMA
+  //   1 : ctx_sequencer[0 .. NUM_CTX-1] (slice-local LOC_PORT: lane c is bound
+  //       to context c's slices only; the regular mem_* port slot is unused)
+  //   2 : ntt_8bfu
+  //   3 : pwm_8lane (slice-parallel group port: 4 grp_* lanes, one per BRAM
+  //       slice; the regular mem_* port slot is unused)
+  //   4 : hash_keccak0
+  //   5 : hash_keccak1
+  //   6 : aux_poly_units
+  //   7 : packer_8mode
+  localparam int NUM_MEM_PORTS = 8;
+  localparam int P_SEQ         = 1;
+  localparam int P_NTT         = 2;
+  localparam int P_PWM         = 3;
+  localparam int P_K0          = 4;
+  localparam int P_K1          = 5;
+  localparam int P_AUX         = 6;
+  localparam int P_PACK        = 7;
 
   // ---------------------------------------------------------------------------
   // Unified Multi-Port Memory Bus Wires
@@ -238,7 +252,40 @@ module mcsa_core #(
   /* verilator lint_on UNUSED */
 
   // ---------------------------------------------------------------------------
-  // rho_tag Cache Directory Wires
+  // ctx_sequencer Slice-Local Lanes (S2_11 Rank 4.2): lane c <-> context c
+  //   The sequencers reach ctx_mem_pool through the LOC_PORT lanes, so the
+  //   regular P_SEQ pool port slot is unused for every NUM_CTX.
+  // ---------------------------------------------------------------------------
+  logic [NUM_CTX-1:0]        seq_mem_req_valid;
+  logic [NUM_CTX-1:0]        seq_mem_req_ready;
+  logic [NUM_CTX-1:0]        seq_mem_we;
+  logic [NUM_CTX*CTX_W-1:0]  seq_mem_ctx_id;
+  logic [NUM_CTX*4-1:0]      seq_mem_bank_id;
+  logic [NUM_CTX*6-1:0]      seq_mem_poly_idx;
+  logic [NUM_CTX*5-1:0]      seq_mem_word_idx;
+  logic [NUM_CTX*WORD_W-1:0] seq_mem_wdata;
+  logic [NUM_CTX*WORD_W-1:0] seq_mem_rdata;
+  logic [NUM_CTX-1:0]        seq_mem_rvalid;
+  logic [NUM_CTX*4-1:0]      seq_mem_slice_vld;
+
+  assign mem_req_valid[P_SEQ]                = 1'b0;
+  assign mem_we[P_SEQ]                       = 1'b0;
+  assign mem_ctx_id[P_SEQ*CTX_W +: CTX_W]    = {CTX_W{1'b0}};
+  assign mem_bank_id[P_SEQ*4 +: 4]           = 4'd0;
+  assign mem_poly_idx[P_SEQ*6 +: 6]          = 6'd0;
+  assign mem_word_idx[P_SEQ*5 +: 5]          = 5'd0;
+  assign mem_wdata[P_SEQ*WORD_W +: WORD_W]   = {WORD_W{1'b0}};
+  assign mem_slice_vld[P_SEQ*4 +: 4]         = 4'd0;
+
+  /* verilator lint_off UNUSED */
+  logic _unused_seq_port;
+  assign _unused_seq_port = ^{mem_req_ready[P_SEQ], mem_rvalid[P_SEQ],
+                              mem_rdata[P_SEQ*WORD_W +: WORD_W]};
+  /* verilator lint_on UNUSED */
+
+  // ---------------------------------------------------------------------------
+  // rho_tag Cache Directory Wires (S2_11 Rank 4.1: parallel per-context
+  // check / update vectors straight into ctx_mem_pool, no shared mux)
   // ---------------------------------------------------------------------------
   logic [NUM_CTX*CTX_W-1:0] seq_rho_chk_ctx_id;
   logic [NUM_CTX*256-1:0]   seq_rho_chk_val;
@@ -249,58 +296,6 @@ module mcsa_core #(
   logic [NUM_CTX*256-1:0]   seq_rho_upd_val;
   logic [NUM_CTX*2-1:0]     seq_rho_upd_lvl;
 
-  logic [CTX_W-1:0]         pool_rho_chk_ctx_id;
-  logic [255:0]             pool_rho_chk_val;
-  logic [1:0]               pool_rho_chk_lvl;
-  logic                     pool_rho_cache_hit;
-  logic                     pool_rho_upd_valid;
-  logic [CTX_W-1:0]         pool_rho_upd_ctx_id;
-  logic [255:0]             pool_rho_upd_val;
-  logic [1:0]               pool_rho_upd_lvl;
-
-  generate
-    if (NUM_CTX == 1) begin : gen_rho_single
-      assign pool_rho_chk_ctx_id  = seq_rho_chk_ctx_id[0 +: CTX_W];
-      assign pool_rho_chk_val     = seq_rho_chk_val[0 +: 256];
-      assign pool_rho_chk_lvl     = seq_rho_chk_lvl[0 +: 2];
-      assign seq_rho_cache_hit[0] = pool_rho_cache_hit;
-
-      assign pool_rho_upd_valid   = seq_rho_upd_valid[0];
-      assign pool_rho_upd_ctx_id  = seq_rho_upd_ctx_id[0 +: CTX_W];
-      assign pool_rho_upd_val     = seq_rho_upd_val[0 +: 256];
-      assign pool_rho_upd_lvl     = seq_rho_upd_lvl[0 +: 2];
-    end else begin : gen_rho_multi
-      always_comb begin
-        pool_rho_chk_ctx_id = seq_rho_chk_ctx_id[0 +: CTX_W];
-        pool_rho_chk_val    = seq_rho_chk_val[0 +: 256];
-        pool_rho_chk_lvl    = seq_rho_chk_lvl[0 +: 2];
-        pool_rho_upd_valid  = 1'b0;
-        pool_rho_upd_ctx_id = {CTX_W{1'b0}};
-        pool_rho_upd_val    = 256'd0;
-        pool_rho_upd_lvl    = 2'd0;
-        for (int c = 0; c < NUM_CTX; c++) begin
-          if (!job_ready[c]) begin
-            pool_rho_chk_ctx_id = seq_rho_chk_ctx_id[c*CTX_W +: CTX_W];
-            pool_rho_chk_val    = seq_rho_chk_val[c*256 +: 256];
-            pool_rho_chk_lvl    = seq_rho_chk_lvl[c*2 +: 2];
-          end
-          if (seq_rho_upd_valid[c]) begin
-            pool_rho_upd_valid  = 1'b1;
-            pool_rho_upd_ctx_id = seq_rho_upd_ctx_id[c*CTX_W +: CTX_W];
-            pool_rho_upd_val    = seq_rho_upd_val[c*256 +: 256];
-            pool_rho_upd_lvl    = seq_rho_upd_lvl[c*2 +: 2];
-          end
-        end
-      end
-      always_comb begin
-        for (int c = 0; c < NUM_CTX; c++) begin
-          seq_rho_cache_hit[c] = pool_rho_cache_hit &&
-                                 (pool_rho_chk_ctx_id == seq_rho_chk_ctx_id[c*CTX_W +: CTX_W]);
-        end
-      end
-    end
-  endgenerate
-
   // ---------------------------------------------------------------------------
   // Context Memory Pool (28 BRAM36/ctx + Matrix-A rho_tag Cache Directory)
   // ---------------------------------------------------------------------------
@@ -308,9 +303,7 @@ module mcsa_core #(
     logic [NUM_MEM_PORTS*4-1:0] m;
     m = '0;
     m[0*4 +: 4] = 4'b1111; // P_HOST: all 4 slices
-    for (int c = 0; c < NUM_CTX; c++) begin
-      m[(1 + c)*4 +: 4] = (mode == 3) ? 4'b0000 : 4'b1000; // P_SEQ: BANK_META (slice 3) R/W[63:0]
-    end
+    m[P_SEQ*4  +: 4] = (mode == 3) ? 4'b0000 : 4'b1000; // P_SEQ: BANK_META (slice 3) R/W[63:0]
     m[P_NTT*4  +: 4] = 4'b1110; // P_NTT: never MAT_A
     m[P_PWM*4  +: 4] = ((mode == 1) || (mode == 3)) ? 4'b1100 : 4'b1111; // P_PWM: reads all, writes WW/KSM
     m[P_K0*4   +: 4] = (mode == 2) ? 4'b1000 :
@@ -330,9 +323,7 @@ module mcsa_core #(
     logic [NUM_MEM_PORTS-1:0] m;
     m = '0;
     m[0]      = HOST_USE_PRE_SLICE;
-    for (int c = 0; c < NUM_CTX; c++) begin
-      m[1 + c] = 1'b1; // P_SEQ: BANK_META (slice 3) only
-    end
+    m[P_SEQ]  = 1'b1; // P_SEQ: BANK_META (slice 3) only
     m[P_NTT]  = 1'b1;
     m[P_PWM]  = 1'b1;
     m[P_K0]   = 1'b1;
@@ -445,7 +436,8 @@ module mcsa_core #(
     // Port 0 (host_mmio) pre-validates addresses at capture; all core ports are trusted
     .TRUSTED_PORT_MASK     ({NUM_MEM_PORTS{1'b1}}),
     .PRE_SLICE_PORT_MASK   (CORE_PRE_SLICE_PORT_MASK),
-    .GRP_PORT              (P_PWM)
+    .GRP_PORT              (P_PWM),
+    .LOC_PORT              (P_SEQ)
   ) u_mem_pool (
     .clk_sys           (clk_sys),
     .rst_n             (rst_mem_n),
@@ -471,14 +463,25 @@ module mcsa_core #(
     .grp_wdata         (pwm_mem_wdata[PWM_WR_LANE*WORD_W +: WORD_W]),
     .grp_rdata         (pwm_mem_rdata),
     .grp_rvalid        (pwm_mem_rvalid),
-    .rho_chk_ctx_id    (pool_rho_chk_ctx_id),
-    .rho_chk_val       (pool_rho_chk_val),
-    .rho_chk_lvl       (pool_rho_chk_lvl),
-    .rho_cache_hit     (pool_rho_cache_hit),
-    .rho_upd_valid     (pool_rho_upd_valid),
-    .rho_upd_ctx_id    (pool_rho_upd_ctx_id),
-    .rho_upd_val       (pool_rho_upd_val),
-    .rho_upd_lvl       (pool_rho_upd_lvl),
+    .loc_req_valid     (seq_mem_req_valid),
+    .loc_req_ready     (seq_mem_req_ready),
+    .loc_we            (seq_mem_we),
+    .loc_ctx_id        (seq_mem_ctx_id),
+    .loc_bank_id       (seq_mem_bank_id),
+    .loc_poly_idx      (seq_mem_poly_idx),
+    .loc_word_idx      (seq_mem_word_idx),
+    .loc_wdata         (seq_mem_wdata),
+    .loc_rdata         (seq_mem_rdata),
+    .loc_rvalid        (seq_mem_rvalid),
+    .loc_slice_vld_i   (seq_mem_slice_vld),
+    .rho_chk_ctx_id    (seq_rho_chk_ctx_id),
+    .rho_chk_val       (seq_rho_chk_val),
+    .rho_chk_lvl       (seq_rho_chk_lvl),
+    .rho_cache_hit     (seq_rho_cache_hit),
+    .rho_upd_valid     (seq_rho_upd_valid),
+    .rho_upd_ctx_id    (seq_rho_upd_ctx_id),
+    .rho_upd_val       (seq_rho_upd_val),
+    .rho_upd_lvl       (seq_rho_upd_lvl),
     .rho_inv_valid     (1'b0),
     .rho_inv_ctx_id    ({CTX_W{1'b0}}),
     .rho_tag_valid_vec (rho_tag_valid_vec)
@@ -527,13 +530,8 @@ module mcsa_core #(
   genvar gc;
   generate
     for (gc = 0; gc < NUM_CTX; gc++) begin : gen_seq
-      localparam int MP = 1 + gc;
-      /* verilator lint_off UNUSED */
-      logic _unused_seq_rdy;
-      assign _unused_seq_rdy = mem_req_ready[MP];
-      /* verilator lint_on UNUSED */
-
-      assign mem_slice_vld[MP*4 +: 4] = {mem_req_valid[MP], 3'b000};
+      // Slice-local lane gc: pre-sliced to BANK_META (slice 3) of context gc
+      assign seq_mem_slice_vld[gc*4 +: 4] = {seq_mem_req_valid[gc], 3'b000};
       ctx_sequencer #(
         .CTX_W  (CTX_W),
         .WORD_W (WORD_W)
@@ -561,16 +559,16 @@ module mcsa_core #(
         .rho_upd_ctx_id     (seq_rho_upd_ctx_id[gc*CTX_W +: CTX_W]),
         .rho_upd_val        (seq_rho_upd_val[gc*256 +: 256]),
         .rho_upd_lvl        (seq_rho_upd_lvl[gc*2 +: 2]),
-        .mem_req_valid      (mem_req_valid[MP]),
-        .mem_req_ready      (mem_req_ready[MP]),
-        .mem_we             (mem_we[MP]),
-        .mem_ctx_id         (mem_ctx_id[MP*CTX_W +: CTX_W]),
-        .mem_bank_id        (mem_bank_id[MP*4 +: 4]),
-        .mem_poly_idx       (mem_poly_idx[MP*6 +: 6]),
-        .mem_word_idx       (mem_word_idx[MP*5 +: 5]),
-        .mem_wdata          (mem_wdata[MP*WORD_W +: WORD_W]),
-        .mem_rdata          (mem_rdata[MP*WORD_W +: WORD_W]),
-        .mem_rvalid         (mem_rvalid[MP]),
+        .mem_req_valid      (seq_mem_req_valid[gc]),
+        .mem_req_ready      (seq_mem_req_ready[gc]),
+        .mem_we             (seq_mem_we[gc]),
+        .mem_ctx_id         (seq_mem_ctx_id[gc*CTX_W +: CTX_W]),
+        .mem_bank_id        (seq_mem_bank_id[gc*4 +: 4]),
+        .mem_poly_idx       (seq_mem_poly_idx[gc*6 +: 6]),
+        .mem_word_idx       (seq_mem_word_idx[gc*5 +: 5]),
+        .mem_wdata          (seq_mem_wdata[gc*WORD_W +: WORD_W]),
+        .mem_rdata          (seq_mem_rdata[gc*WORD_W +: WORD_W]),
+        .mem_rvalid         (seq_mem_rvalid[gc]),
         .ntt_cmd_valid      (seq_ntt_cmd_valid[gc]),
         .ntt_cmd_ready      (seq_ntt_cmd_ready[gc]),
         .ntt_cmd_engine_op  (seq_ntt_cmd_op[gc*4 +: 4]),
@@ -893,9 +891,32 @@ module mcsa_core #(
   logic             core_idle_q;
   logic             k1_sel_host;
 
-  assign k1_sel_host       = !arb_k1_owner_q && core_idle_q && host_k1_cmd_valid;
-  assign arb_k1_cmd_ready  = !host_k1_owner_q && k1_eng_cmd_ready;
-  assign host_k1_cmd_ready = !arb_k1_owner_q && core_idle_q && k1_eng_cmd_ready;
+  generate
+    if (NUM_CTX == 1) begin : gen_k1_host_idle
+      // Host Keccak-1 commands only while the (single) context is idle
+      assign k1_sel_host       = !arb_k1_owner_q && core_idle_q && host_k1_cmd_valid;
+      assign arb_k1_cmd_ready  = !host_k1_owner_q && k1_eng_cmd_ready;
+      assign host_k1_cmd_ready = !arb_k1_owner_q && core_idle_q && k1_eng_cmd_ready;
+    end else begin : gen_k1_host_interleave
+      // NUM_CTX >= 2: a pending host command (e.g. HASH_TR while preparing an
+      // idle context) takes Keccak-1 at its next free slot ahead of the
+      // arbiter instead of waiting for every other context to become idle.
+      // The select uses only registered owner flags + the host valid, so no
+      // arbiter cone feeds it; the arbiter is held off while a host command
+      // is pending. Handshake ownership: engine_arbiter (OOO mode for
+      // NUM_CTX >= 2) raises eng_cmd_valid only as cmd_fire, i.e. together
+      // with arb_k1_cmd_ready, so every Keccak-1 accept belongs to exactly one
+      // source even in the engine's done cycle (owner flags still set);
+      // test_dual_ctx_interleave checks this every cycle under host storms.
+      /* verilator lint_off UNUSED */
+      logic _unused_core_idle;
+      assign _unused_core_idle = core_idle_q;
+      /* verilator lint_on UNUSED */
+      assign k1_sel_host       = !arb_k1_owner_q && host_k1_cmd_valid;
+      assign arb_k1_cmd_ready  = !host_k1_owner_q && !host_k1_cmd_valid && k1_eng_cmd_ready;
+      assign host_k1_cmd_ready = !arb_k1_owner_q && k1_eng_cmd_ready;
+    end
+  endgenerate
 
   assign k1_eng_cmd_valid   = arb_k1_cmd_valid || k1_sel_host;
   assign k1_eng_cmd_ctx_id  = k1_sel_host ? host_k1_cmd_ctx_id  : arb_k1_cmd_ctx_id;
@@ -1165,7 +1186,11 @@ module mcsa_core #(
 
   // ---------------------------------------------------------------------------
   // Team 3 Engine 4: Aux Poly Units (Port P_AUX)
+  //   aux_out_ctx_id: context of the HINT_PACK stream (aux latches the command
+  //   ctx_id for its whole operation and drives it on its memory port).
   // ---------------------------------------------------------------------------
+  assign aux_out_ctx_id = mem_ctx_id[P_AUX*CTX_W +: CTX_W];
+
   aux_poly_units #(
     .CTX_W  (CTX_W),
     .WORD_W (WORD_W)

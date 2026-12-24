@@ -366,6 +366,8 @@ def _run_cocotb_verilator(
         *[str(s) for s in sources],
     ]
     subprocess.run(cmd, check=True, cwd=sim_build)
+    for stale in sim_build.glob("*.a"):  # verilated.mk appends to Vtop__ALL.a (ar -cr)
+        stale.unlink()
     subprocess.run(
         ["make", "-j4", "-C", str(sim_build), "-f", "Vtop.mk", f"VM_TRACE={int(dump_wave)}"],
         check=True,
