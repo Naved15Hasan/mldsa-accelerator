@@ -458,16 +458,9 @@
  "jobs_per_cpu_second": 0.6214,
  "output_hash": "f506a8aaab61203a49aabec146e2ed18fc9aa8ab00534e0aae739402723ea174",
  "manifest": {
-  "git_commit": "bdffeebb41de122c47e7035a932d77beb629fed8",
-  "git_dirty": true,
-  "git_untracked_code": [
-   "golden/vectors/wycheproof/mldsa_44_sign_seed_test.json",
-   "golden/vectors/wycheproof/mldsa_65_sign_seed_test.json",
-   "golden/vectors/wycheproof/mldsa_87_sign_seed_test.json",
-   "host/board_conf_seed_session.sh",
-   "tb/integration/test_wp_seed_sim.py",
-   "tools/wp_seed_oracle.py"
-  ],
+  "git_commit": "7c8c789f3f8feeb325618db6388ea8b58fe4ec69",
+  "git_dirty": false,
+  "git_untracked_code": [],
   "verilator": "Verilator 4.038 2020-07-11 rev v4.036-114-g0cd4a57ad",
   "cocotb": "1.9.2",
   "python": "3.10.12",
