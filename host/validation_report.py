@@ -42,6 +42,30 @@ def sec_c1(out: List[str]) -> None:
     out.append(f"\nAcceptance (0 mismatches on all 1,466 vectors, both builds): {ok(met)}. A *host precheck* row "
                "is a vector whose expected result is *reject*, refused by the host before a job (e.g. context > 255 B); "
                "it counts as a pass of the expected outcome. Raw: `docs/validation/results/board_conf/`.\n\n")
+    out.append("**Wycheproof seeded Sign vectors** (`mldsa_{44,65,87}_sign_seed_test.json`, 287 tests, added after the "
+               "audit). Each valid test runs KeyGen on the hardware from the 32-byte seed, checks pk and sk, then signs "
+               "with the key read back from the hardware and compares the signature bit-exactly.\n\n"
+               "| Build | Vectors | Pass | KeyGen pk/sk match | Sig match | Mismatch | Error | Host precheck reject |\n"
+               "|---|---:|---:|---:|---:|---:|---:|---:|\n")
+    smet = True
+    for tag, f in (("NUM_CTX=1", "conformance_seed_numctx1"), ("NUM_CTX=2 ctx0", "conformance_seed_numctx2"),
+                   ("NUM_CTX=2 ctx1", "conformance_seed_numctx2_ctx1")):
+        d = load(f"board_conf/{f}.json")
+        if not d:
+            smet = False
+            continue
+        t = d["totals"]
+        smet &= t["mismatch"] == 0 and t["error"] == 0 and t["vectors"] == 287
+        out.append(f"| {tag} | {t['vectors']} | {t['pass']} | {t['keygen_pk_match']}/{t['keygen_sk_match']} | "
+                   f"{t['sign_sig_match']} | {t['mismatch']} | {t['error']} | {t['host_reject']} |\n")
+    o = load("board_conf/oracle_seed.json")
+    sim = load("sim_conf_seed/sim_seed.json")
+    out.append(f"\nAcceptance (0 mismatches on all 287 seeded vectors, both builds): {ok(smet)}. The same vectors also "
+               f"pass in RTL simulation (`sim_conf_seed/sim_seed.json`{'' if sim else ', **missing**'}), and golden, "
+               "mldsa-native and dilithium-py agree on every one, pq-crystals on all but the 42 ExternalMu tests "
+               "(its API has no ExternalMu, so only their KeyGen was checked) "
+               f"(`board_conf/oracle_seed.json`{'' if o else ', **missing**'}). Wycheproof coverage is now "
+               "851 + 287 = 1,138 vectors; with ACVP, 1,753 in total.\n\n")
 
 
 def sec_c2(out: List[str]) -> None:
@@ -121,8 +145,29 @@ def sec_c6(out: List[str]) -> None:
                 g = lambda k: f"{c[k]:,.0f}" if isinstance(c.get(k), (int, float)) else "n/a"
                 out.append(f"| NUM_CTX={n} | {l} | {mode.capitalize()}-A | {v['jobs']:,} | {g('mean')} | {g('median')} | "
                            f"{g('p90')} | {g('p99')} | {g('min')} | {g('max')} | {v['sig_mismatches']} |\n")
-    out.append("\nAttempts histograms and the goodness-of-fit against the FIPS 204 acceptance model are in "
-               "`board_perf/sign_dist_numctx{1,2}.json`.\n\n")
+    out.append("\n**Attempts per Sign vs the geometric FIPS 204 acceptance model** (χ² goodness of fit; "
+               "\"fit\" = p ≥ 0.01). The attempt count of every board job matched the golden model's κ trace, so a "
+               "failed fit is a property of the model, not of the hardware: the 20,000-key software control "
+               "(same model, no hardware) fails it too at ML-DSA-87.\n\n")
+    out.append("| Source | Level | Mode | n | Mean attempts | FIPS 204 E[attempts] | χ² p | Fit |\n"
+               "|---|---|---|---:|---:|---:|---:|---|\n")
+    for n in (1, 2):
+        d = load(f"board_perf/sign_dist_numctx{n}.json")
+        if not d:
+            continue
+        if n == 1:
+            for l in LEVELS:
+                sc = d.get("software_control", {}).get(l)
+                if sc:
+                    out.append(f"| software control | {l} | — | {sc.get('n', 20000):,} | {sc.get('sample_mean', float('nan')):.3f} | "
+                               f"{1 / sc['p_accept']:.2f} | {sc['chi2_p_value']:.2g} | {'yes' if sc['accept'] else '**no**'} |\n")
+        for l in LEVELS:
+            for mode in ("cold", "warm"):
+                x = d["levels"][l][mode]["attempts"]
+                out.append(f"| NUM_CTX={n} board | {l} | {mode.capitalize()}-A | {x['n']:,} | {x['sample_mean']:.3f} | "
+                           f"{x['expected_mean']:.2f} | {x['chi2_p_value']:.2g} | {'yes' if x['accept'] else '**no**'} |\n")
+    out.append("\nWarm-A uses 4 keys per level, so the confidence intervals in the JSON are per-job, not clustered by "
+               "key; Cold-A has n = 1,000 per level.\n\n")
 
 
 def sec_c7(out: List[str]) -> None:
@@ -140,7 +185,20 @@ def sec_c7(out: List[str]) -> None:
             if a is None or b is None:
                 continue
             out.append(f"| {l} | {op} | {a:,.0f} | {b:,.0f} | {gain:.2f}× |\n" if gain else f"| {l} | {op} | {a:,.0f} | {b:,.0f} | n/a |\n")
-    out.append("\nBoundary and window per row: `board_perf/throughput_numctx{1,2}.json` (BURST / host-driven, labelled).\n\n")
+    out.append("\nEvery row is the BURST boundary: Warm-A replay of one identical job by the on-chip Mode-2 generator, "
+               "with no UART traffic. These are upper bounds on sustained rate, not host-observed rates. The "
+               "NUM_CTX=2 start skew between contexts is a modelled 4,500 cycles, not a measurement.\n\n")
+    out.append("The mix row above uses the better of two NUM_CTX=2 schedules (\"symmetric\": both contexts run the "
+               "same 70/30 mix). With each context dedicated to one operation:\n\n"
+               "| Level | Dedicated schedule ops/s | NUM_CTX=1 ops/s | Gain |\n|---|---:|---:|---:|\n")
+    for l in LEVELS:
+        try:
+            ded = d["levels"][l]["burst"]["mix_70v_30s"]["schedules"]["dedicated"]["ops_per_s"]
+            ref = d["numctx2_gain"][l]["mix_70v_30s"]["numctx1_build"]
+            out.append(f"| {l} | {ded:,.0f} | {ref:,.0f} | {ded / ref:.2f}× |\n")
+        except KeyError:
+            pass
+    out.append("\nBoundary and window per row: `board_perf/throughput_numctx{1,2}.json`.\n\n")
 
 
 def sec_misc(out: List[str]) -> None:
@@ -161,6 +219,28 @@ def sec_misc(out: List[str]) -> None:
     out.append("\n")
 
 
+def sec_caveats(out: List[str]) -> None:
+    out.append("## Caveats from the audit\n\n"
+               "These come from [`audit.md`](audit.md) and qualify the tables above.\n\n"
+               "- **C1:** \"1466/1466\" means 1,421 vectors ran on the hardware with 0 mismatches and 45 invalid "
+               "vectors were refused by the host pre-check, as expected (listed by tcId in the JSON). The 287 Wycheproof "
+               "seeded Sign vectors are reported separately in C1.\n"
+               "- **C2:** the board has no per-reason reject readout, so the board's reject reasons are the golden "
+               "model's prediction checked through exact attempt counts. 21 of the 87 board vectors repeat cases "
+               "from the 66 distinct leancrypto cases. MAKEHINT is reached only by forced-state injection in "
+               "simulation.\n"
+               "- **C3:** in ExternalMu Verify the public key does not enter μ, so flips of low t1 bits can still "
+               "verify (3,616 of 74,856 negatives, matching a first-order model at every level). Every "
+               "implementation agrees. Only two independent implementation families were available.\n"
+               "- **C7:** see the BURST note and the dedicated-schedule table in C7.\n"
+               "- **C8:** the comparison's Sign headline is a 15-job model, not the C6 Cold-A mean (ML-DSA-87: "
+               "52,012 vs 52,897 cycles), and LUT·µs ignores DSP and BRAM and mixes FPGA families. See "
+               "`comparison.md`.\n"
+               "- **C9:** result manifests written before commit bdffeeb record commit 5bcab58, which did not yet "
+               "contain the generating scripts. The auditor reran every quick gate on the current tree and got "
+               "identical outputs. Manifests now list untracked code files.\n\n")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--out", default=str(REPO / "docs/validation/summary.md"))
@@ -168,7 +248,7 @@ def main() -> int:
     out = ["# Phase A (P0) validation summary\n\n",
            "Generated by `host/validation_report.py` from `docs/validation/results/`. Claims, boundaries and acceptance "
            "criteria: [`eval_plan.md`](eval_plan.md). Independent audit: [`audit.md`](audit.md).\n\n"]
-    for f in (sec_c1, sec_c2, sec_c3, sec_c4, sec_c6, sec_c7, sec_misc):
+    for f in (sec_c1, sec_c2, sec_c3, sec_c4, sec_c6, sec_c7, sec_misc, sec_caveats):
         try:
             f(out)
         except Exception as e:  # noqa: BLE001  — never hide a section silently

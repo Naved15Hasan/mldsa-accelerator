@@ -40,6 +40,16 @@ Usage:
   python3 host/board_vector_runner.py --build numctx2 --bitstream vivado/output/....bit
   python3 host/board_vector_runner.py --check  [--require-builds numctx1,numctx2]   # gate, no board
 Options: --limit-per-group N (smoke), --only SUITE[,SUITE], --port, --ctx.
+
+Seeded Wycheproof suite (``--seed``, separate results, the default suites above are unchanged):
+  wp_sign_seed: mldsa_{44,65,87}_sign_seed_test.json (287 vectors). Per vector, Cold-A: the 32-byte
+  privateSeed xi is written to META_XI_POLY and KeyGen runs ON THE HARDWARE; pk and sk are read back and
+  compared with the group publicKey / golden KeyGen_internal(xi). Then the hardware-derived sk is
+  strict-unpacked and Sign runs (deterministic, as the noseed path), the signature is compared bit-exact
+  and self-verified on the hardware. Seed length != 32 B or ctx > 255 B -> host pre-check reject (no
+  board contact), same host_reject convention as the noseed suite.
+  python3 host/board_vector_runner.py --seed --build numctx1 [--ctx 1]   -> conformance_seed_<tag>.json
+  python3 host/board_vector_runner.py --check-seed [--require-tags numctx1,numctx2,numctx2_ctx1]
 """
 from __future__ import annotations
 
@@ -70,6 +80,10 @@ BITS = {
 EXPECTED_NUM_CTX = {"numctx1": 1, "numctx2": 2}
 EXPECTED_COUNTS = {"acvp_keygen": 75, "acvp_sigver": 180, "acvp_siggen": 360, "wp_verify": 631, "wp_sign": 220}
 SUITES = tuple(EXPECTED_COUNTS)
+# Seeded Wycheproof suite: deliberately NOT in EXPECTED_COUNTS / SUITES (own mode, own result files).
+SEED_COUNTS = {"wp_sign_seed": 287}
+SEED_SUITES = tuple(SEED_COUNTS)
+ALL_SUITES = SUITES + SEED_SUITES
 BANK_MAT_A = 0
 
 
@@ -122,6 +136,14 @@ def iter_vectors(suites: Tuple[str, ...]) -> Iterator[Dict[str, Any]]:
             for gi, g in enumerate(data["testGroups"]):
                 for tc in g["tests"]:
                     yield {"suite": "wp_sign", "file": fn, "tgId": gi, "tcId": tc["tcId"],
+                           "param": data["algorithm"], "tc": tc, "g": g}
+    if "wp_sign_seed" in suites:
+        for lvl in (44, 65, 87):
+            fn = f"mldsa_{lvl}_sign_seed_test.json"
+            data = json.loads((WP_DIR / fn).read_text())
+            for gi, g in enumerate(data["testGroups"]):
+                for tc in g["tests"]:
+                    yield {"suite": "wp_sign_seed", "file": fn, "tgId": gi, "tcId": tc["tcId"],
                            "param": data["algorithm"], "tc": tc, "g": g}
 
 
@@ -269,6 +291,9 @@ class Runner:
             else:
                 rec["outcome"] = "pass"
 
+        elif suite == "wp_sign_seed":
+            self._run_seed(v, p, lvl, rec)
+
         elif suite in ("acvp_siggen", "wp_sign"):
             if suite == "acvp_siggen":
                 deterministic = bool(g["deterministic"])
@@ -342,6 +367,82 @@ class Runner:
         rec["e2e_s"] = round((time.perf_counter_ns() - t0) / 1e9, 4)
         return rec
 
+    def _run_seed(self, v: Dict[str, Any], p, lvl: int, rec: Dict[str, Any]) -> None:
+        """wp_sign_seed: hardware KeyGen(xi) -> compare pk/sk -> Sign with the hardware-derived sk."""
+        d, drv = self.d, self.drv
+        tc, g = v["tc"], v["g"]
+        flags = set(tc.get("flags", []))
+        is_internal = "Internal" in flags
+        deterministic = "rnd" not in tc
+        iface, ext_mu = ("internal" if is_internal else "external"), is_internal
+        xi = bytes.fromhex(g["privateSeed"])
+        pk_exp = bytes.fromhex(g.get("publicKey") or "")
+        rnd = bytes.fromhex(tc["rnd"]) if "rnd" in tc else (b"\x00" * 32)
+        msg = bytes.fromhex(tc.get("msg", ""))
+        ctx = bytes.fromhex(tc.get("ctx", ""))
+        mu = bytes.fromhex(tc.get("mu", ""))
+        expected_valid = tc["result"] == "valid"
+        sig_exp = bytes.fromhex(tc["sig"]) if expected_valid else None
+        rec.update(op="keygen+sign", iface=iface, prehash="pure", ext_mu=ext_mu, deterministic=deterministic,
+                   msg_len=len(msg), ctx_len=len(ctx), seed_len=len(xi), flags=sorted(flags),
+                   wp_result=tc["result"], expected=("pk+sk+sig" if expected_valid else "reject"))
+        # Host pre-checks first (no board contact): fixed 32-byte META_XI_POLY slot, 8-bit ctx_len.
+        pre = None
+        if len(xi) != 32:
+            pre = f"privateSeed length {len(xi)} != 32"
+        elif len(ctx) > 255:
+            pre = f"ctx length {len(ctx)} > 255"
+        if pre is not None:
+            rec.update(reject_path="host_precheck", reject_reason=pre)
+            rec["outcome"] = "mismatch" if expected_valid else "host_reject"
+            return
+        # 1. KeyGen on the hardware (Cold-A).
+        pk_gold, sk_gold = ref.keygen_internal(xi, p)
+        drv.host_write_bytes(d.BANK_META, d.META_XI_POLY, xi)
+        kj = self._job("keygen", lvl, hedged=False)
+        pk_hw, sk_hw = drv.pack_pk(p), drv.pack_sk(p)
+        kg = dict(kj, pk_match=(pk_hw == pk_exp), pk_match_golden=(pk_hw == pk_gold),
+                  sk_match_golden=(sk_hw == sk_gold), golden_pk_eq_vector=(pk_gold == pk_exp),
+                  pk_sha256=sha256_hex(pk_hw), sk_sha256=sha256_hex(sk_hw))
+        rec["keygen"] = kg
+        kg_ok = (kg["pk_match"] and kg["pk_match_golden"] and kg["sk_match_golden"]
+                 and kj["cache_hit"] == 0 and kj["final_kappa"] == 0)
+        # 2. Sign with the hardware-derived sk (strict unpack, Cold-A), as the noseed path.
+        r = self.hw_sign(p, sk_hw, rnd, deterministic=deterministic, iface=iface, prehash="pure", ext_mu=ext_mu,
+                         msg=msg, ctx=ctx, mu=mu)
+        sig_got = r.pop("sig")
+        rec.update(r)
+        if not expected_valid:
+            # Only reachable for an invalid vector the host pre-check does not catch (none in the files).
+            if sig_got is not None:
+                rec["sig_got_hex"] = sig_got.hex()
+            rec["outcome"] = "pass" if (sig_got is None and kg_ok) else "mismatch"
+            return
+        if sig_got is None:
+            rec["outcome"] = "mismatch"
+            return
+        rec["sig_sha256"] = sha256_hex(sig_got)
+        match = sig_got == sig_exp
+        rec["sig_match"] = match
+        if not match:
+            ct = p.c_tilde_bytes
+            zb = 32 * p.gamma1_bits * p.l
+            rec["diff_fields"] = [name for name, a, b in (
+                ("c_tilde", 0, ct), ("z", ct, ct + zb), ("h", ct + zb, len(sig_exp)))
+                if sig_got[a:b] != sig_exp[a:b]]
+            rec["sig_got_hex"] = sig_got.hex()
+        ok = kg_ok and match and r.get("cache_hit", 0) == 0
+        if ok:
+            rv = self.hw_verify(p, pk_hw, sig_got, iface=iface, prehash="pure", ext_mu=ext_mu,
+                                msg=msg, ctx=ctx, mu=mu)
+            rec["self_verify"] = {k: rv.get(k) for k in ("got", "cache_hit", "total_cyc", "reject_path")}
+            ok = rv["got"] is True and rv.get("cache_hit", 0) == 0
+        if not kg_ok:
+            rec["diff_fields"] = (rec.get("diff_fields") or []) + [
+                n for n, k in (("pk", "pk_match"), ("pk_golden", "pk_match_golden"), ("sk", "sk_match_golden"))
+                if not kg[k]]
+        rec["outcome"] = "pass" if ok else "mismatch"
+
 
 # =============================================================================
 # Board session / checkpointing
@@ -402,6 +503,18 @@ def summarize(records: List[Dict[str, Any]], expected_total: Optional[int]) -> D
     hw_jobs = [r for r in records if "cache_hit" in r]
     tot["hw_jobs"] = len(hw_jobs)
     tot["hw_jobs_cache_hit_nonzero"] = sum(1 for r in hw_jobs if r["cache_hit"] != 0)
+    kg_nested = [r["keygen"] for r in records if isinstance(r.get("keygen"), dict)]
+    if kg_nested:  # wp_sign_seed: hardware KeyGen job per vector, recorded under rec["keygen"]
+        tot["keygen_jobs"] = len(kg_nested)
+        tot["keygen_cache_hit_nonzero"] = sum(1 for k in kg_nested if k["cache_hit"] != 0)
+        tot["hw_jobs_cache_hit_nonzero"] += tot["keygen_cache_hit_nonzero"]
+        tot["keygen_pk_match"] = sum(1 for k in kg_nested if k["pk_match"] and k["pk_match_golden"])
+        tot["keygen_sk_match"] = sum(1 for k in kg_nested if k["sk_match_golden"])
+        tot["sign_sig_match"] = sum(1 for r in records if r.get("sig_match") is True)
+        cyc_kg: Dict[str, List[int]] = {}
+        for r in records:
+            if r["outcome"] == "pass" and isinstance(r.get("keygen"), dict):
+                cyc_kg.setdefault(f"keygen/{r['param']}", []).append(r["keygen"]["total_cyc"])
     tot["self_verify_jobs"] = sum(1 for r in records if "self_verify" in r)
     tot["mu_source"] = {}
     for r in records:
@@ -418,25 +531,39 @@ def summarize(records: List[Dict[str, Any]], expected_total: Optional[int]) -> D
                 r.get("op") in ("keygen", "sign") or (r.get("op") == "verify" and r.get("got") is True)):
             k = f"{r['op']}/{r['param']}"
             cyc.setdefault(k, []).append(r["total_cyc"])
+        elif r["outcome"] == "pass" and "total_cyc" in r and r.get("op") == "keygen+sign":
+            cyc.setdefault(f"sign/{r['param']}", []).append(r["total_cyc"])
+    if kg_nested:
+        cyc.update(cyc_kg)
     tot["core_cycles_cold_a"] = {k: {"n": len(v), "min": min(v), "max": max(v), "mean": round(sum(v) / len(v), 1)}
                                  for k, v in sorted(cyc.items())}
     return tot
 
 
-def finalize(build: str, bit: Path, ckpt: Path, out_json: Path, extra: Dict[str, Any], full: bool) -> Dict[str, Any]:
+def seed_sources() -> List[Dict[str, str]]:
+    return [{"file": f"golden/vectors/wycheproof/{fn}",
+             "url": f"https://raw.githubusercontent.com/C2SP/wycheproof/main/testvectors_v1/{fn}",
+             "sha256": sha256_file(WP_DIR / fn)} for fn in (f"mldsa_{l}_sign_seed_test.json" for l in (44, 65, 87))]
+
+
+def finalize(build: str, bit: Path, ckpt: Path, out_json: Path, extra: Dict[str, Any], full: bool,
+             seed: bool = False) -> Dict[str, Any]:
     from ops.toolchain_manifest import manifest
     bit_sha = sha256_file(bit)
     done = load_checkpoint(ckpt, bit_sha)
     records = list(done.values())
-    n_exp = sum(EXPECTED_COUNTS.values()) if full else None
+    counts = SEED_COUNTS if seed else EXPECTED_COUNTS
+    n_all = sum(counts.values())
+    n_exp = n_all if full else None
     totals = summarize(records, n_exp)
     not_expressible = [{"suite": r["suite"], "file": r["file"], "tcId": r["tcId"], "flags": r.get("flags"),
                         "reason": r.get("reject_reason")} for r in records if r["outcome"] == "host_reject"]
     mismatches = [{k: r.get(k) for k in ("suite", "file", "tcId", "outcome", "diff_fields", "error", "got",
-                                          "expected")} for r in records if r["outcome"] in ("mismatch", "error")]
+                                          "expected", "keygen")} for r in records if r["outcome"] in ("mismatch", "error")]
     res = {
-        "workstream": "board_conf",
-        "claim": "C1 (board half)",
+        "workstream": "board_conf_seed" if seed else "board_conf",
+        "claim": "C1 (board half)" + (": C2SP Wycheproof sign_seed (hardware KeyGen from privateSeed, then "
+                                      "Sign with the hardware-derived key)" if seed else ""),
         "build": build,
         "bitstream": str(bit),
         "bitstream_sha256": bit_sha,
@@ -454,13 +581,15 @@ def finalize(build: str, bit: Path, ckpt: Path, out_json: Path, extra: Dict[str,
                           "preHash vector, mu computed on the host from tr read back from the board (same as the "
                           "sim harness). vector: externalMu / Wycheproof Internal, mu taken from the vector.",
         **extra,
+        **({"vector_sources": seed_sources()} if seed else {}),
         "totals": totals,
-        "acceptance": {"criterion": "0 mismatches, 0 errors, all 1466 vectors, cache_hit==0 on every job",
+        "acceptance": {"criterion": f"0 mismatches, 0 errors, all {n_all} vectors, cache_hit==0 on every job"
+                                    + (" (KeyGen and Sign), hardware pk/sk == vector/golden" if seed else ""),
                        "met": bool(full and totals.get("complete") and totals["mismatch"] == 0
                                    and totals["error"] == 0 and totals["hw_jobs_cache_hit_nonzero"] == 0)},
         "not_expressible": not_expressible,
         "failures": mismatches,
-        "vectors": sorted(records, key=lambda r: (SUITES.index(r["suite"]), r["file"], r["tcId"])),
+        "vectors": sorted(records, key=lambda r: (ALL_SUITES.index(r["suite"]), r["file"], r["tcId"])),
         "manifest": manifest(bitstream=str(bit), build_tag=build),
     }
     out_json.write_text(json.dumps(res, indent=1) + "\n")
@@ -474,14 +603,20 @@ def run(a) -> int:
     build = a.build
     bit = Path(a.bitstream or BITS[build]).resolve()
     bit_sha = sha256_file(bit)
-    suites = tuple(a.only.split(",")) if a.only else SUITES
-    full = not a.only and a.limit_per_group is None
+    seed = bool(getattr(a, "seed", False))
+    if seed:
+        suites, counts_exp, prefix = SEED_SUITES, SEED_COUNTS, "conformance_seed_"
+        full = a.limit_per_group is None
+    else:
+        suites = tuple(a.only.split(",")) if a.only else SUITES
+        counts_exp, prefix = EXPECTED_COUNTS, "conformance_"
+        full = not a.only and a.limit_per_group is None
     tag = build if full else f"{build}_smoke"
     if a.ctx != 0:
         tag += f"_ctx{a.ctx}"
     RES_DIR.mkdir(parents=True, exist_ok=True)
-    out_json = RES_DIR / f"conformance_{tag}.json"
-    ckpt = RES_DIR / f"conformance_{tag}.partial.jsonl"
+    out_json = RES_DIR / f"{prefix}{tag}.json"
+    ckpt = RES_DIR / f"{prefix}{tag}.partial.jsonl"
     done = load_checkpoint(ckpt, bit_sha)
     if not ckpt.exists():
         with open(ckpt, "w") as f:
@@ -493,7 +628,7 @@ def run(a) -> int:
     for v in vectors:
         counts[v["suite"]] = counts.get(v["suite"], 0) + 1
     for s in suites:
-        assert counts.get(s) == EXPECTED_COUNTS[s], f"{s}: expected {EXPECTED_COUNTS[s]} vectors, found {counts.get(s)}"
+        assert counts.get(s) == counts_exp[s], f"{s}: expected {counts_exp[s]} vectors, found {counts.get(s)}"
     if a.limit_per_group is not None:
         seen: Dict[Tuple[str, str, Any], int] = {}
         sel = []
@@ -557,7 +692,7 @@ def run(a) -> int:
             pass
     res = finalize(build, bit, ckpt, out_json, {"num_ctx_hw_cfg": num_ctx, "ctx": a.ctx, "port": port,
                                                   "suites": list(suites),
-                                                  "limit_per_group": a.limit_per_group}, full)
+                                                  "limit_per_group": a.limit_per_group}, full, seed=seed)
     t = res["totals"]
     print(f"[board_conf] wrote {out_json}: vectors={t['vectors']} pass={t['pass']} host_reject={t['host_reject']} "
           f"mismatch={t['mismatch']} error={t['error']} cache_hit!=0={t['hw_jobs_cache_hit_nonzero']} "
@@ -607,6 +742,113 @@ def check(a) -> int:
                   f"host_reject={t['host_reject']} (not expressible), mismatch=0, error=0, "
                   f"{t['hw_jobs']} Cold-A jobs, sha {cur_sha[:16]}")
     return 0 if ok else 1
+
+
+SEED_TAGS = {"numctx1": ("numctx1", 0), "numctx2": ("numctx2", 0), "numctx2_ctx1": ("numctx2", 1)}
+
+
+def check_seed(a) -> int:
+    """Gate for the wp_sign_seed results (no board access)."""
+    ok = True
+    n_all = sum(SEED_COUNTS.values())
+    for tag in a.require_tags.split(","):
+        build, ctx = SEED_TAGS[tag]
+        p = RES_DIR / f"conformance_seed_{tag}.json"
+        if not p.exists():
+            print(f"[gate_val_board_conf_seed] FAIL {p} missing")
+            ok = False
+            continue
+        r = json.loads(p.read_text())
+        t = r["totals"]
+        cur_sha = sha256_file(BITS[build])
+        errs = []
+        recs = r.get("vectors", [])
+        keys = {x.get("key") for x in recs}
+        if t.get("vectors") != n_all or not t.get("complete") or len(recs) != n_all or len(keys) != n_all:
+            errs.append(f"vectors={t.get('vectors')} records={len(recs)} unique={len(keys)} != {n_all}")
+        if t["per_suite"].get("wp_sign_seed", {}).get("vectors") != n_all:
+            errs.append("wp_sign_seed count")
+        if t["mismatch"] or t["error"]:
+            errs.append(f"mismatch={t['mismatch']} error={t['error']}")
+        if t["hw_jobs_cache_hit_nonzero"] or t.get("keygen_cache_hit_nonzero", 1):
+            errs.append(f"{t['hw_jobs_cache_hit_nonzero']} jobs not Cold-A")
+        # Recompute from records: every valid vector ran HW KeyGen with pk/sk match + bit-exact sig +
+        # self-verify; every invalid vector was refused before the board.
+        n_valid = n_hr = 0
+        for x in recs:
+            if x["wp_result"] == "valid":
+                n_valid += 1
+                kg = x.get("keygen") or {}
+                if not (x["outcome"] == "pass" and kg.get("pk_match") and kg.get("sk_match_golden")
+                        and kg.get("pk_match_golden") and kg.get("cache_hit") == 0 and x.get("sig_match") is True
+                        and x.get("cache_hit") == 0 and (x.get("self_verify") or {}).get("got") is True):
+                    errs.append(f"{x['key']} not fully verified")
+            else:
+                if x["outcome"] != "host_reject" or "keygen" in x:
+                    errs.append(f"{x['key']} invalid vector outcome {x['outcome']}")
+                n_hr += 1
+        if t["pass"] != n_valid or t["host_reject"] != n_hr:
+            errs.append(f"pass={t['pass']} host_reject={t['host_reject']} vs valid={n_valid} invalid={n_hr}")
+        if r["bitstream_sha256"] != cur_sha or r.get("manifest", {}).get("bitstream_sha256") != cur_sha:
+            errs.append(f"bitstream sha {r['bitstream_sha256'][:16]} != current {cur_sha[:16]}")
+        if r.get("num_ctx_hw_cfg") != EXPECTED_NUM_CTX[build] or r.get("ctx") != ctx or r.get("build") != build:
+            errs.append(f"build={r.get('build')} NUM_CTX={r.get('num_ctx_hw_cfg')} ctx={r.get('ctx')}")
+        if "manifest" not in r:
+            errs.append("no manifest")
+        nc = RES_DIR / f"negative_control_seed_{tag}.json"
+        if not nc.exists() or not json.loads(nc.read_text()).get("all_detected"):
+            errs.append(f"{nc.name} missing or not all corrupted expectations detected")
+        if errs:
+            ok = False
+            print(f"[gate_val_board_conf_seed] FAIL {tag}: " + "; ".join(errs[:10]))
+        else:
+            print(f"[gate_val_board_conf_seed] PASS {tag}: {t['vectors']} vectors, pass={t['pass']} "
+                  f"host_reject={t['host_reject']}, mismatch=0, error=0, HW KeyGen pk/sk match "
+                  f"{t['keygen_pk_match']}/{t['keygen_sk_match']}, sig match {t['sign_sig_match']}, "
+                  f"{t['keygen_jobs']} KeyGen + {t['hw_jobs']} Sign jobs Cold-A, sha {cur_sha[:16]}")
+    return 0 if ok else 1
+
+
+def negative_control_seed(a) -> int:
+    """Checker self-test for wp_sign_seed: per level one valid vector with the expected publicKey bit-flipped
+    and one with the expected sig bit-flipped; both must be reported as mismatches."""
+    import copy
+    from ops.toolchain_manifest import manifest
+    bit = Path(a.bitstream or BITS[a.build]).resolve()
+    picks: List[Dict[str, Any]] = []
+    per: Dict[str, int] = {}
+    for v in iter_vectors(SEED_SUITES):
+        if v["tc"]["result"] != "valid" or per.get(v["param"], 0) >= 2:
+            continue
+        i = per.get(v["param"], 0)
+        per[v["param"]] = i + 1
+        v = dict(v)
+        v["tc"], v["g"] = copy.deepcopy(v["tc"]), copy.deepcopy(v["g"])
+        if i == 0:
+            v["g"]["publicKey"] = _flip_hex(v["g"]["publicKey"], 100); v["how"] = "expected publicKey bit flipped"
+        else:
+            v["tc"]["sig"] = _flip_hex(v["tc"]["sig"], 5); v["how"] = "expected sig c_tilde bit flipped"
+        picks.append(v)
+    d, ser, drv, num_ctx, port = open_board(a.port, a.baud, a.ctx)
+    runner = Runner(drv, d)
+    out = []
+    try:
+        for v in picks:
+            rec = runner.run_vector(v)
+            out.append({"suite": v["suite"], "file": v["file"], "tcId": v["tcId"], "param": v["param"],
+                        "corruption": v["how"], "outcome": rec["outcome"],
+                        "detected": rec["outcome"] == "mismatch", "diff_fields": rec.get("diff_fields")})
+    finally:
+        ser.close()
+    n_det = sum(1 for r in out if r["detected"])
+    tag = a.build + (f"_ctx{a.ctx}" if a.ctx else "")
+    res = {"workstream": "board_conf_seed", "kind": "negative_control", "build": a.build, "ctx": a.ctx,
+           "num_ctx_hw_cfg": num_ctx, "cases": len(out), "detected": n_det, "all_detected": n_det == len(out),
+           "results": out, "manifest": manifest(bitstream=str(bit), build_tag=a.build)}
+    pth = RES_DIR / f"negative_control_seed_{tag}.json"
+    pth.write_text(json.dumps(res, indent=1) + "\n")
+    print(f"[board_conf_seed] negative control: {n_det}/{len(out)} corrupted expectations detected -> {pth}")
+    return 0 if n_det == len(out) else 1
 
 
 def _flip_hex(h: str, byte_idx: int) -> str:
@@ -683,13 +925,19 @@ def main() -> int:
     ap.add_argument("--require-builds", default="numctx1,numctx2")
     ap.add_argument("--negative-control", action="store_true",
                     help="checker self-test: corrupted expectations must all be reported as mismatches")
+    ap.add_argument("--seed", action="store_true",
+                    help="run the wp_sign_seed suite (HW KeyGen from privateSeed, then Sign) -> conformance_seed_*")
+    ap.add_argument("--check-seed", action="store_true", help="validate conformance_seed_*.json only (gate)")
+    ap.add_argument("--require-tags", default="numctx1,numctx2,numctx2_ctx1")
     a = ap.parse_args()
+    if a.check_seed:
+        return check_seed(a)
     if a.check:
         return check(a)
     if a.negative_control:
         if not a.build:
             ap.error("--build is required")
-        return negative_control(a)
+        return negative_control_seed(a) if a.seed else negative_control(a)
     if not a.build:
         ap.error("--build is required")
     return run(a)
