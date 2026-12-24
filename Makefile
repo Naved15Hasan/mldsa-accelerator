@@ -192,3 +192,6 @@ gate_s2_12_ctx2_silicon:
 lint_all:
 	$(VERILATOR) -y rtl/core -y rtl/math -y rtl/hash -y rtl/aux -GNUM_CTX=1 --top-module mcsa_nexys_top rtl/pkg/mcsa_pkg.sv rtl/top/*.sv
 	$(VERILATOR) -y rtl/core -y rtl/math -y rtl/hash -y rtl/aux -GNUM_CTX=2 --top-module mcsa_nexys_top rtl/pkg/mcsa_pkg.sv rtl/top/*.sv
+
+# Validation-campaign gate fragments (one file per workstream)
+-include mk/*.mk
