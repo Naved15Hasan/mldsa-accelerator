@@ -1,0 +1,43 @@
+{
+ "workstream": "simdiff",
+ "test": "negative_control",
+ "injected_jobs": [
+  0,
+  1,
+  2
+ ],
+ "detected": [
+  [
+   0,
+   "KEYGEN",
+   "RTL"
+  ],
+  [
+   1,
+   "SIGN",
+   "RTL"
+  ],
+  [
+   2,
+   "VERIFY",
+   "RTL"
+  ]
+ ],
+ "segment_xml_pass": false,
+ "pass": true,
+ "njobs_done": 8,
+ "manifest": {
+  "git_commit": "5bcab5848807093720efbe09b7268b82e246a799",
+  "git_dirty": false,
+  "verilator": "Verilator 4.038 2020-07-11 rev v4.036-114-g0cd4a57ad",
+  "cocotb": "1.9.2",
+  "python": "3.10.12",
+  "os": "Linux 6.8.0-149-generic (Linux-6.8.0-149-generic-x86_64-with-glibc2.35)",
+  "vivado": "2024.2",
+  "place_directive": "\"ExtraTimingOpt\"",
+  "argv": [
+   "tb/validation/simdiff_run.py",
+   "negctl"
+  ]
+ }
+}

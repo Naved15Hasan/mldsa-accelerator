@@ -1,0 +1,1 @@
+PASS 66/66 leancrypto rejection vectors bit-exact in sim (golden 87/87, 4 extref 0 mism); all data-reachable reasons hit per level; NORM_CT0 65/87 structurally impossible; MAKEHINT via directed injection 15/15

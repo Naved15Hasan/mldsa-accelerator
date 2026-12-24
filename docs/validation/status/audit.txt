@@ -1,0 +1,1 @@
+PARTIAL C1 MET (sim half via audit t12 rerun, no artifact), C2 PARTIAL (board reasons inferred, MAKEHINT injection-only), C3 MET, C4 PARTIAL (651/1100 segs, 0 mism, running), C5-C8 MET w/ overclaims (mix gain best-of 1.21-1.24 dedicated, ML-DSA-87 chi2 fail unreported), C9 PARTIAL (validation code untracked, git_dirty=false misleading); see docs/validation/audit.md

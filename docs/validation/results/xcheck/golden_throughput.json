@@ -1,0 +1,79 @@
+{
+ "workstream": "xcheck",
+ "schema": "xcheck.throughput/1",
+ "manifest": {
+  "git_commit": "5bcab5848807093720efbe09b7268b82e246a799",
+  "git_dirty": false,
+  "verilator": "Verilator 4.038 2020-07-11 rev v4.036-114-g0cd4a57ad",
+  "cocotb": "1.9.2",
+  "python": "3.10.12",
+  "os": "Linux 6.8.0-149-generic (Linux-6.8.0-149-generic-x86_64-with-glibc2.35)",
+  "vivado": "2024.2",
+  "place_directive": "\"ExtraTimingOpt\"",
+  "argv": [
+   "tools/xcheck/run_xcheck.py",
+   "--bench"
+  ]
+ },
+ "note": "single process, ops/s; sign = hedged, 1 KiB msg, empty ctx",
+ "ops_per_s": {
+  "ML-DSA-44": {
+   "golden": {
+    "keygen": 160.55,
+    "sign_hedged_1KiB": 27.97,
+    "verify_1KiB": 147.96
+   },
+   "dilithium-py": {
+    "keygen": 209.45,
+    "sign_hedged_1KiB": 35.09,
+    "verify_1KiB": 180.59
+   },
+   "mldsa-native": {
+    "keygen": 53535.46,
+    "sign_hedged_1KiB": 17799.97,
+    "verify_1KiB": 49968.56
+   }
+  },
+  "ML-DSA-65": {
+   "golden": {
+    "keygen": 128.62,
+    "sign_hedged_1KiB": 16.77,
+    "verify_1KiB": 142.27
+   },
+   "dilithium-py": {
+    "keygen": 132.24,
+    "sign_hedged_1KiB": 22.83,
+    "verify_1KiB": 119.57
+   },
+   "mldsa-native": {
+    "keygen": 33603.98,
+    "sign_hedged_1KiB": 8771.43,
+    "verify_1KiB": 25103.95
+   }
+  },
+  "ML-DSA-87": {
+   "golden": {
+    "keygen": 110.64,
+    "sign_hedged_1KiB": 20.66,
+    "verify_1KiB": 94.97
+   },
+   "dilithium-py": {
+    "keygen": 86.35,
+    "sign_hedged_1KiB": 18.79,
+    "verify_1KiB": 75.71
+   },
+   "mldsa-native": {
+    "keygen": 21974.45,
+    "sign_hedged_1KiB": 10239.77,
+    "verify_1KiB": 21910.54
+   }
+  }
+ },
+ "load_note": "measured on the shared 32-core host while other workstreams ran (load avg ~20); an earlier idle-ish single-process measurement (15:21, load ~5) gave golden keygen/sign/verify = 293/45/238 (44), 183/25/161 (65), 125/22/107 (87) ops/s",
+ "full_run_rate_cases_per_s_10proc": {
+  "ML-DSA-44": 77.4,
+  "ML-DSA-65": 43.7,
+  "ML-DSA-87": 28.5
+ },
+ "projection": "1e5 cases/level x 3 levels at 10 processes: measured 7097 s total wall (within the ~8 h budget, so no PARTIAL)"
+}

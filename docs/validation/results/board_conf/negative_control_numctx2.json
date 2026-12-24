@@ -1,0 +1,194 @@
+{
+ "workstream": "board_conf",
+ "kind": "negative_control",
+ "build": "numctx2",
+ "num_ctx_hw_cfg": 2,
+ "cases": 15,
+ "detected": 15,
+ "all_detected": true,
+ "results": [
+  {
+   "suite": "acvp_keygen",
+   "file": "ML-DSA-keyGen-FIPS204.json",
+   "tcId": 1,
+   "param": "ML-DSA-44",
+   "corruption": "pk bit flipped",
+   "outcome": "mismatch",
+   "detected": true,
+   "diff_fields": null
+  },
+  {
+   "suite": "acvp_keygen",
+   "file": "ML-DSA-keyGen-FIPS204.json",
+   "tcId": 26,
+   "param": "ML-DSA-65",
+   "corruption": "pk bit flipped",
+   "outcome": "mismatch",
+   "detected": true,
+   "diff_fields": null
+  },
+  {
+   "suite": "acvp_keygen",
+   "file": "ML-DSA-keyGen-FIPS204.json",
+   "tcId": 51,
+   "param": "ML-DSA-87",
+   "corruption": "pk bit flipped",
+   "outcome": "mismatch",
+   "detected": true,
+   "diff_fields": null
+  },
+  {
+   "suite": "acvp_sigver",
+   "file": "ML-DSA-sigVer-FIPS204.json",
+   "tcId": 1,
+   "param": "ML-DSA-44",
+   "corruption": "expected testPassed inverted",
+   "outcome": "mismatch",
+   "detected": true,
+   "diff_fields": null
+  },
+  {
+   "suite": "acvp_sigver",
+   "file": "ML-DSA-sigVer-FIPS204.json",
+   "tcId": 31,
+   "param": "ML-DSA-65",
+   "corruption": "expected testPassed inverted",
+   "outcome": "mismatch",
+   "detected": true,
+   "diff_fields": null
+  },
+  {
+   "suite": "acvp_sigver",
+   "file": "ML-DSA-sigVer-FIPS204.json",
+   "tcId": 61,
+   "param": "ML-DSA-87",
+   "corruption": "expected testPassed inverted",
+   "outcome": "mismatch",
+   "detected": true,
+   "diff_fields": null
+  },
+  {
+   "suite": "acvp_siggen",
+   "file": "ML-DSA-sigGen-FIPS204.json",
+   "tcId": 1,
+   "param": "ML-DSA-44",
+   "corruption": "expected sig h-field bit flipped",
+   "outcome": "mismatch",
+   "detected": true,
+   "diff_fields": [
+    "h"
+   ]
+  },
+  {
+   "suite": "acvp_siggen",
+   "file": "ML-DSA-sigGen-FIPS204.json",
+   "tcId": 31,
+   "param": "ML-DSA-65",
+   "corruption": "expected sig h-field bit flipped",
+   "outcome": "mismatch",
+   "detected": true,
+   "diff_fields": [
+    "h"
+   ]
+  },
+  {
+   "suite": "acvp_siggen",
+   "file": "ML-DSA-sigGen-FIPS204.json",
+   "tcId": 61,
+   "param": "ML-DSA-87",
+   "corruption": "expected sig h-field bit flipped",
+   "outcome": "mismatch",
+   "detected": true,
+   "diff_fields": [
+    "h"
+   ]
+  },
+  {
+   "suite": "wp_verify",
+   "file": "mldsa_44_verify_test.json",
+   "tcId": 1,
+   "param": "ML-DSA-44",
+   "corruption": "expected result inverted",
+   "outcome": "mismatch",
+   "detected": true,
+   "diff_fields": null
+  },
+  {
+   "suite": "wp_verify",
+   "file": "mldsa_65_verify_test.json",
+   "tcId": 1,
+   "param": "ML-DSA-65",
+   "corruption": "expected result inverted",
+   "outcome": "mismatch",
+   "detected": true,
+   "diff_fields": null
+  },
+  {
+   "suite": "wp_verify",
+   "file": "mldsa_87_verify_test.json",
+   "tcId": 1,
+   "param": "ML-DSA-87",
+   "corruption": "expected result inverted",
+   "outcome": "mismatch",
+   "detected": true,
+   "diff_fields": null
+  },
+  {
+   "suite": "wp_sign",
+   "file": "mldsa_44_sign_noseed_test.json",
+   "tcId": 1,
+   "param": "ML-DSA-44",
+   "corruption": "expected sig c_tilde bit flipped",
+   "outcome": "mismatch",
+   "detected": true,
+   "diff_fields": [
+    "c_tilde"
+   ]
+  },
+  {
+   "suite": "wp_sign",
+   "file": "mldsa_65_sign_noseed_test.json",
+   "tcId": 1,
+   "param": "ML-DSA-65",
+   "corruption": "expected sig c_tilde bit flipped",
+   "outcome": "mismatch",
+   "detected": true,
+   "diff_fields": [
+    "c_tilde"
+   ]
+  },
+  {
+   "suite": "wp_sign",
+   "file": "mldsa_87_sign_noseed_test.json",
+   "tcId": 1,
+   "param": "ML-DSA-87",
+   "corruption": "expected sig c_tilde bit flipped",
+   "outcome": "mismatch",
+   "detected": true,
+   "diff_fields": [
+    "c_tilde"
+   ]
+  }
+ ],
+ "manifest": {
+  "git_commit": "5bcab5848807093720efbe09b7268b82e246a799",
+  "git_dirty": false,
+  "verilator": "Verilator 4.038 2020-07-11 rev v4.036-114-g0cd4a57ad",
+  "cocotb": "1.9.2",
+  "python": "3.10.12",
+  "os": "Linux 6.8.0-149-generic (Linux-6.8.0-149-generic-x86_64-with-glibc2.35)",
+  "vivado": "2024.2",
+  "place_directive": "\"ExtraTimingOpt\"",
+  "argv": [
+   "host/board_vector_runner.py",
+   "--build",
+   "numctx2",
+   "--bitstream",
+   "/mnt/FPGA_DISK/naved/mcsa-lite-v2/vivado/output/mcsa_lite_v2_nexys_a7_100t.bit",
+   "--negative-control"
+  ],
+  "bitstream": "/mnt/FPGA_DISK/naved/mcsa-lite-v2/vivado/output/mcsa_lite_v2_nexys_a7_100t.bit",
+  "bitstream_sha256": "458639622e92e73971822b2adfb551760f9a0732537a1a74851cb75012b0013a",
+  "build_tag": "numctx2"
+ }
+}

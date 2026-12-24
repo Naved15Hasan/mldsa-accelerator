@@ -1,0 +1,1 @@
+PASS C3 0 disagreements 3x1e5; negatives all reject except 3616/74856 ExternalMu pk-t1 low-bit flips (FIPS 204-consistent, all impls agree, 0 rho)

@@ -1,0 +1,65 @@
+[
+    {
+        "Id": "sha256:6046c538417569d384cfcff5fa56b2a0f4a29ff96882d3e616c382397bfde5de",
+        "RepoTags": [
+            "mcsa-lite-v2-sim:v4.038-cocotb1.9.2"
+        ],
+        "RepoDigests": [
+            "mcsa-lite-v2-sim@sha256:6046c538417569d384cfcff5fa56b2a0f4a29ff96882d3e616c382397bfde5de"
+        ],
+        "Comment": "buildkit.dockerfile.v0",
+        "Created": "2026-12-24T15:28:00.657620211+05:30",
+        "Config": {
+            "Env": [
+                "PATH=/opt/verilator/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                "DEBIAN_FRONTEND=noninteractive",
+                "PYTHONDONTWRITEBYTECODE=1",
+                "PYTEST_ADDOPTS=-p no:cacheprovider",
+                "HOME=/tmp"
+            ],
+            "Cmd": [
+                "bash"
+            ],
+            "WorkingDir": "/repo",
+            "Labels": {
+                "mcsa.cocotb": "1.9.2",
+                "mcsa.pytest": "6.2.5",
+                "mcsa.verilator": "4.038 (0cd4a57ad94d253bf0162c569c1b0031a8ce4ff4)",
+                "org.opencontainers.image.description": "Pinned Verilator 4.038 + cocotb 1.9.2 simulation flow for MCSA-Lite v2.0",
+                "org.opencontainers.image.title": "mcsa-lite-v2-sim",
+                "org.opencontainers.image.version": "22.04"
+            },
+            "ArgsEscaped": true
+        },
+        "Architecture": "amd64",
+        "Os": "linux",
+        "Size": 800105542,
+        "RootFS": {
+            "Type": "layers",
+            "Layers": [
+                "sha256:ca472aeda8330d3fdfe3dbe0fa070f826118b2973f0c4b5c0ff5330adc5dcca1",
+                "sha256:dc0f996a484d48bcc31b46b14c043820d609aacffdab2c041fd773269ccde221",
+                "sha256:5ef4f36ba714818e41b428adcf247d5a52871634d38329df9ec0ee45fb8dfa39",
+                "sha256:4805c8d46a7cdf95642d49d6809aeca09c55642b116ace9e0b0e0623373e680d",
+                "sha256:167a5695e6cad3813364da79c355cf027758b4265c5d01bb65e775ab186efc4c",
+                "sha256:54b5db50c7668f25aa62c077ee73c2e5a3a78a9ba4292eeac248c2e78f18c5d9"
+            ]
+        },
+        "Metadata": {
+            "LastTagTime": "2026-12-24T09:58:01.153542481Z"
+        },
+        "Descriptor": {
+            "mediaType": "application/vnd.oci.image.index.v1+json",
+            "digest": "sha256:6046c538417569d384cfcff5fa56b2a0f4a29ff96882d3e616c382397bfde5de",
+            "size": 856
+        },
+        "Identity": {
+            "Build": [
+                {
+                    "Ref": "cs611ow2pw86f72zb6h2mcc4o",
+                    "CreatedAt": "2026-12-24T15:28:01.242623794+05:30"
+                }
+            ]
+        }
+    }
+]

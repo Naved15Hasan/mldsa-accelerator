@@ -1,0 +1,1 @@
+PASS C2 board: 87/87 leancrypto rejection vectors bit-exact, attempts exact, Cold-A on NUM_CTX=1, NUM_CTX=2 ctx0 and ctx1; max N rejected-before-accept 100/31/25 (44/65/87); HPM spec_hits == sim 66/66

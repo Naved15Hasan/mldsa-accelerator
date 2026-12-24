@@ -1,0 +1,126 @@
+{
+ "schema": "mcsa-rejvec-v1",
+ "schema_doc": {
+  "file": "one file per (family, level): leancrypto_<family>_<level>.json",
+  "top_level": {
+   "schema": "string, 'mcsa-rejvec-v1'",
+   "provenance": "{repo, commit, commit_date, file, file_sha256, license_note, announcement, converter}",
+   "family": "internal|pure|extmu|prehash|upstream",
+   "parameterSet": "ML-DSA-44|ML-DSA-65|ML-DSA-87",
+   "interface": "internal | external_pure | external_mu | external_prehash_shake256",
+   "deterministic": "true (rnd = 32 zero bytes)",
+   "context": "hex string, always '' (empty)",
+   "field_mapping": "C struct field -> JSON field",
+   "tests": "list of test cases (below)"
+  },
+  "test_case": {
+   "tcId": "int, 1-based index in the C array",
+   "seed": "hex, 32 B KeyGen seed xi",
+   "pk": "hex (absent for family 'upstream')",
+   "sk": "hex (absent for family 'upstream')",
+   "key_hash": "hex, SHA-256(pk||sk)",
+   "msg": "hex, raw C 'msg' field (meaning depends on interface, see 'msg_role')",
+   "msg_role": "M_prime | message | mu | ph_digest",
+   "m_prime": "hex, M' fed to mu (internal/pure/prehash); absent for extmu",
+   "sig_hash": "hex, SHA-256(sig)",
+   "sig": "hex, expected signature (absent for family 'upstream')"
+  },
+  "how_to_sign_on_hw": {
+   "internal": "host: mu = SHAKE256(tr||msg,64); stream mu with ext_mu_mode=1",
+   "external_pure": "stream ctx||msg (ctx empty) with ext_mu_mode=0 (on-chip Mu-Gen)",
+   "external_mu": "stream msg (=mu) with ext_mu_mode=1",
+   "external_prehash_shake256": "host: mu = SHAKE256(tr||m_prime,64); stream mu with ext_mu_mode=1"
+  }
+ },
+ "provenance": {
+  "repo": "https://github.com/smuellerDD/leancrypto",
+  "commit": "3184e78d1a50a6d4763c49348877fc3ea47bfb95",
+  "commit_date": "2026-12-20T09:01:45+01:00",
+  "file": "ml-dsa/tests/dilithium_rejection_upstream_vectors_87.h",
+  "file_sha256": "67fb0a609b7b9f0a284108906994a530c9cf453f081939e8075209da1a51e475",
+  "license_note": "leancrypto (C) 2022-2026 Stephan Mueller; dual-licensed, recipient's choice of BSD-3-Clause (LICENSE.bsd) or GPL-2.0 (LICENSE.gplv2). Test data redistributed here under the BSD-3-Clause option with this notice.",
+  "announcement": "https://groups.google.com/a/list.nist.gov/g/pqc-forum/c/CwzlZstSiKM",
+  "converter": "tools/rejvec/convert.py"
+ },
+ "family": "upstream",
+ "family_description": "ACVP draft KAT table (seed, key_hash, msg, sig_hash only); same cases as 'internal'",
+ "parameterSet": "ML-DSA-87",
+ "interface": "internal",
+ "deterministic": true,
+ "rnd": "0000000000000000000000000000000000000000000000000000000000000000",
+ "context": "",
+ "field_mapping": {
+  "seed": "seed",
+  "pk": "pk",
+  "sk": "sk",
+  "key_hash": "key_hash",
+  "msg": "msg (+ derived msg_role, m_prime)",
+  "sig_hash": "sig_hash",
+  "sig": "sig"
+ },
+ "tests": [
+  {
+   "tcId": 1,
+   "seed": "5ac68a4171730b1e920cc3e7cc4aca79c25a36210057373b6bcebcdfa144ce18",
+   "key_hash": "2446ab05eec3977c40650338983eebf78942ac31f5e944543e87dbac0a4889c1",
+   "msg": "172f6d49af757918823a75e981d605ddaf74bf21009ac836d8b4c0aabb49c14c",
+   "msg_role": "M_prime",
+   "m_prime": "172f6d49af757918823a75e981d605ddaf74bf21009ac836d8b4c0aabb49c14c",
+   "sig_hash": "3784755ac5a2d5720623e504707c308861ef4177a6460fbeb4db257aaa245b55"
+  },
+  {
+   "tcId": 2,
+   "seed": "e45f9cc043c2c0f4bebcad2860cadf77c8211237d7aaa108a56e3aca92d207f7",
+   "key_hash": "f5b727ca02b6f3025135926a5fca2a64a800579cbfd44863a08aba5fe6c33b46",
+   "msg": "86b5a9361f73427eba3eef5d46112b7467cedfbcc77ef36c94ef0666c1ad37b6",
+   "msg_role": "M_prime",
+   "m_prime": "86b5a9361f73427eba3eef5d46112b7467cedfbcc77ef36c94ef0666c1ad37b6",
+   "sig_hash": "e8276bf4d57752d77c6eae2b80050ed20cf15344b69e5150f94792903ea3790a"
+  },
+  {
+   "tcId": 3,
+   "seed": "5e37a143c0ffaef600f33c376589069a7a0ce2fac36dbefec42c5a60167d5a12",
+   "key_hash": "c210312c242e0642f990328abfcd1189d24eb8e9c122bb6dfefcf02d4fcf6224",
+   "msg": "9a72dfeb5cdad43d3a416f8ad7b6676d5528ddda661c3513b6a460db74331f51",
+   "msg_role": "M_prime",
+   "m_prime": "9a72dfeb5cdad43d3a416f8ad7b6676d5528ddda661c3513b6a460db74331f51",
+   "sig_hash": "b39e81115160026da5528c40b90ea14664bfc22e261023a7dc419451288ed93f"
+  },
+  {
+   "tcId": 4,
+   "seed": "51df520b9084e48b72eaeba7fe36b54005cd963b58cc25de79339948fd561065",
+   "key_hash": "3ecf7f6a8938729118cc21a15b2b59337b24fd3438fb132d0162e53c28cb374c",
+   "msg": "28efcad1c1b528e0e46cb25d28fa21dba893010b3c741d731460988b66985d78",
+   "msg_role": "M_prime",
+   "m_prime": "28efcad1c1b528e0e46cb25d28fa21dba893010b3c741d731460988b66985d78",
+   "sig_hash": "02fa4cf7bf7f5bd13874c77b30daf708baa3e2c097d4298bf242a07bf68d7ad6"
+  },
+  {
+   "tcId": 5,
+   "seed": "6857af5c878eff7892f1722d8ce11f4784b9d144b50b23b53070963b501054e6",
+   "key_hash": "9a2b47d34624ba797ece8c7c67faadb2b2da6c5c802b3cfb22d8167f4b52d6eb",
+   "msg": "3165118c135d81e46700b18280a8d01df39a4b1a9c24748aee3fc32062dd251e",
+   "msg_role": "M_prime",
+   "m_prime": "3165118c135d81e46700b18280a8d01df39a4b1a9c24748aee3fc32062dd251e",
+   "sig_hash": "697e02d50185f96c420015f1c03a2dd464593e0abd0493e099d8774b26c30c2f"
+  },
+  {
+   "tcId": 6,
+   "seed": "c4b614e83cf6e25a159a542b9e132aa068faccd8755aa8b4e22c6f6c0438bf16",
+   "key_hash": "5bcad0357c6f391168b00523cd7b13335f95996bf54325455484b83015925580",
+   "msg": "b9cfa245c90359ef041163a47231885e56cb0215984de8a89941fe443caceb61",
+   "msg_role": "M_prime",
+   "m_prime": "b9cfa245c90359ef041163a47231885e56cb0215984de8a89941fe443caceb61",
+   "sig_hash": "5b23e5cec5b091342ef7d5bb8c50285a9666cf937bbe1758532b341b0942994b"
+  },
+  {
+   "tcId": 7,
+   "seed": "771e95434e41029193d076b806f2c3c22a7f2060287791e70f105ecaeab7ad69",
+   "key_hash": "c56a924bf6b046da3cacc10b72749ecf54266b38a7e3d5c581d0a44f1f3995d8",
+   "msg": "c367382d0e3fee86d29bab0ee5fd6ae91b3a5a7017a024cf145a25f56a62b0b1",
+   "msg_role": "M_prime",
+   "m_prime": "c367382d0e3fee86d29bab0ee5fd6ae91b3a5a7017a024cf145a25f56a62b0b1",
+   "sig_hash": "4996f7743e90daeb61b5ff86a868c9e5195f201c4e5f5a75f4c79031aaa6c544"
+  }
+ ]
+}

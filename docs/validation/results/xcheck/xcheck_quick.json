@@ -1,0 +1,2163 @@
+{
+ "workstream": "xcheck",
+ "schema": "xcheck.c3/1",
+ "claim": "C3",
+ "tag": "quick",
+ "verdict": "PASS_QUICK",
+ "manifest": {
+  "git_commit": "5bcab5848807093720efbe09b7268b82e246a799",
+  "git_dirty": false,
+  "verilator": "Verilator 4.038 2020-07-11 rev v4.036-114-g0cd4a57ad",
+  "cocotb": "1.9.2",
+  "python": "3.10.12",
+  "os": "Linux 6.8.0-149-generic (Linux-6.8.0-149-generic-x86_64-with-glibc2.35)",
+  "vivado": "2024.2",
+  "place_directive": "\"ExtraTimingOpt\"",
+  "argv": [
+   "tools/xcheck/run_xcheck.py",
+   "--n",
+   "1000",
+   "--shard",
+   "50",
+   "--workers",
+   "10",
+   "--tag",
+   "quick"
+  ]
+ },
+ "seed": "c3a1e5d0f0e1d2c3b4a5968778695a4b3c2d1e0f00112233445566778899aabb",
+ "case_derivation": "stream_i = SHAKE256(b'mcsa-xcheck/1' || seed || u16le(level) || u64le(i)).digest(9216); see gen_case() in tools/xcheck/run_xcheck.py",
+ "cases_per_level": 1000,
+ "target_per_level": 100000,
+ "workers": 10,
+ "wall_s": 91.3,
+ "impls": [
+  "golden",
+  "mldsa-native",
+  "mldsa-native-c",
+  "pqcrystals-ref",
+  "dilithium-py"
+ ],
+ "independent_external_families": [
+  "mldsa-native",
+  "dilithium-py"
+ ],
+ "extref_pins": {
+  "mldsa-native": {
+   "url": "https://github.com/pq-code-package/mldsa-native",
+   "tag": "v2.1.0",
+   "commit": "c9999d77599a9f0f0281ad745ad59a83f177b22c",
+   "flavours": {
+    "c": "portable C",
+    "x86": "x86_64 AVX2 native arith+FIPS202 backend"
+   }
+  },
+  "pq-crystals-ref": {
+   "url": "https://github.com/pq-crystals/dilithium",
+   "branch": "master",
+   "commit": "d35ba3fe5449bee3e6d43e1f296c3ca818bd36be",
+   "dir": "ref/",
+   "note": "randombytes() replaced by an injectable buffer (KeyGen(xi) determinism)"
+  },
+  "dilithium-py": {
+   "pypi": "dilithium-py",
+   "version": "1.5.1",
+   "wheel_sha256": "21ab0cbd56e959d22b9dca59bd8af0e2a6f73703b14ad71d483ecf70438c73d7",
+   "upstream": "https://github.com/GiacomoPope/dilithium-py"
+  },
+  "cc": "gcc (Ubuntu 11.4.0-1ubuntu1~22.04.5) 11.4.0",
+  "libs_sha256": {
+   "libmldsa_native44_c.so": "e711c34e46d79b61f5d9354d11dab72838b537303286ca2990a0526a1798fb01",
+   "libmldsa_native44_x86.so": "631c054b8185f739db439bc3711fcca491984c2d033b89b482e384495942cce5",
+   "libmldsa_native65_c.so": "2f90d0fca66d0fba68a15edc65bfa16c087851cfa04ff801d55bc3fd48703c54",
+   "libmldsa_native65_x86.so": "10c5954d591dd639176ba3c0e00618f8e32e0043c50352e0766d4fb32bd4e109",
+   "libmldsa_native87_c.so": "5cd0e3275546b87ff8fa7e3f1a016769e265dade4e9f23f69be6435328e30f3d",
+   "libmldsa_native87_x86.so": "f3b923b4c8bfd5da3e2d551c31989e5de2de6a12dd32d03151f76bd5a0ef055c",
+   "libpqcrystals_ref2.so": "5567349d0a208b072531742bf6d539e553a21baf2d7d7fb09d9ab64e5c50c551",
+   "libpqcrystals_ref3.so": "b7d49774ee7f8cb46c2615edc1f7c779bf0ba7f1c79cae0c85b45e5f80fa9e1a",
+   "libpqcrystals_ref5.so": "c56b96440afbc5766e86704444540babe8b073e01721ce7f45bfd61a07a0d4d9"
+  }
+ },
+ "independence_note": "mldsa-native / mldsa-native-c are one implementation (two backends) and pqcrystals-ref is its ancestor; dilithium-py is the only family not derived from pq-crystals C. For dilithium-py and pqcrystals-ref the pure-interface M' prefix (0x00||len(ctx)||ctx) is built by the shared extref wrapper, so pure-interface agreement rests mainly on mldsa-native, which builds M' natively. pqcrystals-ref has no ExternalMu entry point (mu classes compared against 3 external impls).",
+ "coverage_design": {
+  "interfaces": "ext (pure, ctx 0..255; 10% ctx=0, 10% ctx=255) 50%, internal (arbitrary M') 25%, ExternalMu 25%",
+  "sign_variants": "deterministic (rnd=0^32) / hedged (rnd from stream) 50/50",
+  "msg_len_modes": "uniform 0..8192 30%, msg len 136k+-1 20%, absorbed len (tr||M' prefix + msg) 136k+-1 20%, 0..32 10%, 0 5%, 8192 5%, 0..300 10%",
+  "negatives": "every case: 1-bit flip in pk, sig, msg/M'/mu (if non-empty), ctx (ext, if non-empty); flip bit uniform over the target",
+  "mu_pk_flip": "neg.pk.mu is compared across impls but excluded from the must-reject count: with ExternalMu the verifier does not recompute tr=H(pk), so low-order t1 bit flips can verify (FIPS 204 math, not an implementation defect); acceptances are histogrammed by flipped t1 bit in stats.mu_pk_flip_accepted (any 'rho' entry would be a defect)",
+  "accumulator": "per (impl, class): SHA256('xcheck-acc/1' || for i in order: u64le(i) || sha256(output_i))"
+ },
+ "levels": {
+  "ML-DSA-44": {
+   "level": "ML-DSA-44",
+   "cases": 1000,
+   "wall_s": 18.2,
+   "shards_resumed": 0,
+   "case_log": "docs/validation/results/xcheck/cases_L44_quick.jsonl.gz",
+   "stats": {
+    "cases": 1000,
+    "by_class": {
+     "keygen": {
+      "golden": {
+       "n": 1000,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 1000,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 1000,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 1000,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 1000,
+       "disagree": 0
+      }
+     },
+     "sign.hedged.mu": {
+      "golden": {
+       "n": 118,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 118,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 118,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 118,
+       "disagree": 0
+      }
+     },
+     "verify.mu": {
+      "golden": {
+       "n": 254,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 254,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 254,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 254,
+       "disagree": 0
+      }
+     },
+     "neg.pk.mu": {
+      "golden": {
+       "n": 254,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 254,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 254,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 254,
+       "disagree": 0
+      }
+     },
+     "neg.sig.mu": {
+      "golden": {
+       "n": 254,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 254,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 254,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 254,
+       "disagree": 0
+      }
+     },
+     "neg.msg.mu": {
+      "golden": {
+       "n": 254,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 254,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 254,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 254,
+       "disagree": 0
+      }
+     },
+     "sign.hedged.ext": {
+      "golden": {
+       "n": 244,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 244,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 244,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 244,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 244,
+       "disagree": 0
+      }
+     },
+     "verify.ext": {
+      "golden": {
+       "n": 500,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 500,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 500,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 500,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 500,
+       "disagree": 0
+      }
+     },
+     "neg.pk.ext": {
+      "golden": {
+       "n": 500,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 500,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 500,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 500,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 500,
+       "disagree": 0
+      }
+     },
+     "neg.sig.ext": {
+      "golden": {
+       "n": 500,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 500,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 500,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 500,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 500,
+       "disagree": 0
+      }
+     },
+     "neg.msg.ext": {
+      "golden": {
+       "n": 474,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 474,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 474,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 474,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 474,
+       "disagree": 0
+      }
+     },
+     "neg.ctx.ext": {
+      "golden": {
+       "n": 451,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 451,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 451,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 451,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 451,
+       "disagree": 0
+      }
+     },
+     "sign.det.ext": {
+      "golden": {
+       "n": 256,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 256,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 256,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 256,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 256,
+       "disagree": 0
+      }
+     },
+     "sign.det.int": {
+      "golden": {
+       "n": 122,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 122,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 122,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 122,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 122,
+       "disagree": 0
+      }
+     },
+     "verify.int": {
+      "golden": {
+       "n": 246,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 246,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 246,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 246,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 246,
+       "disagree": 0
+      }
+     },
+     "neg.pk.int": {
+      "golden": {
+       "n": 246,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 246,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 246,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 246,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 246,
+       "disagree": 0
+      }
+     },
+     "neg.sig.int": {
+      "golden": {
+       "n": 246,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 246,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 246,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 246,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 246,
+       "disagree": 0
+      }
+     },
+     "neg.msg.int": {
+      "golden": {
+       "n": 232,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 232,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 232,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 232,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 232,
+       "disagree": 0
+      }
+     },
+     "sign.det.mu": {
+      "golden": {
+       "n": 136,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 136,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 136,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 136,
+       "disagree": 0
+      }
+     },
+     "sign.hedged.int": {
+      "golden": {
+       "n": 124,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 124,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 124,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 124,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 124,
+       "disagree": 0
+      }
+     }
+    },
+    "valid_rejected": {},
+    "neg_accepted": {},
+    "exceptions": {},
+    "iface": {
+     "mu": 254,
+     "ext": 500,
+     "int": 246
+    },
+    "len_mode": {
+     "mu64": 254,
+     "msg_136k+-1": 130,
+     "zero": 37,
+     "absorb_136k+-1": 161,
+     "uniform": 220,
+     "short": 79,
+     "max": 41,
+     "small": 78
+    },
+    "det": {
+     "det": 514,
+     "hedged": 486
+    },
+    "msg_len_hist_kib": [
+     514,
+     69,
+     58,
+     59,
+     58,
+     61,
+     58,
+     82,
+     41
+    ],
+    "ctx_len_zero": 49,
+    "ctx_len_255": 51,
+    "neg_by_target": {
+     "pk": 1000,
+     "sig": 1000,
+     "msg": 960,
+     "ctx": 451
+    },
+    "mu_pk_flip_accepted": {
+     "golden": {
+      "t1_bit0": 3,
+      "t1_bit1": 1
+     },
+     "mldsa-native": {
+      "t1_bit0": 3,
+      "t1_bit1": 1
+     },
+     "mldsa-native-c": {
+      "t1_bit0": 3,
+      "t1_bit1": 1
+     },
+     "dilithium-py": {
+      "t1_bit0": 3,
+      "t1_bit1": 1
+     }
+    },
+    "time_by_impl": {
+     "golden": 81.49460757960333,
+     "mldsa-native": 0.3424227970535867,
+     "mldsa-native-c": 0.9489362241583876,
+     "pqcrystals-ref": 0.9478485149447806,
+     "dilithium-py": 92.96580321103102
+    }
+   },
+   "disagreement_count": 0,
+   "disagreeing_cases": 0,
+   "neg_accepted_total": 0,
+   "valid_rejected_total": 0,
+   "accumulators": {
+    "dilithium-py": {
+     "keygen": "2e2657ebd2588e3cc6cb4b610c43727aa214c48656e00de900bcf7fb86b6d024",
+     "neg.ctx.ext": "3ef256b8492ad21b7c572688c04f225190d61c542dcb90b5cd8196abac31cc0c",
+     "neg.msg.ext": "7f0921afd6b21325ead81e3ec0efeed25101a9e36f85cd255acc5c32bae711be",
+     "neg.msg.int": "95157ecabe47f28460d25f48edd1dbe6d2cc39297894f1794f7f8fc67f96a25d",
+     "neg.msg.mu": "24514781cd9230dbec886ccac44d8a4fda9d99c2541144435451b2610b5ba472",
+     "neg.pk.ext": "290501930c9cc0dc27039c6acb086cf7d295c24d43d9d98b8563b5e6274350f9",
+     "neg.pk.int": "493b5be47c41f8b700b2c3dd5383d29c7ae27f3ff8175ca1381edfbcf810ec55",
+     "neg.pk.mu": "dce8259c723bbb72ae8e493e873a665275008c2da390b063d83e2f428fdd5154",
+     "neg.sig.ext": "6cc3b93035d669e5d02bf7bee661200c561b834029075399e0e0fec9310fafe5",
+     "neg.sig.int": "545fa0b8c190e6e1bc876850257bc32596ee96341f5b1f1fcd7cf42e412786f8",
+     "neg.sig.mu": "02ac6a7f7439d7ad9ae9e838d485f3d30dea0f267b089661d74d6fa380a1dd41",
+     "sign.det.ext": "0d409bb404e4f8ee0eb57f434f9fc159e496e8c4307148d85101a2519518d82b",
+     "sign.det.int": "e3e01844c2fbb9d070003d3ca6a62fee9a401c6638c16995ce94a4e8049bb139",
+     "sign.det.mu": "649cc9c80b5c4a5f650ea94f6d990db6bfe842ddd33b34557a054219dc94a0b7",
+     "sign.hedged.ext": "656b25303e4f466c53e730502f63b963cc86ac044b7395232800cee5a9aaaae1",
+     "sign.hedged.int": "c2050817b6a6c76d0748725d4c1d896d2d4d4a1135e944f443d034470f352ffd",
+     "sign.hedged.mu": "07267b418a17370c176c3bd7108e1fe7c1da719fb6b56fbe5bdf0ca433762541",
+     "verify.ext": "1e7083e50486ec9bff93aea5e4730440d56a3e20de753f65e8d0a43bdbbda833",
+     "verify.int": "db62647bd53b7c179ea6e7df38396602dfa2608456940e371580e4d56c8b9c1b",
+     "verify.mu": "d683c705f7b0707bf497d8be0d49f42b8913f14f553304782fefffcc214ff521"
+    },
+    "golden": {
+     "keygen": "2e2657ebd2588e3cc6cb4b610c43727aa214c48656e00de900bcf7fb86b6d024",
+     "neg.ctx.ext": "3ef256b8492ad21b7c572688c04f225190d61c542dcb90b5cd8196abac31cc0c",
+     "neg.msg.ext": "7f0921afd6b21325ead81e3ec0efeed25101a9e36f85cd255acc5c32bae711be",
+     "neg.msg.int": "95157ecabe47f28460d25f48edd1dbe6d2cc39297894f1794f7f8fc67f96a25d",
+     "neg.msg.mu": "24514781cd9230dbec886ccac44d8a4fda9d99c2541144435451b2610b5ba472",
+     "neg.pk.ext": "290501930c9cc0dc27039c6acb086cf7d295c24d43d9d98b8563b5e6274350f9",
+     "neg.pk.int": "493b5be47c41f8b700b2c3dd5383d29c7ae27f3ff8175ca1381edfbcf810ec55",
+     "neg.pk.mu": "dce8259c723bbb72ae8e493e873a665275008c2da390b063d83e2f428fdd5154",
+     "neg.sig.ext": "6cc3b93035d669e5d02bf7bee661200c561b834029075399e0e0fec9310fafe5",
+     "neg.sig.int": "545fa0b8c190e6e1bc876850257bc32596ee96341f5b1f1fcd7cf42e412786f8",
+     "neg.sig.mu": "02ac6a7f7439d7ad9ae9e838d485f3d30dea0f267b089661d74d6fa380a1dd41",
+     "sign.det.ext": "0d409bb404e4f8ee0eb57f434f9fc159e496e8c4307148d85101a2519518d82b",
+     "sign.det.int": "e3e01844c2fbb9d070003d3ca6a62fee9a401c6638c16995ce94a4e8049bb139",
+     "sign.det.mu": "649cc9c80b5c4a5f650ea94f6d990db6bfe842ddd33b34557a054219dc94a0b7",
+     "sign.hedged.ext": "656b25303e4f466c53e730502f63b963cc86ac044b7395232800cee5a9aaaae1",
+     "sign.hedged.int": "c2050817b6a6c76d0748725d4c1d896d2d4d4a1135e944f443d034470f352ffd",
+     "sign.hedged.mu": "07267b418a17370c176c3bd7108e1fe7c1da719fb6b56fbe5bdf0ca433762541",
+     "verify.ext": "1e7083e50486ec9bff93aea5e4730440d56a3e20de753f65e8d0a43bdbbda833",
+     "verify.int": "db62647bd53b7c179ea6e7df38396602dfa2608456940e371580e4d56c8b9c1b",
+     "verify.mu": "d683c705f7b0707bf497d8be0d49f42b8913f14f553304782fefffcc214ff521"
+    },
+    "mldsa-native": {
+     "keygen": "2e2657ebd2588e3cc6cb4b610c43727aa214c48656e00de900bcf7fb86b6d024",
+     "neg.ctx.ext": "3ef256b8492ad21b7c572688c04f225190d61c542dcb90b5cd8196abac31cc0c",
+     "neg.msg.ext": "7f0921afd6b21325ead81e3ec0efeed25101a9e36f85cd255acc5c32bae711be",
+     "neg.msg.int": "95157ecabe47f28460d25f48edd1dbe6d2cc39297894f1794f7f8fc67f96a25d",
+     "neg.msg.mu": "24514781cd9230dbec886ccac44d8a4fda9d99c2541144435451b2610b5ba472",
+     "neg.pk.ext": "290501930c9cc0dc27039c6acb086cf7d295c24d43d9d98b8563b5e6274350f9",
+     "neg.pk.int": "493b5be47c41f8b700b2c3dd5383d29c7ae27f3ff8175ca1381edfbcf810ec55",
+     "neg.pk.mu": "dce8259c723bbb72ae8e493e873a665275008c2da390b063d83e2f428fdd5154",
+     "neg.sig.ext": "6cc3b93035d669e5d02bf7bee661200c561b834029075399e0e0fec9310fafe5",
+     "neg.sig.int": "545fa0b8c190e6e1bc876850257bc32596ee96341f5b1f1fcd7cf42e412786f8",
+     "neg.sig.mu": "02ac6a7f7439d7ad9ae9e838d485f3d30dea0f267b089661d74d6fa380a1dd41",
+     "sign.det.ext": "0d409bb404e4f8ee0eb57f434f9fc159e496e8c4307148d85101a2519518d82b",
+     "sign.det.int": "e3e01844c2fbb9d070003d3ca6a62fee9a401c6638c16995ce94a4e8049bb139",
+     "sign.det.mu": "649cc9c80b5c4a5f650ea94f6d990db6bfe842ddd33b34557a054219dc94a0b7",
+     "sign.hedged.ext": "656b25303e4f466c53e730502f63b963cc86ac044b7395232800cee5a9aaaae1",
+     "sign.hedged.int": "c2050817b6a6c76d0748725d4c1d896d2d4d4a1135e944f443d034470f352ffd",
+     "sign.hedged.mu": "07267b418a17370c176c3bd7108e1fe7c1da719fb6b56fbe5bdf0ca433762541",
+     "verify.ext": "1e7083e50486ec9bff93aea5e4730440d56a3e20de753f65e8d0a43bdbbda833",
+     "verify.int": "db62647bd53b7c179ea6e7df38396602dfa2608456940e371580e4d56c8b9c1b",
+     "verify.mu": "d683c705f7b0707bf497d8be0d49f42b8913f14f553304782fefffcc214ff521"
+    },
+    "mldsa-native-c": {
+     "keygen": "2e2657ebd2588e3cc6cb4b610c43727aa214c48656e00de900bcf7fb86b6d024",
+     "neg.ctx.ext": "3ef256b8492ad21b7c572688c04f225190d61c542dcb90b5cd8196abac31cc0c",
+     "neg.msg.ext": "7f0921afd6b21325ead81e3ec0efeed25101a9e36f85cd255acc5c32bae711be",
+     "neg.msg.int": "95157ecabe47f28460d25f48edd1dbe6d2cc39297894f1794f7f8fc67f96a25d",
+     "neg.msg.mu": "24514781cd9230dbec886ccac44d8a4fda9d99c2541144435451b2610b5ba472",
+     "neg.pk.ext": "290501930c9cc0dc27039c6acb086cf7d295c24d43d9d98b8563b5e6274350f9",
+     "neg.pk.int": "493b5be47c41f8b700b2c3dd5383d29c7ae27f3ff8175ca1381edfbcf810ec55",
+     "neg.pk.mu": "dce8259c723bbb72ae8e493e873a665275008c2da390b063d83e2f428fdd5154",
+     "neg.sig.ext": "6cc3b93035d669e5d02bf7bee661200c561b834029075399e0e0fec9310fafe5",
+     "neg.sig.int": "545fa0b8c190e6e1bc876850257bc32596ee96341f5b1f1fcd7cf42e412786f8",
+     "neg.sig.mu": "02ac6a7f7439d7ad9ae9e838d485f3d30dea0f267b089661d74d6fa380a1dd41",
+     "sign.det.ext": "0d409bb404e4f8ee0eb57f434f9fc159e496e8c4307148d85101a2519518d82b",
+     "sign.det.int": "e3e01844c2fbb9d070003d3ca6a62fee9a401c6638c16995ce94a4e8049bb139",
+     "sign.det.mu": "649cc9c80b5c4a5f650ea94f6d990db6bfe842ddd33b34557a054219dc94a0b7",
+     "sign.hedged.ext": "656b25303e4f466c53e730502f63b963cc86ac044b7395232800cee5a9aaaae1",
+     "sign.hedged.int": "c2050817b6a6c76d0748725d4c1d896d2d4d4a1135e944f443d034470f352ffd",
+     "sign.hedged.mu": "07267b418a17370c176c3bd7108e1fe7c1da719fb6b56fbe5bdf0ca433762541",
+     "verify.ext": "1e7083e50486ec9bff93aea5e4730440d56a3e20de753f65e8d0a43bdbbda833",
+     "verify.int": "db62647bd53b7c179ea6e7df38396602dfa2608456940e371580e4d56c8b9c1b",
+     "verify.mu": "d683c705f7b0707bf497d8be0d49f42b8913f14f553304782fefffcc214ff521"
+    },
+    "pqcrystals-ref": {
+     "keygen": "2e2657ebd2588e3cc6cb4b610c43727aa214c48656e00de900bcf7fb86b6d024",
+     "neg.ctx.ext": "3ef256b8492ad21b7c572688c04f225190d61c542dcb90b5cd8196abac31cc0c",
+     "neg.msg.ext": "7f0921afd6b21325ead81e3ec0efeed25101a9e36f85cd255acc5c32bae711be",
+     "neg.msg.int": "95157ecabe47f28460d25f48edd1dbe6d2cc39297894f1794f7f8fc67f96a25d",
+     "neg.pk.ext": "290501930c9cc0dc27039c6acb086cf7d295c24d43d9d98b8563b5e6274350f9",
+     "neg.pk.int": "493b5be47c41f8b700b2c3dd5383d29c7ae27f3ff8175ca1381edfbcf810ec55",
+     "neg.sig.ext": "6cc3b93035d669e5d02bf7bee661200c561b834029075399e0e0fec9310fafe5",
+     "neg.sig.int": "545fa0b8c190e6e1bc876850257bc32596ee96341f5b1f1fcd7cf42e412786f8",
+     "sign.det.ext": "0d409bb404e4f8ee0eb57f434f9fc159e496e8c4307148d85101a2519518d82b",
+     "sign.det.int": "e3e01844c2fbb9d070003d3ca6a62fee9a401c6638c16995ce94a4e8049bb139",
+     "sign.hedged.ext": "656b25303e4f466c53e730502f63b963cc86ac044b7395232800cee5a9aaaae1",
+     "sign.hedged.int": "c2050817b6a6c76d0748725d4c1d896d2d4d4a1135e944f443d034470f352ffd",
+     "verify.ext": "1e7083e50486ec9bff93aea5e4730440d56a3e20de753f65e8d0a43bdbbda833",
+     "verify.int": "db62647bd53b7c179ea6e7df38396602dfa2608456940e371580e4d56c8b9c1b"
+    }
+   },
+   "accumulator_match_golden": {
+    "mldsa-native": {
+     "keygen": true,
+     "neg.ctx.ext": true,
+     "neg.msg.ext": true,
+     "neg.msg.int": true,
+     "neg.msg.mu": true,
+     "neg.pk.ext": true,
+     "neg.pk.int": true,
+     "neg.pk.mu": true,
+     "neg.sig.ext": true,
+     "neg.sig.int": true,
+     "neg.sig.mu": true,
+     "sign.det.ext": true,
+     "sign.det.int": true,
+     "sign.det.mu": true,
+     "sign.hedged.ext": true,
+     "sign.hedged.int": true,
+     "sign.hedged.mu": true,
+     "verify.ext": true,
+     "verify.int": true,
+     "verify.mu": true
+    },
+    "mldsa-native-c": {
+     "keygen": true,
+     "neg.ctx.ext": true,
+     "neg.msg.ext": true,
+     "neg.msg.int": true,
+     "neg.msg.mu": true,
+     "neg.pk.ext": true,
+     "neg.pk.int": true,
+     "neg.pk.mu": true,
+     "neg.sig.ext": true,
+     "neg.sig.int": true,
+     "neg.sig.mu": true,
+     "sign.det.ext": true,
+     "sign.det.int": true,
+     "sign.det.mu": true,
+     "sign.hedged.ext": true,
+     "sign.hedged.int": true,
+     "sign.hedged.mu": true,
+     "verify.ext": true,
+     "verify.int": true,
+     "verify.mu": true
+    },
+    "pqcrystals-ref": {
+     "keygen": true,
+     "neg.ctx.ext": true,
+     "neg.msg.ext": true,
+     "neg.msg.int": true,
+     "neg.pk.ext": true,
+     "neg.pk.int": true,
+     "neg.sig.ext": true,
+     "neg.sig.int": true,
+     "sign.det.ext": true,
+     "sign.det.int": true,
+     "sign.hedged.ext": true,
+     "sign.hedged.int": true,
+     "verify.ext": true,
+     "verify.int": true
+    },
+    "dilithium-py": {
+     "keygen": true,
+     "neg.ctx.ext": true,
+     "neg.msg.ext": true,
+     "neg.msg.int": true,
+     "neg.msg.mu": true,
+     "neg.pk.ext": true,
+     "neg.pk.int": true,
+     "neg.pk.mu": true,
+     "neg.sig.ext": true,
+     "neg.sig.int": true,
+     "neg.sig.mu": true,
+     "sign.det.ext": true,
+     "sign.det.int": true,
+     "sign.det.mu": true,
+     "sign.hedged.ext": true,
+     "sign.hedged.int": true,
+     "sign.hedged.mu": true,
+     "verify.ext": true,
+     "verify.int": true,
+     "verify.mu": true
+    }
+   },
+   "all_accumulators_match": true,
+   "disagreements": []
+  },
+  "ML-DSA-65": {
+   "level": "ML-DSA-65",
+   "cases": 1000,
+   "wall_s": 30.8,
+   "shards_resumed": 0,
+   "case_log": "docs/validation/results/xcheck/cases_L65_quick.jsonl.gz",
+   "stats": {
+    "cases": 1000,
+    "by_class": {
+     "keygen": {
+      "golden": {
+       "n": 1000,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 1000,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 1000,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 1000,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 1000,
+       "disagree": 0
+      }
+     },
+     "sign.hedged.ext": {
+      "golden": {
+       "n": 260,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 260,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 260,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 260,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 260,
+       "disagree": 0
+      }
+     },
+     "verify.ext": {
+      "golden": {
+       "n": 505,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 505,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 505,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 505,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 505,
+       "disagree": 0
+      }
+     },
+     "neg.pk.ext": {
+      "golden": {
+       "n": 505,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 505,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 505,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 505,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 505,
+       "disagree": 0
+      }
+     },
+     "neg.sig.ext": {
+      "golden": {
+       "n": 505,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 505,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 505,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 505,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 505,
+       "disagree": 0
+      }
+     },
+     "neg.msg.ext": {
+      "golden": {
+       "n": 469,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 469,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 469,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 469,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 469,
+       "disagree": 0
+      }
+     },
+     "neg.ctx.ext": {
+      "golden": {
+       "n": 453,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 453,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 453,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 453,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 453,
+       "disagree": 0
+      }
+     },
+     "sign.hedged.mu": {
+      "golden": {
+       "n": 128,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 128,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 128,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 128,
+       "disagree": 0
+      }
+     },
+     "verify.mu": {
+      "golden": {
+       "n": 259,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 259,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 259,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 259,
+       "disagree": 0
+      }
+     },
+     "neg.pk.mu": {
+      "golden": {
+       "n": 259,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 259,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 259,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 259,
+       "disagree": 0
+      }
+     },
+     "neg.sig.mu": {
+      "golden": {
+       "n": 259,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 259,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 259,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 259,
+       "disagree": 0
+      }
+     },
+     "neg.msg.mu": {
+      "golden": {
+       "n": 259,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 259,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 259,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 259,
+       "disagree": 0
+      }
+     },
+     "sign.det.mu": {
+      "golden": {
+       "n": 131,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 131,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 131,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 131,
+       "disagree": 0
+      }
+     },
+     "sign.det.ext": {
+      "golden": {
+       "n": 245,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 245,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 245,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 245,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 245,
+       "disagree": 0
+      }
+     },
+     "sign.det.int": {
+      "golden": {
+       "n": 135,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 135,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 135,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 135,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 135,
+       "disagree": 0
+      }
+     },
+     "verify.int": {
+      "golden": {
+       "n": 236,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 236,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 236,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 236,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 236,
+       "disagree": 0
+      }
+     },
+     "neg.pk.int": {
+      "golden": {
+       "n": 236,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 236,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 236,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 236,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 236,
+       "disagree": 0
+      }
+     },
+     "neg.sig.int": {
+      "golden": {
+       "n": 236,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 236,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 236,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 236,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 236,
+       "disagree": 0
+      }
+     },
+     "neg.msg.int": {
+      "golden": {
+       "n": 221,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 221,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 221,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 221,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 221,
+       "disagree": 0
+      }
+     },
+     "sign.hedged.int": {
+      "golden": {
+       "n": 101,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 101,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 101,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 101,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 101,
+       "disagree": 0
+      }
+     }
+    },
+    "valid_rejected": {},
+    "neg_accepted": {},
+    "exceptions": {},
+    "iface": {
+     "ext": 505,
+     "mu": 259,
+     "int": 236
+    },
+    "len_mode": {
+     "uniform": 247,
+     "mu64": 259,
+     "absorb_136k+-1": 137,
+     "max": 43,
+     "small": 80,
+     "short": 61,
+     "msg_136k+-1": 128,
+     "zero": 45
+    },
+    "det": {
+     "det": 511,
+     "hedged": 489
+    },
+    "msg_len_hist_kib": [
+     511,
+     66,
+     54,
+     56,
+     79,
+     69,
+     61,
+     61,
+     43
+    ],
+    "ctx_len_zero": 52,
+    "ctx_len_255": 66,
+    "neg_by_target": {
+     "pk": 1000,
+     "sig": 1000,
+     "msg": 949,
+     "ctx": 453
+    },
+    "mu_pk_flip_accepted": {
+     "golden": {
+      "t1_bit0": 14,
+      "t1_bit1": 2
+     },
+     "mldsa-native": {
+      "t1_bit0": 14,
+      "t1_bit1": 2
+     },
+     "mldsa-native-c": {
+      "t1_bit0": 14,
+      "t1_bit1": 2
+     },
+     "dilithium-py": {
+      "t1_bit0": 14,
+      "t1_bit1": 2
+     }
+    },
+    "time_by_impl": {
+     "golden": 121.82080498646246,
+     "mldsa-native": 0.4554450789873954,
+     "mldsa-native-c": 1.361564278951846,
+     "pqcrystals-ref": 1.4475637900468428,
+     "dilithium-py": 143.3663879999949
+    }
+   },
+   "disagreement_count": 0,
+   "disagreeing_cases": 0,
+   "neg_accepted_total": 0,
+   "valid_rejected_total": 0,
+   "accumulators": {
+    "dilithium-py": {
+     "keygen": "01853b95537bdb7b2b362a52f3fb2e6112ff840650f0c2257fb117e1ba0040e9",
+     "neg.ctx.ext": "bf44160d7e2ecf5732a842aa0cf69177de3a86a7981d9a49369430991959fbe8",
+     "neg.msg.ext": "cbdb398a6e0f72aa0d718b4413ecf6d9be06d8ec9b493b827b4094ee12bb91c3",
+     "neg.msg.int": "9f90999cca55a4b5ee2417a70d0e3519fd35fac2b6e8e02a76b4dff0571149fe",
+     "neg.msg.mu": "4f2525c6d7a0d7afe4fe3f8102817ce61ee1d73f9d00a5afee7209973c124c43",
+     "neg.pk.ext": "5a4ca526a5486a4a2942cc368bb48d8d2d6446fee07922b804d761798bc9ada5",
+     "neg.pk.int": "c37e0d135e180a7dfc29bb25084633d402bc170de87ca7d2e2e091fe26aaabba",
+     "neg.pk.mu": "61de494f79b2367f6c94a2f7739b0059e7f5244fa8120e36d6f82454663fb401",
+     "neg.sig.ext": "7668ccd903e752d7ce7e9b0144c66621f7b4f4635a114cdc4615c6b7be8ad21d",
+     "neg.sig.int": "d14d3052d1d39f4efd3c96e23789a0a6f5c1bb9d4fce90704b0c2b952e1693b5",
+     "neg.sig.mu": "cd8faaabfc682d607fdfb51a9b4cc4c6257e95f83609a911b1a40dcdc8682dad",
+     "sign.det.ext": "27e215c6a470137c0ee23bfbeee18e3d17b3db99942a69c8f5b7906bbb94aff5",
+     "sign.det.int": "7162535aeab23d0018ebd6ce80033f168695db5498d9744bb37e406804492ca7",
+     "sign.det.mu": "478b0f640457e112c5810aece0333112f71eaaa924b8e0eccf87e20b6951c9a0",
+     "sign.hedged.ext": "94721f1fbd75c80db0f34f601d716ae3b798279dcc45a4ba4a5e539865a0f663",
+     "sign.hedged.int": "3efd7005869c029596e8eeaa32cd0c0551d2dfff0a56d494620324d12bed88c0",
+     "sign.hedged.mu": "bd05e781c7eb976caf8df54431dc11affa3f016b0ed393caf85f93ecf088b79e",
+     "verify.ext": "27a7f800dd960f903611cefc0c0de63d69d6af36395dfef3048b1ad7b6bfa7d8",
+     "verify.int": "633b9dcffa8f63235b56ea8496720d5e9f4d9204a62071b5a9ea9571ed519374",
+     "verify.mu": "fb2f5c0132983a70f08eca39ba0e892d46ca70a8e0612382780d1c5647fc6e1f"
+    },
+    "golden": {
+     "keygen": "01853b95537bdb7b2b362a52f3fb2e6112ff840650f0c2257fb117e1ba0040e9",
+     "neg.ctx.ext": "bf44160d7e2ecf5732a842aa0cf69177de3a86a7981d9a49369430991959fbe8",
+     "neg.msg.ext": "cbdb398a6e0f72aa0d718b4413ecf6d9be06d8ec9b493b827b4094ee12bb91c3",
+     "neg.msg.int": "9f90999cca55a4b5ee2417a70d0e3519fd35fac2b6e8e02a76b4dff0571149fe",
+     "neg.msg.mu": "4f2525c6d7a0d7afe4fe3f8102817ce61ee1d73f9d00a5afee7209973c124c43",
+     "neg.pk.ext": "5a4ca526a5486a4a2942cc368bb48d8d2d6446fee07922b804d761798bc9ada5",
+     "neg.pk.int": "c37e0d135e180a7dfc29bb25084633d402bc170de87ca7d2e2e091fe26aaabba",
+     "neg.pk.mu": "61de494f79b2367f6c94a2f7739b0059e7f5244fa8120e36d6f82454663fb401",
+     "neg.sig.ext": "7668ccd903e752d7ce7e9b0144c66621f7b4f4635a114cdc4615c6b7be8ad21d",
+     "neg.sig.int": "d14d3052d1d39f4efd3c96e23789a0a6f5c1bb9d4fce90704b0c2b952e1693b5",
+     "neg.sig.mu": "cd8faaabfc682d607fdfb51a9b4cc4c6257e95f83609a911b1a40dcdc8682dad",
+     "sign.det.ext": "27e215c6a470137c0ee23bfbeee18e3d17b3db99942a69c8f5b7906bbb94aff5",
+     "sign.det.int": "7162535aeab23d0018ebd6ce80033f168695db5498d9744bb37e406804492ca7",
+     "sign.det.mu": "478b0f640457e112c5810aece0333112f71eaaa924b8e0eccf87e20b6951c9a0",
+     "sign.hedged.ext": "94721f1fbd75c80db0f34f601d716ae3b798279dcc45a4ba4a5e539865a0f663",
+     "sign.hedged.int": "3efd7005869c029596e8eeaa32cd0c0551d2dfff0a56d494620324d12bed88c0",
+     "sign.hedged.mu": "bd05e781c7eb976caf8df54431dc11affa3f016b0ed393caf85f93ecf088b79e",
+     "verify.ext": "27a7f800dd960f903611cefc0c0de63d69d6af36395dfef3048b1ad7b6bfa7d8",
+     "verify.int": "633b9dcffa8f63235b56ea8496720d5e9f4d9204a62071b5a9ea9571ed519374",
+     "verify.mu": "fb2f5c0132983a70f08eca39ba0e892d46ca70a8e0612382780d1c5647fc6e1f"
+    },
+    "mldsa-native": {
+     "keygen": "01853b95537bdb7b2b362a52f3fb2e6112ff840650f0c2257fb117e1ba0040e9",
+     "neg.ctx.ext": "bf44160d7e2ecf5732a842aa0cf69177de3a86a7981d9a49369430991959fbe8",
+     "neg.msg.ext": "cbdb398a6e0f72aa0d718b4413ecf6d9be06d8ec9b493b827b4094ee12bb91c3",
+     "neg.msg.int": "9f90999cca55a4b5ee2417a70d0e3519fd35fac2b6e8e02a76b4dff0571149fe",
+     "neg.msg.mu": "4f2525c6d7a0d7afe4fe3f8102817ce61ee1d73f9d00a5afee7209973c124c43",
+     "neg.pk.ext": "5a4ca526a5486a4a2942cc368bb48d8d2d6446fee07922b804d761798bc9ada5",
+     "neg.pk.int": "c37e0d135e180a7dfc29bb25084633d402bc170de87ca7d2e2e091fe26aaabba",
+     "neg.pk.mu": "61de494f79b2367f6c94a2f7739b0059e7f5244fa8120e36d6f82454663fb401",
+     "neg.sig.ext": "7668ccd903e752d7ce7e9b0144c66621f7b4f4635a114cdc4615c6b7be8ad21d",
+     "neg.sig.int": "d14d3052d1d39f4efd3c96e23789a0a6f5c1bb9d4fce90704b0c2b952e1693b5",
+     "neg.sig.mu": "cd8faaabfc682d607fdfb51a9b4cc4c6257e95f83609a911b1a40dcdc8682dad",
+     "sign.det.ext": "27e215c6a470137c0ee23bfbeee18e3d17b3db99942a69c8f5b7906bbb94aff5",
+     "sign.det.int": "7162535aeab23d0018ebd6ce80033f168695db5498d9744bb37e406804492ca7",
+     "sign.det.mu": "478b0f640457e112c5810aece0333112f71eaaa924b8e0eccf87e20b6951c9a0",
+     "sign.hedged.ext": "94721f1fbd75c80db0f34f601d716ae3b798279dcc45a4ba4a5e539865a0f663",
+     "sign.hedged.int": "3efd7005869c029596e8eeaa32cd0c0551d2dfff0a56d494620324d12bed88c0",
+     "sign.hedged.mu": "bd05e781c7eb976caf8df54431dc11affa3f016b0ed393caf85f93ecf088b79e",
+     "verify.ext": "27a7f800dd960f903611cefc0c0de63d69d6af36395dfef3048b1ad7b6bfa7d8",
+     "verify.int": "633b9dcffa8f63235b56ea8496720d5e9f4d9204a62071b5a9ea9571ed519374",
+     "verify.mu": "fb2f5c0132983a70f08eca39ba0e892d46ca70a8e0612382780d1c5647fc6e1f"
+    },
+    "mldsa-native-c": {
+     "keygen": "01853b95537bdb7b2b362a52f3fb2e6112ff840650f0c2257fb117e1ba0040e9",
+     "neg.ctx.ext": "bf44160d7e2ecf5732a842aa0cf69177de3a86a7981d9a49369430991959fbe8",
+     "neg.msg.ext": "cbdb398a6e0f72aa0d718b4413ecf6d9be06d8ec9b493b827b4094ee12bb91c3",
+     "neg.msg.int": "9f90999cca55a4b5ee2417a70d0e3519fd35fac2b6e8e02a76b4dff0571149fe",
+     "neg.msg.mu": "4f2525c6d7a0d7afe4fe3f8102817ce61ee1d73f9d00a5afee7209973c124c43",
+     "neg.pk.ext": "5a4ca526a5486a4a2942cc368bb48d8d2d6446fee07922b804d761798bc9ada5",
+     "neg.pk.int": "c37e0d135e180a7dfc29bb25084633d402bc170de87ca7d2e2e091fe26aaabba",
+     "neg.pk.mu": "61de494f79b2367f6c94a2f7739b0059e7f5244fa8120e36d6f82454663fb401",
+     "neg.sig.ext": "7668ccd903e752d7ce7e9b0144c66621f7b4f4635a114cdc4615c6b7be8ad21d",
+     "neg.sig.int": "d14d3052d1d39f4efd3c96e23789a0a6f5c1bb9d4fce90704b0c2b952e1693b5",
+     "neg.sig.mu": "cd8faaabfc682d607fdfb51a9b4cc4c6257e95f83609a911b1a40dcdc8682dad",
+     "sign.det.ext": "27e215c6a470137c0ee23bfbeee18e3d17b3db99942a69c8f5b7906bbb94aff5",
+     "sign.det.int": "7162535aeab23d0018ebd6ce80033f168695db5498d9744bb37e406804492ca7",
+     "sign.det.mu": "478b0f640457e112c5810aece0333112f71eaaa924b8e0eccf87e20b6951c9a0",
+     "sign.hedged.ext": "94721f1fbd75c80db0f34f601d716ae3b798279dcc45a4ba4a5e539865a0f663",
+     "sign.hedged.int": "3efd7005869c029596e8eeaa32cd0c0551d2dfff0a56d494620324d12bed88c0",
+     "sign.hedged.mu": "bd05e781c7eb976caf8df54431dc11affa3f016b0ed393caf85f93ecf088b79e",
+     "verify.ext": "27a7f800dd960f903611cefc0c0de63d69d6af36395dfef3048b1ad7b6bfa7d8",
+     "verify.int": "633b9dcffa8f63235b56ea8496720d5e9f4d9204a62071b5a9ea9571ed519374",
+     "verify.mu": "fb2f5c0132983a70f08eca39ba0e892d46ca70a8e0612382780d1c5647fc6e1f"
+    },
+    "pqcrystals-ref": {
+     "keygen": "01853b95537bdb7b2b362a52f3fb2e6112ff840650f0c2257fb117e1ba0040e9",
+     "neg.ctx.ext": "bf44160d7e2ecf5732a842aa0cf69177de3a86a7981d9a49369430991959fbe8",
+     "neg.msg.ext": "cbdb398a6e0f72aa0d718b4413ecf6d9be06d8ec9b493b827b4094ee12bb91c3",
+     "neg.msg.int": "9f90999cca55a4b5ee2417a70d0e3519fd35fac2b6e8e02a76b4dff0571149fe",
+     "neg.pk.ext": "5a4ca526a5486a4a2942cc368bb48d8d2d6446fee07922b804d761798bc9ada5",
+     "neg.pk.int": "c37e0d135e180a7dfc29bb25084633d402bc170de87ca7d2e2e091fe26aaabba",
+     "neg.sig.ext": "7668ccd903e752d7ce7e9b0144c66621f7b4f4635a114cdc4615c6b7be8ad21d",
+     "neg.sig.int": "d14d3052d1d39f4efd3c96e23789a0a6f5c1bb9d4fce90704b0c2b952e1693b5",
+     "sign.det.ext": "27e215c6a470137c0ee23bfbeee18e3d17b3db99942a69c8f5b7906bbb94aff5",
+     "sign.det.int": "7162535aeab23d0018ebd6ce80033f168695db5498d9744bb37e406804492ca7",
+     "sign.hedged.ext": "94721f1fbd75c80db0f34f601d716ae3b798279dcc45a4ba4a5e539865a0f663",
+     "sign.hedged.int": "3efd7005869c029596e8eeaa32cd0c0551d2dfff0a56d494620324d12bed88c0",
+     "verify.ext": "27a7f800dd960f903611cefc0c0de63d69d6af36395dfef3048b1ad7b6bfa7d8",
+     "verify.int": "633b9dcffa8f63235b56ea8496720d5e9f4d9204a62071b5a9ea9571ed519374"
+    }
+   },
+   "accumulator_match_golden": {
+    "mldsa-native": {
+     "keygen": true,
+     "neg.ctx.ext": true,
+     "neg.msg.ext": true,
+     "neg.msg.int": true,
+     "neg.msg.mu": true,
+     "neg.pk.ext": true,
+     "neg.pk.int": true,
+     "neg.pk.mu": true,
+     "neg.sig.ext": true,
+     "neg.sig.int": true,
+     "neg.sig.mu": true,
+     "sign.det.ext": true,
+     "sign.det.int": true,
+     "sign.det.mu": true,
+     "sign.hedged.ext": true,
+     "sign.hedged.int": true,
+     "sign.hedged.mu": true,
+     "verify.ext": true,
+     "verify.int": true,
+     "verify.mu": true
+    },
+    "mldsa-native-c": {
+     "keygen": true,
+     "neg.ctx.ext": true,
+     "neg.msg.ext": true,
+     "neg.msg.int": true,
+     "neg.msg.mu": true,
+     "neg.pk.ext": true,
+     "neg.pk.int": true,
+     "neg.pk.mu": true,
+     "neg.sig.ext": true,
+     "neg.sig.int": true,
+     "neg.sig.mu": true,
+     "sign.det.ext": true,
+     "sign.det.int": true,
+     "sign.det.mu": true,
+     "sign.hedged.ext": true,
+     "sign.hedged.int": true,
+     "sign.hedged.mu": true,
+     "verify.ext": true,
+     "verify.int": true,
+     "verify.mu": true
+    },
+    "pqcrystals-ref": {
+     "keygen": true,
+     "neg.ctx.ext": true,
+     "neg.msg.ext": true,
+     "neg.msg.int": true,
+     "neg.pk.ext": true,
+     "neg.pk.int": true,
+     "neg.sig.ext": true,
+     "neg.sig.int": true,
+     "sign.det.ext": true,
+     "sign.det.int": true,
+     "sign.hedged.ext": true,
+     "sign.hedged.int": true,
+     "verify.ext": true,
+     "verify.int": true
+    },
+    "dilithium-py": {
+     "keygen": true,
+     "neg.ctx.ext": true,
+     "neg.msg.ext": true,
+     "neg.msg.int": true,
+     "neg.msg.mu": true,
+     "neg.pk.ext": true,
+     "neg.pk.int": true,
+     "neg.pk.mu": true,
+     "neg.sig.ext": true,
+     "neg.sig.int": true,
+     "neg.sig.mu": true,
+     "sign.det.ext": true,
+     "sign.det.int": true,
+     "sign.det.mu": true,
+     "sign.hedged.ext": true,
+     "sign.hedged.int": true,
+     "sign.hedged.mu": true,
+     "verify.ext": true,
+     "verify.int": true,
+     "verify.mu": true
+    }
+   },
+   "all_accumulators_match": true,
+   "disagreements": []
+  },
+  "ML-DSA-87": {
+   "level": "ML-DSA-87",
+   "cases": 1000,
+   "wall_s": 41.9,
+   "shards_resumed": 0,
+   "case_log": "docs/validation/results/xcheck/cases_L87_quick.jsonl.gz",
+   "stats": {
+    "cases": 1000,
+    "by_class": {
+     "keygen": {
+      "golden": {
+       "n": 1000,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 1000,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 1000,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 1000,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 1000,
+       "disagree": 0
+      }
+     },
+     "sign.det.ext": {
+      "golden": {
+       "n": 270,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 270,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 270,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 270,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 270,
+       "disagree": 0
+      }
+     },
+     "verify.ext": {
+      "golden": {
+       "n": 522,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 522,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 522,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 522,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 522,
+       "disagree": 0
+      }
+     },
+     "neg.pk.ext": {
+      "golden": {
+       "n": 522,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 522,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 522,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 522,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 522,
+       "disagree": 0
+      }
+     },
+     "neg.sig.ext": {
+      "golden": {
+       "n": 522,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 522,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 522,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 522,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 522,
+       "disagree": 0
+      }
+     },
+     "neg.ctx.ext": {
+      "golden": {
+       "n": 466,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 466,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 466,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 466,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 466,
+       "disagree": 0
+      }
+     },
+     "sign.det.int": {
+      "golden": {
+       "n": 123,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 123,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 123,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 123,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 123,
+       "disagree": 0
+      }
+     },
+     "verify.int": {
+      "golden": {
+       "n": 247,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 247,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 247,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 247,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 247,
+       "disagree": 0
+      }
+     },
+     "neg.pk.int": {
+      "golden": {
+       "n": 247,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 247,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 247,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 247,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 247,
+       "disagree": 0
+      }
+     },
+     "neg.sig.int": {
+      "golden": {
+       "n": 247,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 247,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 247,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 247,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 247,
+       "disagree": 0
+      }
+     },
+     "neg.msg.int": {
+      "golden": {
+       "n": 231,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 231,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 231,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 231,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 231,
+       "disagree": 0
+      }
+     },
+     "neg.msg.ext": {
+      "golden": {
+       "n": 493,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 493,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 493,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 493,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 493,
+       "disagree": 0
+      }
+     },
+     "sign.hedged.ext": {
+      "golden": {
+       "n": 252,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 252,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 252,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 252,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 252,
+       "disagree": 0
+      }
+     },
+     "sign.hedged.mu": {
+      "golden": {
+       "n": 128,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 128,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 128,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 128,
+       "disagree": 0
+      }
+     },
+     "verify.mu": {
+      "golden": {
+       "n": 231,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 231,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 231,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 231,
+       "disagree": 0
+      }
+     },
+     "neg.pk.mu": {
+      "golden": {
+       "n": 231,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 231,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 231,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 231,
+       "disagree": 0
+      }
+     },
+     "neg.sig.mu": {
+      "golden": {
+       "n": 231,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 231,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 231,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 231,
+       "disagree": 0
+      }
+     },
+     "neg.msg.mu": {
+      "golden": {
+       "n": 231,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 231,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 231,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 231,
+       "disagree": 0
+      }
+     },
+     "sign.det.mu": {
+      "golden": {
+       "n": 103,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 103,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 103,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 103,
+       "disagree": 0
+      }
+     },
+     "sign.hedged.int": {
+      "golden": {
+       "n": 124,
+       "disagree": 0
+      },
+      "mldsa-native": {
+       "n": 124,
+       "disagree": 0
+      },
+      "mldsa-native-c": {
+       "n": 124,
+       "disagree": 0
+      },
+      "pqcrystals-ref": {
+       "n": 124,
+       "disagree": 0
+      },
+      "dilithium-py": {
+       "n": 124,
+       "disagree": 0
+      }
+     }
+    },
+    "valid_rejected": {},
+    "neg_accepted": {},
+    "exceptions": {},
+    "iface": {
+     "ext": 522,
+     "int": 247,
+     "mu": 231
+    },
+    "len_mode": {
+     "zero": 39,
+     "uniform": 228,
+     "small": 74,
+     "max": 47,
+     "absorb_136k+-1": 143,
+     "mu64": 231,
+     "short": 81,
+     "msg_136k+-1": 157
+    },
+    "det": {
+     "det": 496,
+     "hedged": 504
+    },
+    "msg_len_hist_kib": [
+     489,
+     76,
+     60,
+     69,
+     68,
+     70,
+     63,
+     58,
+     47
+    ],
+    "ctx_len_zero": 56,
+    "ctx_len_255": 45,
+    "neg_by_target": {
+     "pk": 1000,
+     "sig": 1000,
+     "ctx": 466,
+     "msg": 955
+    },
+    "mu_pk_flip_accepted": {
+     "golden": {
+      "t1_bit1": 3,
+      "t1_bit0": 5
+     },
+     "mldsa-native": {
+      "t1_bit1": 3,
+      "t1_bit0": 5
+     },
+     "mldsa-native-c": {
+      "t1_bit1": 3,
+      "t1_bit0": 5
+     },
+     "dilithium-py": {
+      "t1_bit1": 3,
+      "t1_bit0": 5
+     }
+    },
+    "time_by_impl": {
+     "golden": 161.93926454687607,
+     "mldsa-native": 0.6001412238110788,
+     "mldsa-native-c": 1.9275668429909274,
+     "pqcrystals-ref": 2.1343296445847955,
+     "dilithium-py": 200.38608649428352
+    }
+   },
+   "disagreement_count": 0,
+   "disagreeing_cases": 0,
+   "neg_accepted_total": 0,
+   "valid_rejected_total": 0,
+   "accumulators": {
+    "dilithium-py": {
+     "keygen": "42f326053599a5a42611df05343c1428c0ef1c2b9cee121bc84d41843ff39682",
+     "neg.ctx.ext": "0e1df78a93ace126d3e49b485346baf3194a1c8d9ddda9a859ec801e24a8a844",
+     "neg.msg.ext": "08707de0ede1dd5dbab19ff65b55cd5acaa29baffb8e3b8901fdae2f624d035d",
+     "neg.msg.int": "28368ee811d80320f13fc924ca23bb1812aeed44a5123ee71d2edea6601add60",
+     "neg.msg.mu": "34c68647af649bd4ef2876f59a9f6e30607a912f597d077e61a34556ab90cf1f",
+     "neg.pk.ext": "9e28bc987329821282dbb4434ef7409caf3d33902bf831600900876c83bfa954",
+     "neg.pk.int": "5337cb9692fd601206d58abf55d36c73c5020d0ac901350691da13380ee74326",
+     "neg.pk.mu": "0c98860526f9cb2528fa8a7ca9a7d3b79b237ef99edcc5e48dce75ac88f6325c",
+     "neg.sig.ext": "f4d7353927d6ef7b6d7836beae838531b8a2b480caf575b66f95aef7521b1852",
+     "neg.sig.int": "a545149b06911daf2c8fe1840eba86e9adee8f493107c11c5a5d959f83ac7652",
+     "neg.sig.mu": "725df8d83d3865e0287b861c785776e783349d610a95569d5d538fa758110fc3",
+     "sign.det.ext": "18fb92037415e44e13a4e2034d1aa063e8ab846f11513b69419753c8a1059ba2",
+     "sign.det.int": "47079385e87b09a9b99f856afa028f65c38ae61faafa29535eaf2aec69e89ce3",
+     "sign.det.mu": "38a879994dc08df94a3aa5e95b566f83184a1c23ac6fc2887c00501d424127ee",
+     "sign.hedged.ext": "9a13c69e31a0791b66abd49414eb7e89596ae4e230dead6d8240948837f44507",
+     "sign.hedged.int": "1eceafc1e28e919277141150f61d24413e547b9c8e1cdd10fa4f670a085ae458",
+     "sign.hedged.mu": "abc3e478ee4ae68e7543f3ddf049947d7d78b9a91dc64a8533b5b3daa26cb935",
+     "verify.ext": "bedfc8a6fbf0694b166b01b7fc4231055ae3a845d511f6d082a1cbde9cda6b53",
+     "verify.int": "2bb5f4f22bcf51145f4dcc23578bed3f76dee002e1093ae98df2951c142df110",
+     "verify.mu": "95b096f73e86d08c0ae80a7bde08b2d1ec4733f4b6d9018fb1df27237f15f4cf"
+    },
+    "golden": {
+     "keygen": "42f326053599a5a42611df05343c1428c0ef1c2b9cee121bc84d41843ff39682",
+     "neg.ctx.ext": "0e1df78a93ace126d3e49b485346baf3194a1c8d9ddda9a859ec801e24a8a844",
+     "neg.msg.ext": "08707de0ede1dd5dbab19ff65b55cd5acaa29baffb8e3b8901fdae2f624d035d",
+     "neg.msg.int": "28368ee811d80320f13fc924ca23bb1812aeed44a5123ee71d2edea6601add60",
+     "neg.msg.mu": "34c68647af649bd4ef2876f59a9f6e30607a912f597d077e61a34556ab90cf1f",
+     "neg.pk.ext": "9e28bc987329821282dbb4434ef7409caf3d33902bf831600900876c83bfa954",
+     "neg.pk.int": "5337cb9692fd601206d58abf55d36c73c5020d0ac901350691da13380ee74326",
+     "neg.pk.mu": "0c98860526f9cb2528fa8a7ca9a7d3b79b237ef99edcc5e48dce75ac88f6325c",
+     "neg.sig.ext": "f4d7353927d6ef7b6d7836beae838531b8a2b480caf575b66f95aef7521b1852",
+     "neg.sig.int": "a545149b06911daf2c8fe1840eba86e9adee8f493107c11c5a5d959f83ac7652",
+     "neg.sig.mu": "725df8d83d3865e0287b861c785776e783349d610a95569d5d538fa758110fc3",
+     "sign.det.ext": "18fb92037415e44e13a4e2034d1aa063e8ab846f11513b69419753c8a1059ba2",
+     "sign.det.int": "47079385e87b09a9b99f856afa028f65c38ae61faafa29535eaf2aec69e89ce3",
+     "sign.det.mu": "38a879994dc08df94a3aa5e95b566f83184a1c23ac6fc2887c00501d424127ee",
+     "sign.hedged.ext": "9a13c69e31a0791b66abd49414eb7e89596ae4e230dead6d8240948837f44507",
+     "sign.hedged.int": "1eceafc1e28e919277141150f61d24413e547b9c8e1cdd10fa4f670a085ae458",
+     "sign.hedged.mu": "abc3e478ee4ae68e7543f3ddf049947d7d78b9a91dc64a8533b5b3daa26cb935",
+     "verify.ext": "bedfc8a6fbf0694b166b01b7fc4231055ae3a845d511f6d082a1cbde9cda6b53",
+     "verify.int": "2bb5f4f22bcf51145f4dcc23578bed3f76dee002e1093ae98df2951c142df110",
+     "verify.mu": "95b096f73e86d08c0ae80a7bde08b2d1ec4733f4b6d9018fb1df27237f15f4cf"
+    },
+    "mldsa-native": {
+     "keygen": "42f326053599a5a42611df05343c1428c0ef1c2b9cee121bc84d41843ff39682",
+     "neg.ctx.ext": "0e1df78a93ace126d3e49b485346baf3194a1c8d9ddda9a859ec801e24a8a844",
+     "neg.msg.ext": "08707de0ede1dd5dbab19ff65b55cd5acaa29baffb8e3b8901fdae2f624d035d",
+     "neg.msg.int": "28368ee811d80320f13fc924ca23bb1812aeed44a5123ee71d2edea6601add60",
+     "neg.msg.mu": "34c68647af649bd4ef2876f59a9f6e30607a912f597d077e61a34556ab90cf1f",
+     "neg.pk.ext": "9e28bc987329821282dbb4434ef7409caf3d33902bf831600900876c83bfa954",
+     "neg.pk.int": "5337cb9692fd601206d58abf55d36c73c5020d0ac901350691da13380ee74326",
+     "neg.pk.mu": "0c98860526f9cb2528fa8a7ca9a7d3b79b237ef99edcc5e48dce75ac88f6325c",
+     "neg.sig.ext": "f4d7353927d6ef7b6d7836beae838531b8a2b480caf575b66f95aef7521b1852",
+     "neg.sig.int": "a545149b06911daf2c8fe1840eba86e9adee8f493107c11c5a5d959f83ac7652",
+     "neg.sig.mu": "725df8d83d3865e0287b861c785776e783349d610a95569d5d538fa758110fc3",
+     "sign.det.ext": "18fb92037415e44e13a4e2034d1aa063e8ab846f11513b69419753c8a1059ba2",
+     "sign.det.int": "47079385e87b09a9b99f856afa028f65c38ae61faafa29535eaf2aec69e89ce3",
+     "sign.det.mu": "38a879994dc08df94a3aa5e95b566f83184a1c23ac6fc2887c00501d424127ee",
+     "sign.hedged.ext": "9a13c69e31a0791b66abd49414eb7e89596ae4e230dead6d8240948837f44507",
+     "sign.hedged.int": "1eceafc1e28e919277141150f61d24413e547b9c8e1cdd10fa4f670a085ae458",
+     "sign.hedged.mu": "abc3e478ee4ae68e7543f3ddf049947d7d78b9a91dc64a8533b5b3daa26cb935",
+     "verify.ext": "bedfc8a6fbf0694b166b01b7fc4231055ae3a845d511f6d082a1cbde9cda6b53",
+     "verify.int": "2bb5f4f22bcf51145f4dcc23578bed3f76dee002e1093ae98df2951c142df110",
+     "verify.mu": "95b096f73e86d08c0ae80a7bde08b2d1ec4733f4b6d9018fb1df27237f15f4cf"
+    },
+    "mldsa-native-c": {
+     "keygen": "42f326053599a5a42611df05343c1428c0ef1c2b9cee121bc84d41843ff39682",
+     "neg.ctx.ext": "0e1df78a93ace126d3e49b485346baf3194a1c8d9ddda9a859ec801e24a8a844",
+     "neg.msg.ext": "08707de0ede1dd5dbab19ff65b55cd5acaa29baffb8e3b8901fdae2f624d035d",
+     "neg.msg.int": "28368ee811d80320f13fc924ca23bb1812aeed44a5123ee71d2edea6601add60",
+     "neg.msg.mu": "34c68647af649bd4ef2876f59a9f6e30607a912f597d077e61a34556ab90cf1f",
+     "neg.pk.ext": "9e28bc987329821282dbb4434ef7409caf3d33902bf831600900876c83bfa954",
+     "neg.pk.int": "5337cb9692fd601206d58abf55d36c73c5020d0ac901350691da13380ee74326",
+     "neg.pk.mu": "0c98860526f9cb2528fa8a7ca9a7d3b79b237ef99edcc5e48dce75ac88f6325c",
+     "neg.sig.ext": "f4d7353927d6ef7b6d7836beae838531b8a2b480caf575b66f95aef7521b1852",
+     "neg.sig.int": "a545149b06911daf2c8fe1840eba86e9adee8f493107c11c5a5d959f83ac7652",
+     "neg.sig.mu": "725df8d83d3865e0287b861c785776e783349d610a95569d5d538fa758110fc3",
+     "sign.det.ext": "18fb92037415e44e13a4e2034d1aa063e8ab846f11513b69419753c8a1059ba2",
+     "sign.det.int": "47079385e87b09a9b99f856afa028f65c38ae61faafa29535eaf2aec69e89ce3",
+     "sign.det.mu": "38a879994dc08df94a3aa5e95b566f83184a1c23ac6fc2887c00501d424127ee",
+     "sign.hedged.ext": "9a13c69e31a0791b66abd49414eb7e89596ae4e230dead6d8240948837f44507",
+     "sign.hedged.int": "1eceafc1e28e919277141150f61d24413e547b9c8e1cdd10fa4f670a085ae458",
+     "sign.hedged.mu": "abc3e478ee4ae68e7543f3ddf049947d7d78b9a91dc64a8533b5b3daa26cb935",
+     "verify.ext": "bedfc8a6fbf0694b166b01b7fc4231055ae3a845d511f6d082a1cbde9cda6b53",
+     "verify.int": "2bb5f4f22bcf51145f4dcc23578bed3f76dee002e1093ae98df2951c142df110",
+     "verify.mu": "95b096f73e86d08c0ae80a7bde08b2d1ec4733f4b6d9018fb1df27237f15f4cf"
+    },
+    "pqcrystals-ref": {
+     "keygen": "42f326053599a5a42611df05343c1428c0ef1c2b9cee121bc84d41843ff39682",
+     "neg.ctx.ext": "0e1df78a93ace126d3e49b485346baf3194a1c8d9ddda9a859ec801e24a8a844",
+     "neg.msg.ext": "08707de0ede1dd5dbab19ff65b55cd5acaa29baffb8e3b8901fdae2f624d035d",
+     "neg.msg.int": "28368ee811d80320f13fc924ca23bb1812aeed44a5123ee71d2edea6601add60",
+     "neg.pk.ext": "9e28bc987329821282dbb4434ef7409caf3d33902bf831600900876c83bfa954",
+     "neg.pk.int": "5337cb9692fd601206d58abf55d36c73c5020d0ac901350691da13380ee74326",
+     "neg.sig.ext": "f4d7353927d6ef7b6d7836beae838531b8a2b480caf575b66f95aef7521b1852",
+     "neg.sig.int": "a545149b06911daf2c8fe1840eba86e9adee8f493107c11c5a5d959f83ac7652",
+     "sign.det.ext": "18fb92037415e44e13a4e2034d1aa063e8ab846f11513b69419753c8a1059ba2",
+     "sign.det.int": "47079385e87b09a9b99f856afa028f65c38ae61faafa29535eaf2aec69e89ce3",
+     "sign.hedged.ext": "9a13c69e31a0791b66abd49414eb7e89596ae4e230dead6d8240948837f44507",
+     "sign.hedged.int": "1eceafc1e28e919277141150f61d24413e547b9c8e1cdd10fa4f670a085ae458",
+     "verify.ext": "bedfc8a6fbf0694b166b01b7fc4231055ae3a845d511f6d082a1cbde9cda6b53",
+     "verify.int": "2bb5f4f22bcf51145f4dcc23578bed3f76dee002e1093ae98df2951c142df110"
+    }
+   },
+   "accumulator_match_golden": {
+    "mldsa-native": {
+     "keygen": true,
+     "neg.ctx.ext": true,
+     "neg.msg.ext": true,
+     "neg.msg.int": true,
+     "neg.msg.mu": true,
+     "neg.pk.ext": true,
+     "neg.pk.int": true,
+     "neg.pk.mu": true,
+     "neg.sig.ext": true,
+     "neg.sig.int": true,
+     "neg.sig.mu": true,
+     "sign.det.ext": true,
+     "sign.det.int": true,
+     "sign.det.mu": true,
+     "sign.hedged.ext": true,
+     "sign.hedged.int": true,
+     "sign.hedged.mu": true,
+     "verify.ext": true,
+     "verify.int": true,
+     "verify.mu": true
+    },
+    "mldsa-native-c": {
+     "keygen": true,
+     "neg.ctx.ext": true,
+     "neg.msg.ext": true,
+     "neg.msg.int": true,
+     "neg.msg.mu": true,
+     "neg.pk.ext": true,
+     "neg.pk.int": true,
+     "neg.pk.mu": true,
+     "neg.sig.ext": true,
+     "neg.sig.int": true,
+     "neg.sig.mu": true,
+     "sign.det.ext": true,
+     "sign.det.int": true,
+     "sign.det.mu": true,
+     "sign.hedged.ext": true,
+     "sign.hedged.int": true,
+     "sign.hedged.mu": true,
+     "verify.ext": true,
+     "verify.int": true,
+     "verify.mu": true
+    },
+    "pqcrystals-ref": {
+     "keygen": true,
+     "neg.ctx.ext": true,
+     "neg.msg.ext": true,
+     "neg.msg.int": true,
+     "neg.pk.ext": true,
+     "neg.pk.int": true,
+     "neg.sig.ext": true,
+     "neg.sig.int": true,
+     "sign.det.ext": true,
+     "sign.det.int": true,
+     "sign.hedged.ext": true,
+     "sign.hedged.int": true,
+     "verify.ext": true,
+     "verify.int": true
+    },
+    "dilithium-py": {
+     "keygen": true,
+     "neg.ctx.ext": true,
+     "neg.msg.ext": true,
+     "neg.msg.int": true,
+     "neg.msg.mu": true,
+     "neg.pk.ext": true,
+     "neg.pk.int": true,
+     "neg.pk.mu": true,
+     "neg.sig.ext": true,
+     "neg.sig.int": true,
+     "neg.sig.mu": true,
+     "sign.det.ext": true,
+     "sign.det.int": true,
+     "sign.det.mu": true,
+     "sign.hedged.ext": true,
+     "sign.hedged.int": true,
+     "sign.hedged.mu": true,
+     "verify.ext": true,
+     "verify.int": true,
+     "verify.mu": true
+    }
+   },
+   "all_accumulators_match": true,
+   "disagreements": []
+  }
+ },
+ "pass_criteria": "0 cross-impl disagreements, 0 negatives accepted (neg.pk.mu: 0 rho-flip acceptances), 0 valid signatures rejected, all per-class accumulators equal to golden"
+}

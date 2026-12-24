@@ -1,0 +1,1 @@
+PASS sign_dist 2x33012 jobs 0 mismatch/0 golden-kappa mismatch; throughput+70/30 mix NUM_CTX=2 gain x1.44-1.57 (KeyGen x1.14-1.51); E2E 100 Cold-A/level/op both builds; gate_val_board_perf_quick PASS

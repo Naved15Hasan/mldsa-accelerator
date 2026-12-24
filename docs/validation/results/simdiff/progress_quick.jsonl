@@ -1,0 +1,6 @@
+{"seg": 2, "kind": "ctx1", "rc": 0, "wall_s": 27.8, "done": true, "xml_pass": true, "t": "2026-12-24T15:29:14"}
+{"seg": 0, "kind": "ctx1", "rc": 0, "wall_s": 34.9, "done": true, "xml_pass": true, "t": "2026-12-24T15:29:21"}
+{"seg": 3, "kind": "ctx1", "rc": 0, "wall_s": 36.8, "done": true, "xml_pass": true, "t": "2026-12-24T15:29:23"}
+{"seg": 4, "kind": "ctx1", "rc": 0, "wall_s": 52.2, "done": true, "xml_pass": true, "t": "2026-12-24T15:29:38"}
+{"seg": 1, "kind": "ctx1", "rc": 0, "wall_s": 52.3, "done": true, "xml_pass": true, "t": "2026-12-24T15:29:38"}
+{"seg": 5, "kind": "ctx2", "rc": 0, "wall_s": 61.5, "done": true, "xml_pass": true, "t": "2026-12-24T15:29:47"}

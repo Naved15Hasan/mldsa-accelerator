@@ -1,0 +1,135 @@
+{
+  "workstream": "docs",
+  "claim": "C9",
+  "what": "gate_t03_ntt, gate_t07_packer, gate_t14_wrapper run inside the pinned simulation container against the repo mounted read-only",
+  "pass": true,
+  "container": {
+    "image": "mcsa-lite-v2-sim:v4.038-cocotb1.9.2",
+    "id": "sha256:6046c538417569d384cfcff5fa56b2a0f4a29ff96882d3e616c382397bfde5de",
+    "size_bytes": 800105542,
+    "size_mb": 800.1,
+    "created": "2026-12-24T15:28:00.657620211+05:30",
+    "labels": {
+      "mcsa.cocotb": "1.9.2",
+      "mcsa.pytest": "6.2.5",
+      "mcsa.verilator": "4.038 (0cd4a57ad94d253bf0162c569c1b0031a8ce4ff4)",
+      "org.opencontainers.image.description": "Pinned Verilator 4.038 + cocotb 1.9.2 simulation flow for MCSA-Lite v2.0",
+      "org.opencontainers.image.title": "mcsa-lite-v2-sim",
+      "org.opencontainers.image.version": "22.04"
+    },
+    "verilator": "Verilator 4.038 2020-07-11 rev v4.038",
+    "cocotb": "1.9.2",
+    "pytest": "6.2.5",
+    "python": "3.10.12"
+  },
+  "gates": {
+    "gate_t03_ntt": {
+      "ran": true,
+      "pass": true,
+      "pytest_summaries": [
+        "2 passed in 4.53s"
+      ],
+      "tests_passed": 2,
+      "tests_failed": 0
+    },
+    "gate_t07_packer": {
+      "ran": true,
+      "pass": true,
+      "pytest_summaries": [
+        "2 passed in 5.14s"
+      ],
+      "tests_passed": 2,
+      "tests_failed": 0
+    },
+    "gate_t14_wrapper": {
+      "ran": true,
+      "pass": true,
+      "pytest_summaries": [
+        "1 passed in 29.63s",
+        "2 passed in 4.32s"
+      ],
+      "tests_passed": 3,
+      "tests_failed": 0
+    }
+  },
+  "dockerfile_sha256": "871d632a01447de13e5c579f5e1a3919acc00f43dab4e8743874cbd00a4f2eae",
+  "requirements_lock_sha256": "e18e9fba86b91925f3500608c280f6cb1b03cc427d2963106e467710cd7a2461",
+  "cocotb_results": {
+    "host_mmio_hint_fifo_ctx1/results.xml": {
+      "testcases": 4,
+      "failures": 0
+    },
+    "host_mmio_hint_fifo_ctx2/results.xml": {
+      "testcases": 4,
+      "failures": 0
+    },
+    "t03_ntt/results.xml": {
+      "testcases": 3,
+      "failures": 0
+    },
+    "t07_packer/results.xml": {
+      "testcases": 3,
+      "failures": 0
+    },
+    "t14_wrapper/results.xml": {
+      "testcases": 5,
+      "failures": 0
+    }
+  },
+  "wall_s": 48.7,
+  "cpus": "4",
+  "finished_utc": "2026-12-24 10:06:15Z",
+  "build_log": "docs/validation/results/docs/docker_sim_build.log.gz (last `make docker_sim_build`; a cached rebuild only shows CACHED steps) + docker_image_history.txt / docker_image_inspect.json",
+  "log": "docs/validation/results/docs/docker_sim_test.log.gz",
+  "log_tail": [
+    "Verilator 4.038 2020-07-11 rev v4.038",
+    "cocotb 1.9.2 pytest 6.2.5 python 3.10.12",
+    "=== gate_t03_ntt ===",
+    "verilator --lint-only -Wall -Wno-DECLFILENAME --sv -Irtl/pkg rtl/pkg/mcsa_pkg.sv rtl/math/ntt_8bfu*.sv",
+    "python3 -m pytest tb/unit/test_ntt_8bfu.py -q",
+    "..                                                                       [100%]",
+    "2 passed in 4.53s",
+    "=== gate_t03_ntt PASS ===",
+    "=== gate_t07_packer ===",
+    "verilator --lint-only -Wall -Wno-DECLFILENAME --sv -Irtl/pkg rtl/pkg/mcsa_pkg.sv rtl/aux/packer*.sv",
+    "python3 -m pytest tb/unit/test_packer.py -q",
+    "..                                                                       [100%]",
+    "2 passed in 5.14s",
+    "=== gate_t07_packer PASS ===",
+    "=== gate_t14_wrapper ===",
+    "verilator --lint-only -Wall -Wno-DECLFILENAME --sv -Irtl/pkg -y rtl/core -y rtl/math -y rtl/hash -y rtl/aux --top-module mcsa_nexys_top rtl/pkg/mcsa_pkg.sv rtl/top/*.sv",
+    "verilator --lint-only -Wall -Wno-DECLFILENAME --sv -Irtl/pkg --top-module mcsa_wrapper rtl/pkg/mcsa_pkg.sv rtl/top/uart_axi_bridge.sv rtl/top/mcsa_csr_hpm.sv rtl/top/burst_gen.sv rtl/top/mcsa_wrapper.sv",
+    "python3 -m pytest tb/unit/test_uart_csr_burst.py -q",
+    ".                                                                        [100%]",
+    "1 passed in 29.63s",
+    "python3 -m pytest tb/unit/test_host_mmio_hint_fifo.py -q",
+    "..                                                                       [100%]",
+    "2 passed in 4.32s",
+    "=== gate_t14_wrapper PASS ==="
+  ],
+  "manifest": {
+    "git_commit": "5bcab5848807093720efbe09b7268b82e246a799",
+    "git_dirty": false,
+    "verilator": "Verilator 4.038 2020-07-11 rev v4.036-114-g0cd4a57ad",
+    "cocotb": "1.9.2",
+    "python": "3.10.12",
+    "os": "Linux 6.8.0-149-generic (Linux-6.8.0-149-generic-x86_64-with-glibc2.35)",
+    "vivado": "2024.2",
+    "place_directive": "\"ExtraTimingOpt\"",
+    "argv": [
+      "/mnt/FPGA_DISK/naved/mcsa-lite-v2/docker/sim/record_result.py",
+      "--log",
+      "/mnt/FPGA_DISK/naved/mcsa-lite-v2/sim_build/docs_docker/docker_sim_test.log",
+      "--image",
+      "mcsa-lite-v2-sim:v4.038-cocotb1.9.2",
+      "--gates",
+      "gate_t03_ntt gate_t07_packer gate_t14_wrapper",
+      "--sim-build",
+      "/mnt/FPGA_DISK/naved/mcsa-lite-v2/sim_build/docs_docker",
+      "--out",
+      "/mnt/FPGA_DISK/naved/mcsa-lite-v2/docs/validation/results/docs/docker_sim_test.json",
+      "--toolchain-md",
+      "/mnt/FPGA_DISK/naved/mcsa-lite-v2/docs/toolchain.md"
+    ]
+  }
+}

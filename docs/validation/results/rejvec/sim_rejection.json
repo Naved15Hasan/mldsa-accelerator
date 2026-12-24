@@ -1,0 +1,389 @@
+{
+ "manifest": {
+  "git_commit": "5bcab5848807093720efbe09b7268b82e246a799",
+  "git_dirty": false,
+  "verilator": "Verilator 4.038 2020-07-11 rev v4.036-114-g0cd4a57ad",
+  "cocotb": "1.9.2",
+  "python": "3.10.12",
+  "os": "Linux 6.8.0-149-generic (Linux-6.8.0-149-generic-x86_64-with-glibc2.35)",
+  "vivado": "2024.2",
+  "place_directive": "\"ExtraTimingOpt\"",
+  "argv": [
+   "tools/rejvec/run_sim.py",
+   "--no-build",
+   "--shards",
+   "4",
+   "--tag",
+   "full"
+  ]
+ },
+ "workstream": "rejvec",
+ "claim": "C2 (simulation half)",
+ "dut": "rtl/core/mcsa_core.sv NUM_CTX=1 (default), Verilator 4.038 + cocotb",
+ "vectors": "golden/vectors/leancrypto (leancrypto commit in index.json)",
+ "reason_model": "tools/rejvec/rejlib.py (RTL order); probe tb/rejvec/test_rejvec_sim.py",
+ "notes": {
+  "MAKEHINT": "RTL early exit when a single polynomial has > omega hints (aux_poly_units hint_weight_cnt is per op). FIPS 'hint weight > omega' maps to MAKEHINT + HINT_CHK. Not reached by any vector (max per-poly hint weight 29/18/19 vs omega 80/55/75); not structurally impossible. Covered by directed injection: makehint_directed.json.",
+  "interfaces": "internal and prehash both use a host-computed mu streamed with ext_mu_mode=1 (same hardware path as extmu); pure uses on-chip Mu-Gen (ext_mu_mode=0).",
+  "kappa_wrap": "not exercised: max final_kappa well below the 16-bit counter limit"
+ },
+ "tag": "full",
+ "expected_cases": 66,
+ "ran_cases": 66,
+ "shard_returncodes": [
+  0,
+  0,
+  0,
+  0
+ ],
+ "wall_s": 55.4,
+ "total_mismatches": 0,
+ "per_level": {
+  "ML-DSA-44": {
+   "vectors": 10,
+   "mismatches": 0,
+   "sig_mismatches": 0,
+   "reason_seq_mismatches": 0,
+   "reject_counts": {
+    "NORM_Z": 131,
+    "LOWBITS_CHK": 68,
+    "NORM_CT0": 8,
+    "MAKEHINT": 0,
+    "HINT_CHK": 12
+   },
+   "other_reject_branches": {},
+   "max_attempts": 101,
+   "max_final_kappa": 400,
+   "speculative_stage": {
+    "rejects_with_stage0_work": 219,
+    "rejects_stage0_already_finished": 109
+   },
+   "exempt_reasons": {},
+   "missing_reasons": [
+    "MAKEHINT"
+   ],
+   "by_family": {
+    "internal": {
+     "vectors": 7,
+     "hw_path": "host_mu_stream",
+     "mismatches": 0,
+     "reject_counts": {
+      "NORM_Z": 120,
+      "LOWBITS_CHK": 63,
+      "NORM_CT0": 5,
+      "MAKEHINT": 0,
+      "HINT_CHK": 9
+     },
+     "max_attempts": 101
+    },
+    "pure": {
+     "vectors": 1,
+     "hw_path": "onchip_mugen",
+     "mismatches": 0,
+     "reject_counts": {
+      "NORM_Z": 5,
+      "LOWBITS_CHK": 2,
+      "NORM_CT0": 1,
+      "MAKEHINT": 0,
+      "HINT_CHK": 1
+     },
+     "max_attempts": 10
+    },
+    "extmu": {
+     "vectors": 1,
+     "hw_path": "external_mu_stream",
+     "mismatches": 0,
+     "reject_counts": {
+      "NORM_Z": 4,
+      "LOWBITS_CHK": 2,
+      "NORM_CT0": 1,
+      "MAKEHINT": 0,
+      "HINT_CHK": 1
+     },
+     "max_attempts": 9
+    },
+    "prehash": {
+     "vectors": 1,
+     "hw_path": "host_mu_stream",
+     "mismatches": 0,
+     "reject_counts": {
+      "NORM_Z": 2,
+      "LOWBITS_CHK": 1,
+      "NORM_CT0": 1,
+      "MAKEHINT": 0,
+      "HINT_CHK": 1
+     },
+     "max_attempts": 6
+    }
+   }
+  },
+  "ML-DSA-65": {
+   "vectors": 28,
+   "mismatches": 0,
+   "sig_mismatches": 0,
+   "reason_seq_mismatches": 0,
+   "reject_counts": {
+    "NORM_Z": 125,
+    "LOWBITS_CHK": 167,
+    "NORM_CT0": 0,
+    "MAKEHINT": 0,
+    "HINT_CHK": 23
+   },
+   "other_reject_branches": {},
+   "max_attempts": 32,
+   "max_final_kappa": 155,
+   "speculative_stage": {
+    "rejects_with_stage0_work": 315,
+    "rejects_stage0_already_finished": 156
+   },
+   "exempt_reasons": {
+    "NORM_CT0": "structurally impossible: ||c*t0||_inf <= tau*2^12 = 200704 < gamma2 = 261888"
+   },
+   "missing_reasons": [
+    "MAKEHINT"
+   ],
+   "by_family": {
+    "internal": {
+     "vectors": 7,
+     "hw_path": "host_mu_stream",
+     "mismatches": 0,
+     "reject_counts": {
+      "NORM_Z": 22,
+      "LOWBITS_CHK": 25,
+      "NORM_CT0": 0,
+      "MAKEHINT": 0,
+      "HINT_CHK": 1
+     },
+     "max_attempts": 26
+    },
+    "pure": {
+     "vectors": 7,
+     "hw_path": "onchip_mugen",
+     "mismatches": 0,
+     "reject_counts": {
+      "NORM_Z": 37,
+      "LOWBITS_CHK": 70,
+      "NORM_CT0": 0,
+      "MAKEHINT": 0,
+      "HINT_CHK": 7
+     },
+     "max_attempts": 32
+    },
+    "extmu": {
+     "vectors": 7,
+     "hw_path": "external_mu_stream",
+     "mismatches": 0,
+     "reject_counts": {
+      "NORM_Z": 34,
+      "LOWBITS_CHK": 45,
+      "NORM_CT0": 0,
+      "MAKEHINT": 0,
+      "HINT_CHK": 7
+     },
+     "max_attempts": 19
+    },
+    "prehash": {
+     "vectors": 7,
+     "hw_path": "host_mu_stream",
+     "mismatches": 0,
+     "reject_counts": {
+      "NORM_Z": 32,
+      "LOWBITS_CHK": 27,
+      "NORM_CT0": 0,
+      "MAKEHINT": 0,
+      "HINT_CHK": 8
+     },
+     "max_attempts": 26
+    }
+   }
+  },
+  "ML-DSA-87": {
+   "vectors": 28,
+   "mismatches": 0,
+   "sig_mismatches": 0,
+   "reason_seq_mismatches": 0,
+   "reject_counts": {
+    "NORM_Z": 84,
+    "LOWBITS_CHK": 82,
+    "NORM_CT0": 0,
+    "MAKEHINT": 0,
+    "HINT_CHK": 21
+   },
+   "other_reject_branches": {},
+   "max_attempts": 26,
+   "max_final_kappa": 175,
+   "speculative_stage": {
+    "rejects_with_stage0_work": 187,
+    "rejects_stage0_already_finished": 79
+   },
+   "exempt_reasons": {
+    "NORM_CT0": "structurally impossible: ||c*t0||_inf <= tau*2^12 = 245760 < gamma2 = 261888"
+   },
+   "missing_reasons": [
+    "MAKEHINT"
+   ],
+   "by_family": {
+    "internal": {
+     "vectors": 7,
+     "hw_path": "host_mu_stream",
+     "mismatches": 0,
+     "reject_counts": {
+      "NORM_Z": 25,
+      "LOWBITS_CHK": 16,
+      "NORM_CT0": 0,
+      "MAKEHINT": 0,
+      "HINT_CHK": 0
+     },
+     "max_attempts": 26
+    },
+    "pure": {
+     "vectors": 7,
+     "hw_path": "onchip_mugen",
+     "mismatches": 0,
+     "reject_counts": {
+      "NORM_Z": 23,
+      "LOWBITS_CHK": 18,
+      "NORM_CT0": 0,
+      "MAKEHINT": 0,
+      "HINT_CHK": 7
+     },
+     "max_attempts": 16
+    },
+    "extmu": {
+     "vectors": 7,
+     "hw_path": "external_mu_stream",
+     "mismatches": 0,
+     "reject_counts": {
+      "NORM_Z": 19,
+      "LOWBITS_CHK": 24,
+      "NORM_CT0": 0,
+      "MAKEHINT": 0,
+      "HINT_CHK": 7
+     },
+     "max_attempts": 15
+    },
+    "prehash": {
+     "vectors": 7,
+     "hw_path": "host_mu_stream",
+     "mismatches": 0,
+     "reject_counts": {
+      "NORM_Z": 17,
+      "LOWBITS_CHK": 24,
+      "NORM_CT0": 0,
+      "MAKEHINT": 0,
+      "HINT_CHK": 7
+     },
+     "max_attempts": 14
+    }
+   }
+  }
+ },
+ "acceptance": {
+  "zero_mismatches": true,
+  "every_nonexempt_reason_hit_per_level": false,
+  "missing": {
+   "ML-DSA-44": [
+    "MAKEHINT"
+   ],
+   "ML-DSA-65": [
+    "MAKEHINT"
+   ],
+   "ML-DSA-87": [
+    "MAKEHINT"
+   ]
+  }
+ },
+ "acceptance_final": {
+  "pass": true,
+  "problems": [],
+  "vector_reasons_hit": {
+   "ML-DSA-44": {
+    "NORM_Z": 131,
+    "LOWBITS_CHK": 68,
+    "NORM_CT0": 8,
+    "MAKEHINT": 0,
+    "HINT_CHK": 12
+   },
+   "ML-DSA-65": {
+    "NORM_Z": 125,
+    "LOWBITS_CHK": 167,
+    "NORM_CT0": 0,
+    "MAKEHINT": 0,
+    "HINT_CHK": 23
+   },
+   "ML-DSA-87": {
+    "NORM_Z": 84,
+    "LOWBITS_CHK": 82,
+    "NORM_CT0": 0,
+    "MAKEHINT": 0,
+    "HINT_CHK": 21
+   }
+  },
+  "exempt": {
+   "ML-DSA-44": {},
+   "ML-DSA-65": {
+    "NORM_CT0": "structurally impossible: ||c*t0||_inf <= tau*2^12 = 200704 < gamma2 = 261888"
+   },
+   "ML-DSA-87": {
+    "NORM_CT0": "structurally impossible: ||c*t0||_inf <= tau*2^12 = 245760 < gamma2 = 261888"
+   }
+  },
+  "makehint": {
+   "hit_by_vectors": false,
+   "directed_injection_pass": true,
+   "directed_cases": [
+    15,
+    15
+   ],
+   "directed_pass_by_mode": {
+    "fail_accum": 6,
+    "wcnt_over": 6,
+    "wcnt_at": 3
+   },
+   "hint_weight_stats_golden": {
+    "ML-DSA-44": {
+     "omega": 80,
+     "max_hint_weight_single_poly": 29,
+     "max_hint_weight_total": 93
+    },
+    "ML-DSA-65": {
+     "omega": 55,
+     "max_hint_weight_single_poly": 18,
+     "max_hint_weight_total": 63
+    },
+    "ML-DSA-87": {
+     "omega": 75,
+     "max_hint_weight_single_poly": 19,
+     "max_hint_weight_total": 88
+    }
+   },
+   "note": "MAKEHINT exercised only by directed counter/flag injection (makehint_directed.json), not by vectors"
+  },
+  "interface_gaps": [
+   "ML-DSA-87 internal: HINT_CHK=0 (same host_mu_stream hardware path as prehash, which hit it 7x)"
+  ],
+  "kappa_wrap": "not exercised (max final_kappa 400, 16-bit counter)",
+  "extref": {
+   "mldsa-native": {
+    "checked": 87,
+    "skipped": 0,
+    "mismatches": 0
+   },
+   "mldsa-native-c": {
+    "checked": 87,
+    "skipped": 0,
+    "mismatches": 0
+   },
+   "pqcrystals-ref": {
+    "checked": 72,
+    "skipped": 15,
+    "mismatches": 0
+   },
+   "dilithium-py": {
+    "checked": 87,
+    "skipped": 0,
+    "mismatches": 0
+   }
+  }
+ }
+}

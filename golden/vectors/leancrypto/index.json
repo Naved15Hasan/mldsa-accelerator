@@ -1,0 +1,143 @@
+{
+ "schema": "mcsa-rejvec-v1",
+ "leancrypto_commit": "3184e78d1a50a6d4763c49348877fc3ea47bfb95",
+ "files": [
+  {
+   "file": "leancrypto_internal_44.json",
+   "family": "internal",
+   "parameterSet": "ML-DSA-44",
+   "interface": "internal",
+   "count": 7
+  },
+  {
+   "file": "leancrypto_internal_65.json",
+   "family": "internal",
+   "parameterSet": "ML-DSA-65",
+   "interface": "internal",
+   "count": 7
+  },
+  {
+   "file": "leancrypto_internal_87.json",
+   "family": "internal",
+   "parameterSet": "ML-DSA-87",
+   "interface": "internal",
+   "count": 7
+  },
+  {
+   "file": "leancrypto_pure_44.json",
+   "family": "pure",
+   "parameterSet": "ML-DSA-44",
+   "interface": "external_pure",
+   "count": 1
+  },
+  {
+   "file": "leancrypto_pure_65.json",
+   "family": "pure",
+   "parameterSet": "ML-DSA-65",
+   "interface": "external_pure",
+   "count": 7
+  },
+  {
+   "file": "leancrypto_pure_87.json",
+   "family": "pure",
+   "parameterSet": "ML-DSA-87",
+   "interface": "external_pure",
+   "count": 7
+  },
+  {
+   "file": "leancrypto_extmu_44.json",
+   "family": "extmu",
+   "parameterSet": "ML-DSA-44",
+   "interface": "external_mu",
+   "count": 1
+  },
+  {
+   "file": "leancrypto_extmu_65.json",
+   "family": "extmu",
+   "parameterSet": "ML-DSA-65",
+   "interface": "external_mu",
+   "count": 7
+  },
+  {
+   "file": "leancrypto_extmu_87.json",
+   "family": "extmu",
+   "parameterSet": "ML-DSA-87",
+   "interface": "external_mu",
+   "count": 7
+  },
+  {
+   "file": "leancrypto_prehash_44.json",
+   "family": "prehash",
+   "parameterSet": "ML-DSA-44",
+   "interface": "external_prehash_shake256",
+   "count": 1
+  },
+  {
+   "file": "leancrypto_prehash_65.json",
+   "family": "prehash",
+   "parameterSet": "ML-DSA-65",
+   "interface": "external_prehash_shake256",
+   "count": 7
+  },
+  {
+   "file": "leancrypto_prehash_87.json",
+   "family": "prehash",
+   "parameterSet": "ML-DSA-87",
+   "interface": "external_prehash_shake256",
+   "count": 7
+  },
+  {
+   "file": "leancrypto_upstream_44.json",
+   "family": "upstream",
+   "parameterSet": "ML-DSA-44",
+   "interface": "internal",
+   "count": 7
+  },
+  {
+   "file": "leancrypto_upstream_65.json",
+   "family": "upstream",
+   "parameterSet": "ML-DSA-65",
+   "interface": "internal",
+   "count": 7
+  },
+  {
+   "file": "leancrypto_upstream_87.json",
+   "family": "upstream",
+   "parameterSet": "ML-DSA-87",
+   "interface": "internal",
+   "count": 7
+  }
+ ],
+ "schema_doc": {
+  "file": "one file per (family, level): leancrypto_<family>_<level>.json",
+  "top_level": {
+   "schema": "string, 'mcsa-rejvec-v1'",
+   "provenance": "{repo, commit, commit_date, file, file_sha256, license_note, announcement, converter}",
+   "family": "internal|pure|extmu|prehash|upstream",
+   "parameterSet": "ML-DSA-44|ML-DSA-65|ML-DSA-87",
+   "interface": "internal | external_pure | external_mu | external_prehash_shake256",
+   "deterministic": "true (rnd = 32 zero bytes)",
+   "context": "hex string, always '' (empty)",
+   "field_mapping": "C struct field -> JSON field",
+   "tests": "list of test cases (below)"
+  },
+  "test_case": {
+   "tcId": "int, 1-based index in the C array",
+   "seed": "hex, 32 B KeyGen seed xi",
+   "pk": "hex (absent for family 'upstream')",
+   "sk": "hex (absent for family 'upstream')",
+   "key_hash": "hex, SHA-256(pk||sk)",
+   "msg": "hex, raw C 'msg' field (meaning depends on interface, see 'msg_role')",
+   "msg_role": "M_prime | message | mu | ph_digest",
+   "m_prime": "hex, M' fed to mu (internal/pure/prehash); absent for extmu",
+   "sig_hash": "hex, SHA-256(sig)",
+   "sig": "hex, expected signature (absent for family 'upstream')"
+  },
+  "how_to_sign_on_hw": {
+   "internal": "host: mu = SHAKE256(tr||msg,64); stream mu with ext_mu_mode=1",
+   "external_pure": "stream ctx||msg (ctx empty) with ext_mu_mode=0 (on-chip Mu-Gen)",
+   "external_mu": "stream msg (=mu) with ext_mu_mode=1",
+   "external_prehash_shake256": "host: mu = SHAKE256(tr||m_prime,64); stream mu with ext_mu_mode=1"
+  }
+ }
+}

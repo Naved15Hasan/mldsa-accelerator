@@ -1,0 +1,148 @@
+{
+ "workstream": "simdiff",
+ "test": "ctx1",
+ "seed": 58039972212578,
+ "njobs_planned": 8,
+ "njobs_done": 8,
+ "status": "complete",
+ "oracle": "mldsa-native",
+ "wall_s": 5.4,
+ "counters": {
+  "self_test_injection": {
+   "0": 1,
+   "1": 1,
+   "2": 1
+  },
+  "jobs": {
+   "65": 7,
+   "44": 1
+  },
+  "jobs_op": {
+   "KEYGEN:65": 2,
+   "SIGN:65": 4,
+   "VERIFY:65": 1,
+   "VERIFY:44": 1
+  },
+  "mismatch": {
+   "65": 3,
+   "44": 0
+  },
+  "cache": {
+   "KEYGEN:65:miss": 1,
+   "SIGN:65:hit": 2,
+   "VERIFY:65:miss": 1,
+   "SIGN:65:miss": 2,
+   "KEYGEN:65:hit": 1,
+   "VERIFY:44:miss": 1
+  },
+  "key_src": {
+   "directed": 4,
+   "same": 2,
+   "fresh": 2
+  },
+  "sign_variant": {
+   "65:hedged:pure": 2,
+   "65:det:extmu": 2
+  },
+  "msg_len_bucket": {
+   "[1,64)": 2,
+   "[136,256)": 2,
+   "[4096,8192)": 1,
+   "[64,136)": 1
+  },
+  "ctx_len_bucket": {
+   "[254,255)": 2,
+   "[16,128)": 2,
+   "[128,254)": 2
+  },
+  "msg_len_max": {
+   "max": 7023
+  },
+  "uploads": {
+   "sk_resident": 2,
+   "sk_upload": 2
+  },
+  "verify_variant": {
+   "65:valid:pure": 1,
+   "44:valid:extmu": 1
+  },
+  "verify_expected": {
+   "65:True": 1,
+   "44:True": 1
+  }
+ },
+ "attempts_hist": {
+  "65": {
+   "2": 1,
+   "3": 1,
+   "6": 1,
+   "10": 1
+  }
+ },
+ "cycles": {
+  "KEYGEN:65:cold": {
+   "n": 1,
+   "mean": 11790.0,
+   "min": 11790,
+   "max": 11790
+  },
+  "KEYGEN:65:warm": {
+   "n": 1,
+   "mean": 4265.0,
+   "min": 4265,
+   "max": 4265
+  },
+  "SIGN:65:cold": {
+   "n": 2,
+   "mean": 44033.0,
+   "min": 28535,
+   "max": 59531
+  },
+  "SIGN:65:warm": {
+   "n": 2,
+   "mean": 24536.0,
+   "min": 16005,
+   "max": 33067
+  },
+  "VERIFY:44:cold": {
+   "n": 1,
+   "mean": 7135.0,
+   "min": 7135,
+   "max": 7135
+  },
+  "VERIFY:65:cold": {
+   "n": 1,
+   "mean": 12407.0,
+   "min": 12407,
+   "max": 12407
+  }
+ },
+ "output_hash_chain": "e1f41c6e7d4e10071865c3f4826acb8a7dd8a1f09c4191c0d0eef59152e70033",
+ "mismatches": [
+  {
+   "idx": 0,
+   "ctx": 0,
+   "op": "KEYGEN",
+   "lv": 65,
+   "class": "RTL",
+   "error": ""
+  },
+  {
+   "idx": 1,
+   "ctx": 0,
+   "op": "SIGN",
+   "lv": 65,
+   "class": "RTL",
+   "error": ""
+  },
+  {
+   "idx": 2,
+   "ctx": 0,
+   "op": "VERIFY",
+   "lv": 65,
+   "class": "RTL",
+   "error": ""
+  }
+ ],
+ "errors": []
+}

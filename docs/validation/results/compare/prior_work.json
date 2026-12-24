@@ -1,0 +1,1096 @@
+{
+  "schema": "mcsa.compare.prior_work/1",
+  "collected": "2026-12-24",
+  "parameter_mapping": {
+    "Dilithium2": "ML-DSA-44",
+    "Dilithium3": "ML-DSA-65",
+    "Dilithium5": "ML-DSA-87"
+  },
+  "policy": "numbers exactly as reported; null = not found in the fetched text; secondary = taken from another paper's comparison table",
+  "entries": [
+    {
+      "id": "beckwith_fpt2021",
+      "title": "High-Performance Hardware Implementation of CRYSTALS-Dilithium",
+      "authors": "L. Beckwith, D. T. Nguyen, K. Gaj",
+      "venue": "International Conference on Field-Programmable Technology (FPT)",
+      "year": 2021,
+      "doi_or_url": "IACR ePrint 2021/1451; https://people-ece.vse.gmu.edu/~kgaj/publications/conferences/GMU_FPT_2021_Dilithium.pdf",
+      "fetched_from": "https://people-ece.vse.gmu.edu/~kgaj/publications/conferences/GMU_FPT_2021_Dilithium.pdf (author copy)",
+      "fetched_sha256": "7f07925a24859910e54785123eb7a8330f468d63d21426e87666b61ff9a5326f",
+      "source_type": "primary",
+      "spec": "CRYSTALS-Dilithium round 3 (v3.1), pre-FIPS 204",
+      "tool": "Vivado 2020.2; fmax from the Minerva optimisation tool",
+      "levels_supported": "all three at run time (combined core)",
+      "definitions": {
+        "sign_definition": "best (accepted on first attempt) and average; average 'largely depends on the average number of attempts' 4.25/5.1/3.85 with 5.8K/8.1K/10.8K cycles per extra attempt (Sec. VI) -> expected-attempt model (INFERRED: best + (E-1) x per-attempt reproduces Table V within ~0.3%), not a measured mean",
+        "expand_a": "included in every operation (no Matrix-A cache)",
+        "key_unpack": "included (Sign precomputation stage unpacks the secret key, Sec. V; Verify unpacks z and t1)",
+        "mu_hash": null,
+        "message_input": null,
+        "output_pack": "Sign 'unloads the signature' (Sec. V); packing cost not separately stated",
+        "io": null,
+        "cache": "Cold-equivalent (A regenerated every operation)",
+        "measurement": "cycle counts (simulation); fmax post-implementation via Minerva"
+      },
+      "results": [
+        {
+          "param_set_paper": "Dilithium-II",
+          "maps_to": "ML-DSA-44",
+          "freq_mhz": 256,
+          "area": {
+            "lut": 53907,
+            "ff": 28435,
+            "dsp": 16,
+            "bram": 29,
+            "bram_unit": "BRAM36",
+            "scope": "combined core, Virtex UltraScale+"
+          },
+          "keygen": {
+            "cycles": 4875,
+            "us": 19
+          },
+          "sign_avg": {
+            "cycles": 29876,
+            "us": 117
+          },
+          "sign_best": {
+            "cycles": 10945,
+            "us": 43
+          },
+          "verify": {
+            "cycles": 6582,
+            "us": 26
+          },
+          "table_ref": "Table V (Security Level 2, TW, VUS+)",
+          "extra": {
+            "device_family": "Virtex UltraScale+"
+          }
+        },
+        {
+          "param_set_paper": "Dilithium-III",
+          "maps_to": "ML-DSA-65",
+          "freq_mhz": 256,
+          "area": {
+            "lut": 53907,
+            "ff": 28435,
+            "dsp": 16,
+            "bram": 29,
+            "bram_unit": "BRAM36",
+            "scope": "combined core, Virtex UltraScale+"
+          },
+          "keygen": {
+            "cycles": 8291,
+            "us": 32
+          },
+          "sign_avg": {
+            "cycles": 49437,
+            "us": 193
+          },
+          "sign_best": {
+            "cycles": 16178,
+            "us": 63
+          },
+          "verify": {
+            "cycles": 9724,
+            "us": 39
+          },
+          "table_ref": "Table V (Security Level 3, TW, VUS+)",
+          "extra": {
+            "device_family": "Virtex UltraScale+"
+          }
+        },
+        {
+          "param_set_paper": "Dilithium-V",
+          "maps_to": "ML-DSA-87",
+          "freq_mhz": 116,
+          "area": {
+            "lut": 53187,
+            "ff": 28318,
+            "dsp": 16,
+            "bram": 29,
+            "bram_unit": "BRAM36",
+            "scope": "combined core, Artix-7"
+          },
+          "keygen": {
+            "cycles": 14037,
+            "us": 121
+          },
+          "sign_avg": {
+            "cycles": 55070,
+            "us": 475
+          },
+          "sign_best": {
+            "cycles": 24358,
+            "us": 210
+          },
+          "verify": {
+            "cycles": 14642,
+            "us": 126
+          },
+          "table_ref": "Table V (Security Level 5, TW, A7)",
+          "extra": {
+            "device_family": "Artix-7"
+          }
+        },
+        {
+          "param_set_paper": "Dilithium-V",
+          "maps_to": "ML-DSA-87",
+          "freq_mhz": 173,
+          "area": {
+            "lut": 54468,
+            "ff": 28639,
+            "dsp": 16,
+            "bram": 29,
+            "bram_unit": "BRAM36",
+            "scope": "combined core, Kintex-7"
+          },
+          "keygen": {
+            "cycles": 14037,
+            "us": 81
+          },
+          "sign_avg": {
+            "cycles": 55070,
+            "us": 318
+          },
+          "sign_best": {
+            "cycles": 23358,
+            "us": 141
+          },
+          "verify": {
+            "cycles": 13642,
+            "us": 85
+          },
+          "table_ref": "Table V (Security Level 5, TW, K7)",
+          "extra": {
+            "device_family": "Kintex-7"
+          }
+        },
+        {
+          "param_set_paper": "Dilithium-V",
+          "maps_to": "ML-DSA-87",
+          "freq_mhz": 256,
+          "area": {
+            "lut": 53907,
+            "ff": 28435,
+            "dsp": 16,
+            "bram": 29,
+            "bram_unit": "BRAM36",
+            "scope": "combined core, Virtex UltraScale+"
+          },
+          "keygen": {
+            "cycles": 14037,
+            "us": 55
+          },
+          "sign_avg": {
+            "cycles": 55070,
+            "us": 215
+          },
+          "sign_best": {
+            "cycles": 23358,
+            "us": 95
+          },
+          "verify": {
+            "cycles": 13642,
+            "us": 57
+          },
+          "table_ref": "Table V (Security Level 5, TW, VUS+)",
+          "extra": {
+            "device_family": "Virtex UltraScale+"
+          }
+        }
+      ],
+      "notes": [
+        "Table V lists Verify-V as 14,642 cycles on A7 but 13,642 on K7/VUS+, and Sign-best-V 24,358 (A7) vs 23,358; recorded as printed.",
+        "Table IV gives per-operation module areas (Keygen 29,021 LUT, Sign 42,440, Verify 39,341, Combined 53,187)."
+      ]
+    },
+    {
+      "id": "land_cardis2021",
+      "title": "A Hard Crystal - Implementing Dilithium on Reconfigurable Hardware",
+      "authors": "G. Land, P. Sasdrich, T. Güneysu",
+      "venue": "CARDIS 2021 (Smart Card Research and Advanced Applications)",
+      "year": 2021,
+      "doi_or_url": "IACR ePrint 2021/355 (https://ia.cr/2021/355)",
+      "fetched_from": "https://web.archive.org/web/2023id_/https://eprint.iacr.org/2021/355.pdf (ePrint behind a bot check)",
+      "fetched_sha256": "a7ada56cc9c73925a67741f10a1b2767ff6bd58d5cd7376599458c550fb1406f",
+      "source_type": "primary",
+      "spec": "CRYSTALS-Dilithium round 3, pre-FIPS 204",
+      "tool": "Vivado 2020.1, post place-and-route, XC7A100T",
+      "levels_supported": "one parameter set per build (full core per level)",
+      "definitions": {
+        "sign_definition": "measured average over 1000 executions on random inputs (Sec. 4.2); Sign excludes the separate Sign_pre operation (ExpandA + NTT of s1, s2, t0); best case (first iteration) 19,423 / 26,979 / 36,609 cycles",
+        "expand_a": "NOT in Sign/Verify cycles: done by the separate Sign_pre / Verify_pre operations (A stored for reuse)",
+        "key_unpack": "excluded (separate Store operation)",
+        "mu_hash": "excluded (separate Digest_msg operation)",
+        "message_input": "excluded",
+        "output_pack": "excluded (separate Load operation)",
+        "io": "excluded",
+        "cache": "Sign/Verify columns are Warm-equivalent (A precomputed); Sign_pre + Sign and Verify_pre + Verify are Cold-equivalent (paper Table 5 us for level III match the sums)",
+        "measurement": "average over 1000 random inputs; Verify for valid signatures only"
+      },
+      "results": [
+        {
+          "param_set_paper": "Dilithium-II",
+          "maps_to": "ML-DSA-44",
+          "freq_mhz": 163,
+          "area": {
+            "lut": 27433,
+            "ff": 10681,
+            "dsp": 45,
+            "bram": 15,
+            "bram_unit": "unspecified (text: 18K BRAM primitives for polynomial memory)",
+            "scope": "full core"
+          },
+          "keygen": {
+            "cycles": 18761,
+            "us": null
+          },
+          "sign_avg": {
+            "cycles": 66966,
+            "us": null
+          },
+          "sign_best": {
+            "cycles": null,
+            "us": null
+          },
+          "verify": {
+            "cycles": 8770,
+            "us": null
+          },
+          "table_ref": "Table 2 (II, full), Sec. 4.2 best case",
+          "extra": {
+            "sign_pre_cycles": 9647,
+            "verify_pre_cycles": 10917,
+            "sign_best_excl_pre_cycles": 19423,
+            "ops_per_s_reported": {
+              "keygen": 8692,
+              "sign_pre": 16905,
+              "sign": 2435,
+              "verify_pre": 14938,
+              "verify": 18595
+            },
+            "device_family": "Artix-7"
+          }
+        },
+        {
+          "param_set_paper": "Dilithium-III",
+          "maps_to": "ML-DSA-65",
+          "freq_mhz": 145,
+          "area": {
+            "lut": 30900,
+            "ff": 11372,
+            "dsp": 45,
+            "bram": 21,
+            "bram_unit": "unspecified (text: 18K BRAM primitives for polynomial memory)",
+            "scope": "full core"
+          },
+          "keygen": {
+            "cycles": 33102,
+            "us": 229
+          },
+          "sign_avg": {
+            "cycles": 105129,
+            "us": 852
+          },
+          "sign_best": {
+            "cycles": null,
+            "us": null
+          },
+          "verify": {
+            "cycles": 12084,
+            "us": 222
+          },
+          "table_ref": "Table 2 (III, full); Table 5 (Dilithium-III F)",
+          "extra": {
+            "sign_pre_cycles": 18089,
+            "verify_pre_cycles": 19966,
+            "sign_best_excl_pre_cycles": 26979,
+            "us_note": "Table 5 us (229/852/222) include Sign_pre / Verify_pre",
+            "ops_per_s_reported": {
+              "keygen": 4368,
+              "sign_pre": 7993,
+              "sign": 1375,
+              "verify_pre": 7242,
+              "verify": 11966
+            },
+            "device_family": "Artix-7"
+          }
+        },
+        {
+          "param_set_paper": "Dilithium-V",
+          "maps_to": "ML-DSA-87",
+          "freq_mhz": 140,
+          "area": {
+            "lut": 44653,
+            "ff": 13814,
+            "dsp": 45,
+            "bram": 31,
+            "bram_unit": "unspecified (text: 18K BRAM primitives for polynomial memory)",
+            "scope": "full core"
+          },
+          "keygen": {
+            "cycles": 50982,
+            "us": null
+          },
+          "sign_avg": {
+            "cycles": 112145,
+            "us": null
+          },
+          "sign_best": {
+            "cycles": null,
+            "us": null
+          },
+          "verify": {
+            "cycles": 16462,
+            "us": null
+          },
+          "table_ref": "Table 2 (V, full)",
+          "extra": {
+            "sign_pre_cycles": 33767,
+            "verify_pre_cycles": 36250,
+            "sign_best_excl_pre_cycles": 36609,
+            "ops_per_s_reported": {
+              "keygen": 2750,
+              "sign_pre": 4152,
+              "sign": 1250,
+              "verify_pre": 3868,
+              "verify": 8517
+            },
+            "device_family": "Artix-7"
+          }
+        }
+      ],
+      "notes": [
+        "Beckwith et al. FPT'21 Table V quotes Land et al. as Sign 29,057/76,613 (II) etc., i.e. pre + op sums; the primary values are used here.",
+        "Table 2 also lists smaller single-task cores (keygen/sign/verify) per level; not used."
+      ]
+    },
+    {
+      "id": "zhao_tches2022",
+      "title": "A Compact and High-Performance Hardware Architecture for CRYSTALS-Dilithium",
+      "authors": "C. Zhao, N. Zhang, H. Wang, B. Yang, W. Zhu, Z. Li, M. Zhu, S. Yin, S. Wei, L. Liu",
+      "venue": "IACR TCHES 2022(1), pp. 270-295",
+      "year": 2022,
+      "doi_or_url": "https://doi.org/10.46586/tches.v2022.i1.270-295",
+      "fetched_from": "https://web.archive.org/web/20251121235517id_/https://tches.iacr.org/index.php/TCHES/article/download/9297/8863",
+      "fetched_sha256": "6a78f67b30d321dd4ff4085badaff80d3b74689926f75667859cd7240eab73fe",
+      "source_type": "primary",
+      "spec": "CRYSTALS-Dilithium round 3, pre-FIPS 204",
+      "tool": "Xilinx Artix-7 fabric (XC7Z020); tool version not stated in the fetched text",
+      "levels_supported": "all three at run time",
+      "definitions": {
+        "sign_definition": "averages over 10,000 simulations (Sec. 5.1): Sign_min / Sign_avg without changing the secret key, and Sign_avg with new secret keys (includes key unpacking); Table 5 cycles 'are average values and do not include the execution time for precalculation'",
+        "expand_a": "included (Matrix A computed on the fly by the KECCAK module, Sec. 5.1)",
+        "key_unpack": "excluded in Sign_avg(a); included in Sign_avg(b) 'with new keys'",
+        "mu_hash": null,
+        "message_input": "excluded ('do not include the time for message input')",
+        "output_pack": "excluded (results stay in BRAM; core does not pack and send results, Sec. 5.2)",
+        "io": "excluded",
+        "cache": "Cold-equivalent for A (on the fly); key precalculation excluded from Table 5",
+        "measurement": "average cycle counts over 10,000 simulations (KeyGen_avg, Verify_avg; Verify valid signatures only); fmax 96.9 MHz"
+      },
+      "results": [
+        {
+          "param_set_paper": "Dilithium2 (NIST level 2)",
+          "maps_to": "ML-DSA-44",
+          "freq_mhz": 96.9,
+          "area": {
+            "lut": 29998,
+            "ff": 10366,
+            "dsp": 10,
+            "bram": 11,
+            "bram_unit": "BRAM36",
+            "scope": "whole design (Table 3)"
+          },
+          "keygen": {
+            "cycles": 4172,
+            "us": null
+          },
+          "sign_avg": {
+            "cycles": 28091,
+            "us": null
+          },
+          "sign_best": {
+            "cycles": 8361,
+            "us": null
+          },
+          "verify": {
+            "cycles": 4422,
+            "us": null
+          },
+          "table_ref": "Table 3, Table 4",
+          "extra": {
+            "sign_avg_new_keys_cycles": 31600,
+            "device_family": "Artix-7 (XC7Z020)"
+          }
+        },
+        {
+          "param_set_paper": "Dilithium3 (NIST level 3)",
+          "maps_to": "ML-DSA-65",
+          "freq_mhz": 96.9,
+          "area": {
+            "lut": 29998,
+            "ff": 10366,
+            "dsp": 10,
+            "bram": 11,
+            "bram_unit": "BRAM36",
+            "scope": "whole design (Table 3)"
+          },
+          "keygen": {
+            "cycles": 5851,
+            "us": null
+          },
+          "sign_avg": {
+            "cycles": 44706,
+            "us": null
+          },
+          "sign_best": {
+            "cycles": 11399,
+            "us": null
+          },
+          "verify": {
+            "cycles": 6181,
+            "us": null
+          },
+          "table_ref": "Table 3, Table 4",
+          "extra": {
+            "sign_avg_new_keys_cycles": 49496,
+            "device_family": "Artix-7 (XC7Z020)"
+          }
+        },
+        {
+          "param_set_paper": "Dilithium5 (NIST level 5)",
+          "maps_to": "ML-DSA-87",
+          "freq_mhz": 96.9,
+          "area": {
+            "lut": 29998,
+            "ff": 10366,
+            "dsp": 10,
+            "bram": 11,
+            "bram_unit": "BRAM36",
+            "scope": "whole design (Table 3)"
+          },
+          "keygen": {
+            "cycles": 8765,
+            "us": null
+          },
+          "sign_avg": {
+            "cycles": 48996,
+            "us": null
+          },
+          "sign_best": {
+            "cycles": 15790,
+            "us": null
+          },
+          "verify": {
+            "cycles": 9039,
+            "us": null
+          },
+          "table_ref": "Table 3, Table 4",
+          "extra": {
+            "sign_avg_new_keys_cycles": 55321,
+            "device_family": "Artix-7 (XC7Z020)"
+          }
+        }
+      ],
+      "notes": [
+        "Paper reports OP/s, not us; us in the comparison are derived as cycles / 96.9 MHz.",
+        "BRAM: 'nine dual-port 36k BRAMs' in the BRAM array (Sec. 3) + 2 in NTT = 11."
+      ]
+    },
+    {
+      "id": "truong_access2024",
+      "title": "Efficient Low-Latency Hardware Architecture for Module-Lattice-Based Digital Signature Standard",
+      "authors": "Q. D. Truong, P. N. Duong, H. Lee",
+      "venue": "IEEE Access, vol. 12 (open access; fetched pages 32403-32406 hold the results)",
+      "year": 2024,
+      "doi_or_url": "https://doi.org/10.1109/ACCESS.2024.3370470",
+      "fetched_from": "https://web.archive.org/web/2025id_/https://ieeexplore.ieee.org/ielx7/6287639/10380310/10445248.pdf (6-page extract; Table 3 is an image and was not readable)",
+      "fetched_sha256": "f88ef9a2f10cbab2039472137909834dfa55cf5b4c2a73f1e962a8d3f4469f12",
+      "source_type": "primary",
+      "spec": "FIPS 204 initial public draft (ipd, Aug. 2023)",
+      "tool": "Vivado 2022.2, Virtex UltraScale+ (exact part not in the fetched text)",
+      "levels_supported": "all three (combined architecture)",
+      "definitions": {
+        "sign_definition": "best case (first-iteration accept) and average = best + per-attempt x (E[attempts]-1) with E = 4.25/5.1/3.85 and per-attempt 5,665/7,658/10,340 cycles (Sec. IV-A) -> expected-attempt model",
+        "expand_a": "included (A sampled per operation; KeyGen/Verify interval depends on A rejection rate)",
+        "key_unpack": "included ('overall execution time, including the data input, unpack and pack signature and keypair')",
+        "mu_hash": null,
+        "message_input": "message processed at 8 bytes/cycle; whether included in the quoted average is not stated",
+        "output_pack": "included",
+        "io": "data input included (on-chip interface, not a host link)",
+        "cache": "Cold-equivalent; Verify with unchanged public key quoted separately (3,179/4,819/7,232 cycles)",
+        "measurement": "average of 1000 executions (KeyGen/Verify); Verify for valid signatures only"
+      },
+      "results": [
+        {
+          "param_set_paper": "ML-DSA-44 (ipd)",
+          "maps_to": "ML-DSA-44",
+          "freq_mhz": 300,
+          "area": {
+            "lut": 49753,
+            "ff": 23477,
+            "dsp": 16,
+            "bram": 27.5,
+            "bram_unit": "BRAM36",
+            "scope": "complete design (Sec. IV-A)"
+          },
+          "keygen": {
+            "cycles": 3320,
+            "us": null
+          },
+          "sign_avg": {
+            "cycles": 29219,
+            "us": null
+          },
+          "sign_best": {
+            "cycles": 10804,
+            "us": null
+          },
+          "verify": {
+            "cycles": 4137,
+            "us": null
+          },
+          "table_ref": "Sec. IV-A text",
+          "extra": {
+            "verify_same_pk_cycles": 3179,
+            "device_family": "Virtex UltraScale+"
+          }
+        },
+        {
+          "param_set_paper": "ML-DSA-65 (ipd)",
+          "maps_to": "ML-DSA-65",
+          "freq_mhz": 300,
+          "area": {
+            "lut": 49753,
+            "ff": 23477,
+            "dsp": 16,
+            "bram": 27.5,
+            "bram_unit": "BRAM36",
+            "scope": "complete design (Sec. IV-A)"
+          },
+          "keygen": {
+            "cycles": 5330,
+            "us": null
+          },
+          "sign_avg": {
+            "cycles": 46274,
+            "us": null
+          },
+          "sign_best": {
+            "cycles": 14859,
+            "us": null
+          },
+          "verify": {
+            "cycles": 5846,
+            "us": null
+          },
+          "table_ref": "Sec. IV-A text",
+          "extra": {
+            "verify_same_pk_cycles": 4819,
+            "device_family": "Virtex UltraScale+"
+          }
+        },
+        {
+          "param_set_paper": "ML-DSA-87 (ipd)",
+          "maps_to": "ML-DSA-87",
+          "freq_mhz": 300,
+          "area": {
+            "lut": 49753,
+            "ff": 23477,
+            "dsp": 16,
+            "bram": 27.5,
+            "bram_unit": "BRAM36",
+            "scope": "complete design (Sec. IV-A)"
+          },
+          "keygen": {
+            "cycles": 8226,
+            "us": null
+          },
+          "sign_avg": {
+            "cycles": 50848,
+            "us": null
+          },
+          "sign_best": {
+            "cycles": 21199,
+            "us": null
+          },
+          "verify": {
+            "cycles": 8062,
+            "us": null
+          },
+          "table_ref": "Sec. IV-A text",
+          "extra": {
+            "verify_same_pk_cycles": 7232,
+            "device_family": "Virtex UltraScale+"
+          }
+        }
+      ],
+      "notes": [
+        "Reported us are in Table 3 (image, not extracted): us left null; comparison derives cycles / 300 MHz."
+      ]
+    },
+    {
+      "id": "norga_mldsa_osh_date2026",
+      "title": "ML-DSA-OSH: An Efficient, Open-Source Hardware Implementation of ML-DSA",
+      "authors": "Q. Norga, S. Kundu, I. Verbauwhede",
+      "venue": "DATE 2026 (Design, Automation & Test in Europe); full version also IACR ePrint 2025/2337",
+      "year": 2026,
+      "doi_or_url": "https://doi.org/10.23919/DATE69613.2026.11539720; https://github.com/KULeuven-COSIC/ML-DSA-OSH",
+      "fetched_from": "https://lirias.kuleuven.be/retrieve/b76a5425-31d5-419c-bf40-f2e8b1f1d371 (Full Version); venue from repo CITATION",
+      "fetched_sha256": "91d135fe18ccf8b33d851143c080495133a3589e622395cfa5d36d6e482305b4",
+      "source_type": "primary",
+      "spec": "FIPS 204 (final)",
+      "tool": "Vivado 2021.1, ZCU102 (Zynq UltraScale+), 230 MHz clock constraint",
+      "levels_supported": "all three at run time (combined)",
+      "definitions": {
+        "sign_definition": "average clock cycles (method of averaging not stated in the fetched text)",
+        "expand_a": "included (A sampled and fully stored per operation; derived from Beckwith et al.)",
+        "key_unpack": "included (pre-computation stage decodes the secret key, Sec. III-D)",
+        "mu_hash": null,
+        "message_input": null,
+        "output_pack": null,
+        "io": null,
+        "cache": "Cold-equivalent (no cross-operation A cache described)",
+        "measurement": "simulation cycle counts; ACVP deterministic vectors used for functional check"
+      },
+      "results": [
+        {
+          "param_set_paper": "ML-DSA-44",
+          "maps_to": "ML-DSA-44",
+          "freq_mhz": 230,
+          "area": {
+            "lut": 54942,
+            "ff": 29309,
+            "dsp": 16,
+            "bram": 29,
+            "bram_unit": "BRAM36",
+            "scope": "combined design (Table II)"
+          },
+          "keygen": {
+            "cycles": 4872,
+            "us": 21
+          },
+          "sign_avg": {
+            "cycles": 24283,
+            "us": 106
+          },
+          "sign_best": {
+            "cycles": null,
+            "us": null
+          },
+          "verify": {
+            "cycles": 6637,
+            "us": 29
+          },
+          "table_ref": "Table II, Table III (Ours)",
+          "extra": {
+            "device_family": "Zynq UltraScale+ (ZCU102)"
+          }
+        },
+        {
+          "param_set_paper": "ML-DSA-65",
+          "maps_to": "ML-DSA-65",
+          "freq_mhz": 230,
+          "area": {
+            "lut": 54942,
+            "ff": 29309,
+            "dsp": 16,
+            "bram": 29,
+            "bram_unit": "BRAM36",
+            "scope": "combined design (Table II)"
+          },
+          "keygen": {
+            "cycles": 8291,
+            "us": 36
+          },
+          "sign_avg": {
+            "cycles": 32800,
+            "us": 143
+          },
+          "sign_best": {
+            "cycles": null,
+            "us": null
+          },
+          "verify": {
+            "cycles": 9730,
+            "us": 42
+          },
+          "table_ref": "Table II, Table III (Ours)",
+          "extra": {
+            "device_family": "Zynq UltraScale+ (ZCU102)"
+          }
+        },
+        {
+          "param_set_paper": "ML-DSA-87",
+          "maps_to": "ML-DSA-87",
+          "freq_mhz": 230,
+          "area": {
+            "lut": 54942,
+            "ff": 29309,
+            "dsp": 16,
+            "bram": 29,
+            "bram_unit": "BRAM36",
+            "scope": "combined design (Table II)"
+          },
+          "keygen": {
+            "cycles": 14033,
+            "us": 61
+          },
+          "sign_avg": {
+            "cycles": 37592,
+            "us": 160
+          },
+          "sign_best": {
+            "cycles": null,
+            "us": null
+          },
+          "verify": {
+            "cycles": 14642,
+            "us": 64
+          },
+          "table_ref": "Table II, Table III (Ours)",
+          "extra": {
+            "device_family": "Zynq UltraScale+ (ZCU102)"
+          }
+        }
+      ],
+      "notes": [
+        "Sec. IV-B text gives ML-DSA-65 Verify as 63.66 us, but Table III gives 9,730 cycles / 42 us (63.66 us = 14,642 cycles / 230 MHz, the ML-DSA-87 Verify count); Table III is used.",
+        "Open source: re-synthesis on XC7A100T-1 is a Phase-B (P1) item, not done here."
+      ]
+    },
+    {
+      "id": "gupta_tcas1_2023",
+      "title": "Lightweight hardware accelerator for post-quantum digital signature CRYSTALS-Dilithium",
+      "authors": "N. Gupta, A. Jati, A. Chattopadhyay, G. Jha",
+      "venue": "IEEE TCAS-I, vol. 70, no. 8, pp. 3234-3243",
+      "year": 2023,
+      "doi_or_url": null,
+      "fetched_from": "SECONDARY: ML-DSA-OSH Full Version, Table III row [16]; Sign definition from Truong et al. 2024 Sec. IV-B",
+      "fetched_sha256": "91d135fe18ccf8b33d851143c080495133a3589e622395cfa5d36d6e482305b4",
+      "source_type": "secondary",
+      "spec": "CRYSTALS-Dilithium round 3 (level V only), pre-FIPS 204",
+      "tool": null,
+      "levels_supported": "Dilithium-V only",
+      "definitions": {
+        "sign_definition": "best case only, per Truong et al. 2024 ('only provides data for the best-case scenario')",
+        "expand_a": null,
+        "key_unpack": null,
+        "mu_hash": null,
+        "message_input": null,
+        "output_pack": null,
+        "io": null,
+        "cache": null,
+        "measurement": null
+      },
+      "results": [
+        {
+          "param_set_paper": "Dilithium-V",
+          "maps_to": "ML-DSA-87",
+          "freq_mhz": 391,
+          "area": {
+            "lut": 13975,
+            "ff": 6845,
+            "dsp": 35,
+            "bram": 4,
+            "bram_unit": "unspecified",
+            "scope": "as quoted by ML-DSA-OSH Table III"
+          },
+          "keygen": {
+            "cycles": 63200,
+            "us": 161
+          },
+          "sign_avg": {
+            "cycles": null,
+            "us": null
+          },
+          "sign_best": {
+            "cycles": 113900,
+            "us": 291
+          },
+          "verify": {
+            "cycles": 67900,
+            "us": 173
+          },
+          "table_ref": "ML-DSA-OSH Table III row [16]",
+          "extra": {
+            "device_family": "UltraScale+ (Zynq UltraScale+ per Truong et al.)"
+          }
+        }
+      ],
+      "notes": [
+        "Primary paper (IEEE, paywalled) not fetched; numbers unverified against the original."
+      ]
+    },
+    {
+      "id": "wu_isp2024",
+      "title": "An efficient hardware implementation of crystal-dilithium on FPGA",
+      "authors": "Z. Wu, R. Chen, Y. Wang, Q. Wang, W. Peng",
+      "venue": "Information Security and Privacy (ACISP 2024), Springer, pp. 64-83",
+      "year": 2024,
+      "doi_or_url": null,
+      "fetched_from": "SECONDARY: ML-DSA-OSH Full Version, Table III row [17]",
+      "fetched_sha256": "91d135fe18ccf8b33d851143c080495133a3589e622395cfa5d36d6e482305b4",
+      "source_type": "secondary",
+      "spec": "CRYSTALS-Dilithium round 3 (v3.1), pre-FIPS 204",
+      "tool": null,
+      "levels_supported": "one parameter set per build",
+      "definitions": {
+        "sign_definition": null,
+        "expand_a": null,
+        "key_unpack": null,
+        "mu_hash": null,
+        "message_input": null,
+        "output_pack": null,
+        "io": null,
+        "cache": null,
+        "measurement": null
+      },
+      "results": [
+        {
+          "param_set_paper": "Dilithium-II",
+          "maps_to": "ML-DSA-44",
+          "freq_mhz": 114.6,
+          "area": {
+            "lut": 20621,
+            "ff": 8104,
+            "dsp": 16,
+            "bram": 8,
+            "bram_unit": "unspecified",
+            "scope": "as quoted by ML-DSA-OSH Table III"
+          },
+          "keygen": {
+            "cycles": 5251,
+            "us": 46
+          },
+          "sign_avg": {
+            "cycles": 33503,
+            "us": 293
+          },
+          "sign_best": {
+            "cycles": null,
+            "us": null
+          },
+          "verify": {
+            "cycles": 4936,
+            "us": 43
+          },
+          "table_ref": "ML-DSA-OSH Table III row [17]",
+          "extra": {
+            "device_family": "Artix-7"
+          }
+        },
+        {
+          "param_set_paper": "Dilithium-III",
+          "maps_to": "ML-DSA-65",
+          "freq_mhz": 109,
+          "area": {
+            "lut": 23378,
+            "ff": 9079,
+            "dsp": 8,
+            "bram": 20,
+            "bram_unit": "unspecified",
+            "scope": "as quoted by ML-DSA-OSH Table III"
+          },
+          "keygen": {
+            "cycles": 7871,
+            "us": 72
+          },
+          "sign_avg": {
+            "cycles": 53577,
+            "us": 491
+          },
+          "sign_best": {
+            "cycles": null,
+            "us": null
+          },
+          "verify": {
+            "cycles": 7610,
+            "us": 70
+          },
+          "table_ref": "ML-DSA-OSH Table III row [17]",
+          "extra": {
+            "device_family": "Artix-7"
+          }
+        },
+        {
+          "param_set_paper": "Dilithium-V",
+          "maps_to": "ML-DSA-87",
+          "freq_mhz": 114.3,
+          "area": {
+            "lut": 28791,
+            "ff": 11338,
+            "dsp": 24,
+            "bram": 8,
+            "bram_unit": "unspecified",
+            "scope": "as quoted by ML-DSA-OSH Table III"
+          },
+          "keygen": {
+            "cycles": 12483,
+            "us": 109
+          },
+          "sign_avg": {
+            "cycles": 72179,
+            "us": 632
+          },
+          "sign_best": {
+            "cycles": null,
+            "us": null
+          },
+          "verify": {
+            "cycles": 11825,
+            "us": 103
+          },
+          "table_ref": "ML-DSA-OSH Table III row [17]",
+          "extra": {
+            "device_family": "Artix-7"
+          }
+        }
+      ],
+      "notes": [
+        "Primary paper (Springer, paywalled) not fetched; operation definitions unknown. ML-DSA-OSH places the Sign value in its 'SigGen' column, which it treats as average."
+      ]
+    },
+    {
+      "id": "wang_tvlsi2022",
+      "title": "Efficient Implementation of Dilithium Signature Scheme on FPGA SoC Platform",
+      "authors": "T. Wang, C. Zhang, P. Cao, D. Gu",
+      "venue": "IEEE TVLSI, vol. 30, no. 9, pp. 1158-1171",
+      "year": 2022,
+      "doi_or_url": "https://doi.org/10.1109/TVLSI.2022.3179459",
+      "fetched_from": "not fetched (paywalled); only bibliographic data and abstract seen",
+      "fetched_sha256": null,
+      "source_type": "not_obtained",
+      "spec": "CRYSTALS-Dilithium round 3",
+      "tool": null,
+      "levels_supported": "three independent cores (per Truong et al. 2024)",
+      "definitions": {
+        "sign_definition": null,
+        "expand_a": null,
+        "key_unpack": "bit packing/unpacking not in hardware (SW/HW co-design, per Truong et al. 2024)",
+        "mu_hash": null,
+        "message_input": null,
+        "output_pack": null,
+        "io": null,
+        "cache": null,
+        "measurement": null
+      },
+      "results": [],
+      "notes": [
+        "No numbers recorded: full text not available here. Zynq-7000 SW/HW co-design."
+      ]
+    },
+    {
+      "id": "adams_bridge_v3",
+      "title": "Adams Bridge (Caliptra ML-DSA-87 accelerator) - ML-DSA documentation",
+      "authors": "CHIPS Alliance",
+      "venue": "open-source IP documentation (docs/AdamsBridge_MLDSA.md)",
+      "year": 2026,
+      "doi_or_url": "https://github.com/chipsalliance/adams-bridge",
+      "fetched_from": "https://raw.githubusercontent.com/chipsalliance/adams-bridge/main/docs/AdamsBridge_MLDSA.md (2026-12-24)",
+      "fetched_sha256": "01f43db4e23cb1b7192da783fdae12cc531f950af0c64bd0e391430db776a82c",
+      "source_type": "primary",
+      "platform_kind": "ASIC (no FPGA area published)",
+      "spec": "FIPS 204, ML-DSA-87 only",
+      "tool": "RTL simulation, SRAM_LATENCY = 1",
+      "levels_supported": "ML-DSA-87 only",
+      "definitions": {
+        "sign_definition": "v3.0 'Signing (Ave)' is a measured 4-round signature (FIPS 204 average is 3.85); each extra round adds 26,694 cycles (unprotected)",
+        "expand_a": null,
+        "key_unpack": null,
+        "mu_hash": null,
+        "message_input": "excluded ('excludes register input loading and output readback')",
+        "output_pack": "readback excluded",
+        "io": "excluded",
+        "cache": null,
+        "measurement": "RTL simulation, core busy rising to falling edge"
+      },
+      "results": [
+        {
+          "param_set_paper": "ML-DSA-87 (unprotected, v3.0)",
+          "maps_to": "ML-DSA-87",
+          "freq_mhz": null,
+          "area": null,
+          "keygen": {
+            "cycles": 15199,
+            "us": null
+          },
+          "sign_avg": {
+            "cycles": 115093,
+            "us": null
+          },
+          "sign_best": {
+            "cycles": 35012,
+            "us": null
+          },
+          "verify": {
+            "cycles": 18252,
+            "us": null
+          },
+          "table_ref": "'ML-DSA-87' performance tables (Unprotected / Protected)",
+          "extra": {
+            "time_ms_at_400MHz": {
+              "keygen": 0.038,
+              "sign_avg": 0.288,
+              "sign_1round": 0.088,
+              "verify": 0.046
+            },
+            "time_ms_at_600MHz": {
+              "keygen": 0.025,
+              "sign_avg": 0.192,
+              "sign_1round": 0.058,
+              "verify": 0.03
+            },
+            "protected_v3_cycles": {
+              "keygen": 17428,
+              "sign_1round": 38036,
+              "sign_avg": 126937,
+              "verify": 18252
+            },
+            "v2_cycles": {
+              "keygen": 15600,
+              "sign_1round": 26600,
+              "sign_avg": 106400,
+              "verify": 18800
+            }
+          }
+        }
+      ],
+      "notes": [
+        "ASIC IP: shown as cycle-count context only; no LUT.us is computed."
+      ]
+    }
+  ],
+  "excluded": [
+    {
+      "work": "Ricci et al., 'Implementing CRYSTALS-Dilithium Signature Scheme on FPGAs' (ARES 2021)",
+      "reason": "round-2 Dilithium parameter sets (do not map to ML-DSA-44/65/87); seen only as quoted in Beckwith Table V"
+    },
+    {
+      "work": "Soni et al. HLS (SBNK19), Banerjee et al. Sapphire (BUC19b)",
+      "reason": "round-2 parameters / SW-HW co-design"
+    },
+    {
+      "work": "WEPWAWET-CORE (arXiv 2611.30396, 2026)",
+      "reason": "program-driven datapath, ~439k cycles per Sign attempt: a different design class; not tabulated"
+    },
+    {
+      "work": "Aikata et al. KaLi (unified Kyber+Dilithium)",
+      "reason": "not fetched in this run"
+    }
+  ],
+  "manifest": {
+    "git_commit": "5bcab5848807093720efbe09b7268b82e246a799",
+    "git_dirty": false,
+    "verilator": "Verilator 4.038 2020-07-11 rev v4.036-114-g0cd4a57ad",
+    "cocotb": "1.9.2",
+    "python": "3.10.12",
+    "os": "Linux 6.8.0-149-generic (Linux-6.8.0-149-generic-x86_64-with-glibc2.35)",
+    "vivado": "2024.2",
+    "place_directive": "\"ExtraTimingOpt\"",
+    "argv": [
+      "host/compare_prior_work.py"
+    ]
+  }
+}

@@ -1,0 +1,1195 @@
+{
+ "workstream": "extref",
+ "schema": "extref.oracle_selftest/1",
+ "manifest": {
+  "git_commit": "5bcab5848807093720efbe09b7268b82e246a799",
+  "git_dirty": false,
+  "verilator": "Verilator 4.038 2020-07-11 rev v4.036-114-g0cd4a57ad",
+  "cocotb": "1.9.2",
+  "python": "3.10.12",
+  "os": "Linux 6.8.0-149-generic (Linux-6.8.0-149-generic-x86_64-with-glibc2.35)",
+  "vivado": "2024.2",
+  "place_directive": "\"ExtraTimingOpt\"",
+  "argv": [
+   "tools/extref/selftest.py"
+  ]
+ },
+ "pins": {
+  "mldsa-native": {
+   "url": "https://github.com/pq-code-package/mldsa-native",
+   "tag": "v2.1.0",
+   "commit": "c9999d77599a9f0f0281ad745ad59a83f177b22c",
+   "flavours": {
+    "c": "portable C",
+    "x86": "x86_64 AVX2 native arith+FIPS202 backend"
+   }
+  },
+  "pq-crystals-ref": {
+   "url": "https://github.com/pq-crystals/dilithium",
+   "branch": "master",
+   "commit": "d35ba3fe5449bee3e6d43e1f296c3ca818bd36be",
+   "dir": "ref/",
+   "note": "randombytes() replaced by an injectable buffer (KeyGen(xi) determinism)"
+  },
+  "dilithium-py": {
+   "pypi": "dilithium-py",
+   "version": "1.5.1",
+   "wheel_sha256": "21ab0cbd56e959d22b9dca59bd8af0e2a6f73703b14ad71d483ecf70438c73d7",
+   "upstream": "https://github.com/GiacomoPope/dilithium-py"
+  },
+  "cc": "gcc (Ubuntu 11.4.0-1ubuntu1~22.04.5) 11.4.0",
+  "libs_sha256": {
+   "libmldsa_native44_c.so": "e711c34e46d79b61f5d9354d11dab72838b537303286ca2990a0526a1798fb01",
+   "libmldsa_native44_x86.so": "631c054b8185f739db439bc3711fcca491984c2d033b89b482e384495942cce5",
+   "libmldsa_native65_c.so": "2f90d0fca66d0fba68a15edc65bfa16c087851cfa04ff801d55bc3fd48703c54",
+   "libmldsa_native65_x86.so": "10c5954d591dd639176ba3c0e00618f8e32e0043c50352e0766d4fb32bd4e109",
+   "libmldsa_native87_c.so": "5cd0e3275546b87ff8fa7e3f1a016769e265dade4e9f23f69be6435328e30f3d",
+   "libmldsa_native87_x86.so": "f3b923b4c8bfd5da3e2d551c31989e5de2de6a12dd32d03151f76bd5a0ef055c",
+   "libpqcrystals_ref2.so": "5567349d0a208b072531742bf6d539e553a21baf2d7d7fb09d9ab64e5c50c551",
+   "libpqcrystals_ref3.so": "b7d49774ee7f8cb46c2615edc1f7c779bf0ba7f1c79cae0c85b45e5f80fa9e1a",
+   "libpqcrystals_ref5.so": "c56b96440afbc5766e86704444540babe8b073e01721ce7f45bfd61a07a0d4d9"
+  }
+ },
+ "verdict": "PASS",
+ "summary": {
+  "mldsa-native": {
+   "vectors_total": 1466,
+   "vectors_run": 1466,
+   "pass": 1460,
+   "mismatch_unexplained": 0,
+   "mismatch_explained": 6,
+   "not_expressible": 0
+  },
+  "mldsa-native-c": {
+   "vectors_total": 1466,
+   "vectors_run": 1466,
+   "pass": 1460,
+   "mismatch_unexplained": 0,
+   "mismatch_explained": 6,
+   "not_expressible": 0
+  },
+  "pqcrystals-ref": {
+   "vectors_total": 1466,
+   "vectors_run": 1304,
+   "pass": 1298,
+   "mismatch_unexplained": 0,
+   "mismatch_explained": 6,
+   "not_expressible": 162
+  },
+  "dilithium-py": {
+   "vectors_total": 1466,
+   "vectors_run": 1466,
+   "pass": 1460,
+   "mismatch_unexplained": 0,
+   "mismatch_explained": 6,
+   "not_expressible": 0
+  }
+ },
+ "cross_agreement_fast": {
+  "impls": [
+   "mldsa-native",
+   "mldsa-native-c",
+   "pqcrystals-ref"
+  ],
+  "cases": 120,
+  "disagreements": 0,
+  "details": [],
+  "ops_compared": [
+   "keygen",
+   "sign (pure, det+hedged, ctx 0..255, msg 0..8 KiB)",
+   "verify",
+   "verify of 1-bit-flipped sig",
+   "sign_prehash (all 12 hashes)",
+   "verify_prehash",
+   "sign_mu (where supported)"
+  ]
+ },
+ "cross_agreement_all": {
+  "impls": [
+   "mldsa-native",
+   "mldsa-native-c",
+   "pqcrystals-ref",
+   "dilithium-py"
+  ],
+  "cases": 15,
+  "disagreements": 0,
+  "details": [],
+  "ops_compared": [
+   "keygen",
+   "sign (pure, det+hedged, ctx 0..255, msg 0..8 KiB)",
+   "verify",
+   "verify of 1-bit-flipped sig",
+   "sign_prehash (all 12 hashes)",
+   "verify_prehash",
+   "sign_mu (where supported)"
+  ]
+ },
+ "independence": {
+  "families": {
+   "mldsa-native": "pq-crystals-derived (mldsa-native and mldsa-native-c are ONE implementation, two backends)",
+   "pqcrystals-ref": "pq-crystals reference itself",
+   "dilithium-py": "independent pure-Python implementation (not derived from pq-crystals C)"
+  },
+  "independent_families": 2,
+  "note": "Only dilithium-py is not derived from the pq-crystals code; counting 'external implementations' for C3, use mldsa-native (or pqcrystals-ref) + dilithium-py. For pqcrystals-ref and dilithium-py the pure M' prefix (sign/verify for dilithium-py) and the whole HashML-DSA M' (OID table + prehash via hashlib) are built by the shared extref wrapper (m_prime_pure / m_prime_prehash), so their agreement on those layers is not independent; only mldsa-native does pure and HashML-DSA natively. The ACVP preHash sigGen/sigVer vectors validate that shared wrapper code. dilithium-py verify_mu is a wrapper that repeats dilithium-py's own Alg. 8 body after the mu computation (validated by the 45 ACVP externalMu sigVer vectors, negatives included).",
+  "batch_note": "impl.batch() for the C implementations uses threads (ctypes releases the GIL); at ~30 us/op the Python call overhead dominates, so 8-thread throughput is about 35k sign/s regardless of level (no faster than single-thread for mldsa-native at ML-DSA-44). dilithium-py batch uses processes."
+ },
+ "sk_range_check_sanity": {
+  "acvp_keygen_sk_checked": 75,
+  "wycheproof_groups_accepted": 57,
+  "wycheproof_groups_rejected": [
+   {
+    "level": 44,
+    "group": 1,
+    "flags": [
+     "IncorrectPrivateKeyLength"
+    ]
+   },
+   {
+    "level": 44,
+    "group": 2,
+    "flags": [
+     "IncorrectPrivateKeyLength"
+    ]
+   },
+   {
+    "level": 44,
+    "group": 3,
+    "flags": [
+     "InvalidPrivateKey"
+    ]
+   },
+   {
+    "level": 44,
+    "group": 4,
+    "flags": [
+     "InvalidPrivateKey"
+    ]
+   },
+   {
+    "level": 65,
+    "group": 1,
+    "flags": [
+     "IncorrectPrivateKeyLength"
+    ]
+   },
+   {
+    "level": 65,
+    "group": 2,
+    "flags": [
+     "IncorrectPrivateKeyLength"
+    ]
+   },
+   {
+    "level": 65,
+    "group": 3,
+    "flags": [
+     "InvalidPrivateKey"
+    ]
+   },
+   {
+    "level": 65,
+    "group": 4,
+    "flags": [
+     "InvalidPrivateKey"
+    ]
+   },
+   {
+    "level": 87,
+    "group": 1,
+    "flags": [
+     "IncorrectPrivateKeyLength"
+    ]
+   },
+   {
+    "level": 87,
+    "group": 2,
+    "flags": [
+     "IncorrectPrivateKeyLength"
+    ]
+   },
+   {
+    "level": 87,
+    "group": 3,
+    "flags": [
+     "InvalidPrivateKey"
+    ]
+   },
+   {
+    "level": 87,
+    "group": 4,
+    "flags": [
+     "InvalidPrivateKey"
+    ]
+   }
+  ],
+  "errors": [],
+  "ok": true
+ },
+ "impls": {
+  "mldsa-native": {
+   "name": "mldsa-native",
+   "info": {
+    "name": "mldsa-native",
+    "caps": {
+     "keygen": "native",
+     "sign": "native",
+     "sign_internal": "native",
+     "sign_mu": "native",
+     "sign_prehash": "native",
+     "verify": "native",
+     "verify_internal": "native",
+     "verify_mu": "native",
+     "verify_prehash": "native"
+    },
+    "parallel": "thread",
+    "derived_from_pqcrystals": true
+   },
+   "vector_sets": {
+    "acvp_keygen": {
+     "total": 75,
+     "run": 75,
+     "pass": 75,
+     "mismatch": 0,
+     "explained": 0,
+     "not_expressible": 0
+    },
+    "acvp_siggen": {
+     "total": 360,
+     "run": 360,
+     "pass": 360,
+     "mismatch": 0,
+     "explained": 0,
+     "not_expressible": 0
+    },
+    "acvp_sigver": {
+     "total": 180,
+     "run": 180,
+     "pass": 180,
+     "mismatch": 0,
+     "explained": 0,
+     "not_expressible": 0
+    },
+    "wycheproof_sign": {
+     "total": 220,
+     "run": 220,
+     "pass": 214,
+     "mismatch": 0,
+     "explained": 6,
+     "not_expressible": 0
+    },
+    "wycheproof_verify": {
+     "total": 631,
+     "run": 631,
+     "pass": 631,
+     "mismatch": 0,
+     "explained": 0,
+     "not_expressible": 0
+    }
+   },
+   "mismatches": [
+    {
+     "set": "wycheproof_sign",
+     "tcId": "52",
+     "level": 44,
+     "op": "sign",
+     "detail": "signed although vector expects rejection",
+     "flags": [
+      "InvalidPrivateKey"
+     ],
+     "comment": "private key with s1 vector out of range",
+     "explanation": "Wycheproof InvalidPrivateKey (s1/s2 coefficient out of [-eta, eta]): FIPS 204 skDecode (Alg. 25) does not require range validation and this implementation treats sk as trusted (mldsa-native API: 'assumed to be valid'), so it signs. The independent wrapper check extref.sk_coeffs_in_range() rejects this sk, so callers needing strict-sk semantics (as the RTL packer strict=1 has) can apply it."
+    },
+    {
+     "set": "wycheproof_sign",
+     "tcId": "53",
+     "level": 44,
+     "op": "sign",
+     "detail": "signed although vector expects rejection",
+     "flags": [
+      "InvalidPrivateKey"
+     ],
+     "comment": "private key with s2 vector out of range",
+     "explanation": "Wycheproof InvalidPrivateKey (s1/s2 coefficient out of [-eta, eta]): FIPS 204 skDecode (Alg. 25) does not require range validation and this implementation treats sk as trusted (mldsa-native API: 'assumed to be valid'), so it signs. The independent wrapper check extref.sk_coeffs_in_range() rejects this sk, so callers needing strict-sk semantics (as the RTL packer strict=1 has) can apply it."
+    },
+    {
+     "set": "wycheproof_sign",
+     "tcId": "56",
+     "level": 65,
+     "op": "sign",
+     "detail": "signed although vector expects rejection",
+     "flags": [
+      "InvalidPrivateKey"
+     ],
+     "comment": "private key with s1 vector out of range",
+     "explanation": "Wycheproof InvalidPrivateKey (s1/s2 coefficient out of [-eta, eta]): FIPS 204 skDecode (Alg. 25) does not require range validation and this implementation treats sk as trusted (mldsa-native API: 'assumed to be valid'), so it signs. The independent wrapper check extref.sk_coeffs_in_range() rejects this sk, so callers needing strict-sk semantics (as the RTL packer strict=1 has) can apply it."
+    },
+    {
+     "set": "wycheproof_sign",
+     "tcId": "57",
+     "level": 65,
+     "op": "sign",
+     "detail": "signed although vector expects rejection",
+     "flags": [
+      "InvalidPrivateKey"
+     ],
+     "comment": "private key with s2 vector out of range",
+     "explanation": "Wycheproof InvalidPrivateKey (s1/s2 coefficient out of [-eta, eta]): FIPS 204 skDecode (Alg. 25) does not require range validation and this implementation treats sk as trusted (mldsa-native API: 'assumed to be valid'), so it signs. The independent wrapper check extref.sk_coeffs_in_range() rejects this sk, so callers needing strict-sk semantics (as the RTL packer strict=1 has) can apply it."
+    },
+    {
+     "set": "wycheproof_sign",
+     "tcId": "47",
+     "level": 87,
+     "op": "sign",
+     "detail": "signed although vector expects rejection",
+     "flags": [
+      "InvalidPrivateKey"
+     ],
+     "comment": "private key with s1 vector out of range",
+     "explanation": "Wycheproof InvalidPrivateKey (s1/s2 coefficient out of [-eta, eta]): FIPS 204 skDecode (Alg. 25) does not require range validation and this implementation treats sk as trusted (mldsa-native API: 'assumed to be valid'), so it signs. The independent wrapper check extref.sk_coeffs_in_range() rejects this sk, so callers needing strict-sk semantics (as the RTL packer strict=1 has) can apply it."
+    },
+    {
+     "set": "wycheproof_sign",
+     "tcId": "48",
+     "level": 87,
+     "op": "sign",
+     "detail": "signed although vector expects rejection",
+     "flags": [
+      "InvalidPrivateKey"
+     ],
+     "comment": "private key with s2 vector out of range",
+     "explanation": "Wycheproof InvalidPrivateKey (s1/s2 coefficient out of [-eta, eta]): FIPS 204 skDecode (Alg. 25) does not require range validation and this implementation treats sk as trusted (mldsa-native API: 'assumed to be valid'), so it signs. The independent wrapper check extref.sk_coeffs_in_range() rejects this sk, so callers needing strict-sk semantics (as the RTL packer strict=1 has) can apply it."
+    }
+   ],
+   "not_expressible": {},
+   "vector_wall_s": 0.14,
+   "perf": {
+    "ML-DSA-44": {
+     "keygen": {
+      "ops_per_s": 64002.11,
+      "n": 64003
+     },
+     "sign": {
+      "ops_per_s": 35621.54,
+      "n": 35622
+     },
+     "verify": {
+      "ops_per_s": 60200.78,
+      "n": 60201
+     }
+    },
+    "ML-DSA-65": {
+     "keygen": {
+      "ops_per_s": 37768.82,
+      "n": 37769
+     },
+     "sign": {
+      "ops_per_s": 29758.25,
+      "n": 29759
+     },
+     "verify": {
+      "ops_per_s": 37381.86,
+      "n": 37382
+     }
+    },
+    "ML-DSA-87": {
+     "keygen": {
+      "ops_per_s": 23744.57,
+      "n": 23745
+     },
+     "sign": {
+      "ops_per_s": 11760.87,
+      "n": 11761
+     },
+     "verify": {
+      "ops_per_s": 25197.7,
+      "n": 25198
+     }
+    }
+   },
+   "batch_perf": {
+    "ML-DSA-44": {
+     "sign_ops_per_s": 28985.6,
+     "n": 400,
+     "workers": 8,
+     "all_verify": true
+    },
+    "ML-DSA-65": {
+     "sign_ops_per_s": 32965.8,
+     "n": 400,
+     "workers": 8,
+     "all_verify": true
+    },
+    "ML-DSA-87": {
+     "sign_ops_per_s": 30999.7,
+     "n": 400,
+     "workers": 8,
+     "all_verify": true
+    }
+   }
+  },
+  "mldsa-native-c": {
+   "name": "mldsa-native-c",
+   "info": {
+    "name": "mldsa-native-c",
+    "caps": {
+     "keygen": "native",
+     "sign": "native",
+     "sign_internal": "native",
+     "sign_mu": "native",
+     "sign_prehash": "native",
+     "verify": "native",
+     "verify_internal": "native",
+     "verify_mu": "native",
+     "verify_prehash": "native"
+    },
+    "parallel": "thread",
+    "derived_from_pqcrystals": true
+   },
+   "vector_sets": {
+    "acvp_keygen": {
+     "total": 75,
+     "run": 75,
+     "pass": 75,
+     "mismatch": 0,
+     "explained": 0,
+     "not_expressible": 0
+    },
+    "acvp_siggen": {
+     "total": 360,
+     "run": 360,
+     "pass": 360,
+     "mismatch": 0,
+     "explained": 0,
+     "not_expressible": 0
+    },
+    "acvp_sigver": {
+     "total": 180,
+     "run": 180,
+     "pass": 180,
+     "mismatch": 0,
+     "explained": 0,
+     "not_expressible": 0
+    },
+    "wycheproof_sign": {
+     "total": 220,
+     "run": 220,
+     "pass": 214,
+     "mismatch": 0,
+     "explained": 6,
+     "not_expressible": 0
+    },
+    "wycheproof_verify": {
+     "total": 631,
+     "run": 631,
+     "pass": 631,
+     "mismatch": 0,
+     "explained": 0,
+     "not_expressible": 0
+    }
+   },
+   "mismatches": [
+    {
+     "set": "wycheproof_sign",
+     "tcId": "52",
+     "level": 44,
+     "op": "sign",
+     "detail": "signed although vector expects rejection",
+     "flags": [
+      "InvalidPrivateKey"
+     ],
+     "comment": "private key with s1 vector out of range",
+     "explanation": "Wycheproof InvalidPrivateKey (s1/s2 coefficient out of [-eta, eta]): FIPS 204 skDecode (Alg. 25) does not require range validation and this implementation treats sk as trusted (mldsa-native API: 'assumed to be valid'), so it signs. The independent wrapper check extref.sk_coeffs_in_range() rejects this sk, so callers needing strict-sk semantics (as the RTL packer strict=1 has) can apply it."
+    },
+    {
+     "set": "wycheproof_sign",
+     "tcId": "53",
+     "level": 44,
+     "op": "sign",
+     "detail": "signed although vector expects rejection",
+     "flags": [
+      "InvalidPrivateKey"
+     ],
+     "comment": "private key with s2 vector out of range",
+     "explanation": "Wycheproof InvalidPrivateKey (s1/s2 coefficient out of [-eta, eta]): FIPS 204 skDecode (Alg. 25) does not require range validation and this implementation treats sk as trusted (mldsa-native API: 'assumed to be valid'), so it signs. The independent wrapper check extref.sk_coeffs_in_range() rejects this sk, so callers needing strict-sk semantics (as the RTL packer strict=1 has) can apply it."
+    },
+    {
+     "set": "wycheproof_sign",
+     "tcId": "56",
+     "level": 65,
+     "op": "sign",
+     "detail": "signed although vector expects rejection",
+     "flags": [
+      "InvalidPrivateKey"
+     ],
+     "comment": "private key with s1 vector out of range",
+     "explanation": "Wycheproof InvalidPrivateKey (s1/s2 coefficient out of [-eta, eta]): FIPS 204 skDecode (Alg. 25) does not require range validation and this implementation treats sk as trusted (mldsa-native API: 'assumed to be valid'), so it signs. The independent wrapper check extref.sk_coeffs_in_range() rejects this sk, so callers needing strict-sk semantics (as the RTL packer strict=1 has) can apply it."
+    },
+    {
+     "set": "wycheproof_sign",
+     "tcId": "57",
+     "level": 65,
+     "op": "sign",
+     "detail": "signed although vector expects rejection",
+     "flags": [
+      "InvalidPrivateKey"
+     ],
+     "comment": "private key with s2 vector out of range",
+     "explanation": "Wycheproof InvalidPrivateKey (s1/s2 coefficient out of [-eta, eta]): FIPS 204 skDecode (Alg. 25) does not require range validation and this implementation treats sk as trusted (mldsa-native API: 'assumed to be valid'), so it signs. The independent wrapper check extref.sk_coeffs_in_range() rejects this sk, so callers needing strict-sk semantics (as the RTL packer strict=1 has) can apply it."
+    },
+    {
+     "set": "wycheproof_sign",
+     "tcId": "47",
+     "level": 87,
+     "op": "sign",
+     "detail": "signed although vector expects rejection",
+     "flags": [
+      "InvalidPrivateKey"
+     ],
+     "comment": "private key with s1 vector out of range",
+     "explanation": "Wycheproof InvalidPrivateKey (s1/s2 coefficient out of [-eta, eta]): FIPS 204 skDecode (Alg. 25) does not require range validation and this implementation treats sk as trusted (mldsa-native API: 'assumed to be valid'), so it signs. The independent wrapper check extref.sk_coeffs_in_range() rejects this sk, so callers needing strict-sk semantics (as the RTL packer strict=1 has) can apply it."
+    },
+    {
+     "set": "wycheproof_sign",
+     "tcId": "48",
+     "level": 87,
+     "op": "sign",
+     "detail": "signed although vector expects rejection",
+     "flags": [
+      "InvalidPrivateKey"
+     ],
+     "comment": "private key with s2 vector out of range",
+     "explanation": "Wycheproof InvalidPrivateKey (s1/s2 coefficient out of [-eta, eta]): FIPS 204 skDecode (Alg. 25) does not require range validation and this implementation treats sk as trusted (mldsa-native API: 'assumed to be valid'), so it signs. The independent wrapper check extref.sk_coeffs_in_range() rejects this sk, so callers needing strict-sk semantics (as the RTL packer strict=1 has) can apply it."
+    }
+   ],
+   "not_expressible": {},
+   "vector_wall_s": 0.42,
+   "perf": {
+    "ML-DSA-44": {
+     "keygen": {
+      "ops_per_s": 21554.85,
+      "n": 21555
+     },
+     "sign": {
+      "ops_per_s": 8217.49,
+      "n": 8218
+     },
+     "verify": {
+      "ops_per_s": 18341.76,
+      "n": 18342
+     }
+    },
+    "ML-DSA-65": {
+     "keygen": {
+      "ops_per_s": 13170.19,
+      "n": 13171
+     },
+     "sign": {
+      "ops_per_s": 7164.07,
+      "n": 7165
+     },
+     "verify": {
+      "ops_per_s": 11761.55,
+      "n": 11762
+     }
+    },
+    "ML-DSA-87": {
+     "keygen": {
+      "ops_per_s": 7900.58,
+      "n": 7901
+     },
+     "sign": {
+      "ops_per_s": 2487.19,
+      "n": 2488
+     },
+     "verify": {
+      "ops_per_s": 7590.66,
+      "n": 7591
+     }
+    }
+   },
+   "batch_perf": {
+    "ML-DSA-44": {
+     "sign_ops_per_s": 22050.5,
+     "n": 400,
+     "workers": 8,
+     "all_verify": true
+    },
+    "ML-DSA-65": {
+     "sign_ops_per_s": 16926.8,
+     "n": 400,
+     "workers": 8,
+     "all_verify": true
+    },
+    "ML-DSA-87": {
+     "sign_ops_per_s": 11673.5,
+     "n": 400,
+     "workers": 8,
+     "all_verify": true
+    }
+   }
+  },
+  "pqcrystals-ref": {
+   "name": "pqcrystals-ref",
+   "info": {
+    "name": "pqcrystals-ref",
+    "caps": {
+     "keygen": "native",
+     "sign": "native",
+     "sign_internal": "native",
+     "sign_mu": null,
+     "sign_prehash": "wrapper",
+     "verify": "native",
+     "verify_internal": "native",
+     "verify_mu": null,
+     "verify_prehash": "wrapper"
+    },
+    "parallel": "thread",
+    "derived_from_pqcrystals": true
+   },
+   "vector_sets": {
+    "acvp_keygen": {
+     "total": 75,
+     "run": 75,
+     "pass": 75,
+     "mismatch": 0,
+     "explained": 0,
+     "not_expressible": 0
+    },
+    "acvp_siggen": {
+     "total": 360,
+     "run": 270,
+     "pass": 270,
+     "mismatch": 0,
+     "explained": 0,
+     "not_expressible": 90
+    },
+    "acvp_sigver": {
+     "total": 180,
+     "run": 135,
+     "pass": 135,
+     "mismatch": 0,
+     "explained": 0,
+     "not_expressible": 45
+    },
+    "wycheproof_sign": {
+     "total": 220,
+     "run": 193,
+     "pass": 187,
+     "mismatch": 0,
+     "explained": 6,
+     "not_expressible": 27
+    },
+    "wycheproof_verify": {
+     "total": 631,
+     "run": 631,
+     "pass": 631,
+     "mismatch": 0,
+     "explained": 0,
+     "not_expressible": 0
+    }
+   },
+   "mismatches": [
+    {
+     "set": "wycheproof_sign",
+     "tcId": "52",
+     "level": 44,
+     "op": "sign",
+     "detail": "signed although vector expects rejection",
+     "flags": [
+      "InvalidPrivateKey"
+     ],
+     "comment": "private key with s1 vector out of range",
+     "explanation": "Wycheproof InvalidPrivateKey (s1/s2 coefficient out of [-eta, eta]): FIPS 204 skDecode (Alg. 25) does not require range validation and this implementation treats sk as trusted (mldsa-native API: 'assumed to be valid'), so it signs. The independent wrapper check extref.sk_coeffs_in_range() rejects this sk, so callers needing strict-sk semantics (as the RTL packer strict=1 has) can apply it."
+    },
+    {
+     "set": "wycheproof_sign",
+     "tcId": "53",
+     "level": 44,
+     "op": "sign",
+     "detail": "signed although vector expects rejection",
+     "flags": [
+      "InvalidPrivateKey"
+     ],
+     "comment": "private key with s2 vector out of range",
+     "explanation": "Wycheproof InvalidPrivateKey (s1/s2 coefficient out of [-eta, eta]): FIPS 204 skDecode (Alg. 25) does not require range validation and this implementation treats sk as trusted (mldsa-native API: 'assumed to be valid'), so it signs. The independent wrapper check extref.sk_coeffs_in_range() rejects this sk, so callers needing strict-sk semantics (as the RTL packer strict=1 has) can apply it."
+    },
+    {
+     "set": "wycheproof_sign",
+     "tcId": "56",
+     "level": 65,
+     "op": "sign",
+     "detail": "signed although vector expects rejection",
+     "flags": [
+      "InvalidPrivateKey"
+     ],
+     "comment": "private key with s1 vector out of range",
+     "explanation": "Wycheproof InvalidPrivateKey (s1/s2 coefficient out of [-eta, eta]): FIPS 204 skDecode (Alg. 25) does not require range validation and this implementation treats sk as trusted (mldsa-native API: 'assumed to be valid'), so it signs. The independent wrapper check extref.sk_coeffs_in_range() rejects this sk, so callers needing strict-sk semantics (as the RTL packer strict=1 has) can apply it."
+    },
+    {
+     "set": "wycheproof_sign",
+     "tcId": "57",
+     "level": 65,
+     "op": "sign",
+     "detail": "signed although vector expects rejection",
+     "flags": [
+      "InvalidPrivateKey"
+     ],
+     "comment": "private key with s2 vector out of range",
+     "explanation": "Wycheproof InvalidPrivateKey (s1/s2 coefficient out of [-eta, eta]): FIPS 204 skDecode (Alg. 25) does not require range validation and this implementation treats sk as trusted (mldsa-native API: 'assumed to be valid'), so it signs. The independent wrapper check extref.sk_coeffs_in_range() rejects this sk, so callers needing strict-sk semantics (as the RTL packer strict=1 has) can apply it."
+    },
+    {
+     "set": "wycheproof_sign",
+     "tcId": "47",
+     "level": 87,
+     "op": "sign",
+     "detail": "signed although vector expects rejection",
+     "flags": [
+      "InvalidPrivateKey"
+     ],
+     "comment": "private key with s1 vector out of range",
+     "explanation": "Wycheproof InvalidPrivateKey (s1/s2 coefficient out of [-eta, eta]): FIPS 204 skDecode (Alg. 25) does not require range validation and this implementation treats sk as trusted (mldsa-native API: 'assumed to be valid'), so it signs. The independent wrapper check extref.sk_coeffs_in_range() rejects this sk, so callers needing strict-sk semantics (as the RTL packer strict=1 has) can apply it."
+    },
+    {
+     "set": "wycheproof_sign",
+     "tcId": "48",
+     "level": 87,
+     "op": "sign",
+     "detail": "signed although vector expects rejection",
+     "flags": [
+      "InvalidPrivateKey"
+     ],
+     "comment": "private key with s2 vector out of range",
+     "explanation": "Wycheproof InvalidPrivateKey (s1/s2 coefficient out of [-eta, eta]): FIPS 204 skDecode (Alg. 25) does not require range validation and this implementation treats sk as trusted (mldsa-native API: 'assumed to be valid'), so it signs. The independent wrapper check extref.sk_coeffs_in_range() rejects this sk, so callers needing strict-sk semantics (as the RTL packer strict=1 has) can apply it."
+    }
+   ],
+   "not_expressible": {
+    "acvp_siggen:sign_mu": {
+     "count": 90,
+     "ids": [
+      "ML-DSA-44:7/91",
+      "ML-DSA-44:7/92",
+      "ML-DSA-44:7/93",
+      "ML-DSA-44:7/94",
+      "ML-DSA-44:7/95",
+      "ML-DSA-44:7/96",
+      "ML-DSA-44:7/97",
+      "ML-DSA-44:7/98",
+      "ML-DSA-44:7/99",
+      "ML-DSA-44:7/100",
+      "ML-DSA-44:7/101",
+      "ML-DSA-44:7/102",
+      "ML-DSA-44:7/103",
+      "ML-DSA-44:7/104",
+      "ML-DSA-44:7/105",
+      "ML-DSA-65:9/121",
+      "ML-DSA-65:9/122",
+      "ML-DSA-65:9/123",
+      "ML-DSA-65:9/124",
+      "ML-DSA-65:9/125",
+      "ML-DSA-65:9/126",
+      "ML-DSA-65:9/127",
+      "ML-DSA-65:9/128",
+      "ML-DSA-65:9/129",
+      "ML-DSA-65:9/130",
+      "ML-DSA-65:9/131",
+      "ML-DSA-65:9/132",
+      "ML-DSA-65:9/133",
+      "ML-DSA-65:9/134",
+      "ML-DSA-65:9/135",
+      "ML-DSA-87:11/151",
+      "ML-DSA-87:11/152",
+      "ML-DSA-87:11/153",
+      "ML-DSA-87:11/154",
+      "ML-DSA-87:11/155",
+      "ML-DSA-87:11/156",
+      "ML-DSA-87:11/157",
+      "ML-DSA-87:11/158",
+      "ML-DSA-87:11/159",
+      "ML-DSA-87:11/160",
+      "ML-DSA-87:11/161",
+      "ML-DSA-87:11/162",
+      "ML-DSA-87:11/163",
+      "ML-DSA-87:11/164",
+      "ML-DSA-87:11/165",
+      "ML-DSA-44:19/271",
+      "ML-DSA-44:19/272",
+      "ML-DSA-44:19/273",
+      "ML-DSA-44:19/274",
+      "ML-DSA-44:19/275",
+      "ML-DSA-44:19/276",
+      "ML-DSA-44:19/277",
+      "ML-DSA-44:19/278",
+      "ML-DSA-44:19/279",
+      "ML-DSA-44:19/280",
+      "ML-DSA-44:19/281",
+      "ML-DSA-44:19/282",
+      "ML-DSA-44:19/283",
+      "ML-DSA-44:19/284",
+      "ML-DSA-44:19/285",
+      "ML-DSA-65:21/301",
+      "ML-DSA-65:21/302",
+      "ML-DSA-65:21/303",
+      "ML-DSA-65:21/304",
+      "ML-DSA-65:21/305",
+      "ML-DSA-65:21/306",
+      "ML-DSA-65:21/307",
+      "ML-DSA-65:21/308",
+      "ML-DSA-65:21/309",
+      "ML-DSA-65:21/310",
+      "ML-DSA-65:21/311",
+      "ML-DSA-65:21/312",
+      "ML-DSA-65:21/313",
+      "ML-DSA-65:21/314",
+      "ML-DSA-65:21/315",
+      "ML-DSA-87:23/331",
+      "ML-DSA-87:23/332",
+      "ML-DSA-87:23/333",
+      "ML-DSA-87:23/334",
+      "ML-DSA-87:23/335",
+      "ML-DSA-87:23/336",
+      "ML-DSA-87:23/337",
+      "ML-DSA-87:23/338",
+      "ML-DSA-87:23/339",
+      "ML-DSA-87:23/340",
+      "ML-DSA-87:23/341",
+      "ML-DSA-87:23/342",
+      "ML-DSA-87:23/343",
+      "ML-DSA-87:23/344",
+      "ML-DSA-87:23/345"
+     ]
+    },
+    "acvp_sigver:verify_mu": {
+     "count": 45,
+     "ids": [
+      "ML-DSA-44:7/91",
+      "ML-DSA-44:7/92",
+      "ML-DSA-44:7/93",
+      "ML-DSA-44:7/94",
+      "ML-DSA-44:7/95",
+      "ML-DSA-44:7/96",
+      "ML-DSA-44:7/97",
+      "ML-DSA-44:7/98",
+      "ML-DSA-44:7/99",
+      "ML-DSA-44:7/100",
+      "ML-DSA-44:7/101",
+      "ML-DSA-44:7/102",
+      "ML-DSA-44:7/103",
+      "ML-DSA-44:7/104",
+      "ML-DSA-44:7/105",
+      "ML-DSA-65:9/121",
+      "ML-DSA-65:9/122",
+      "ML-DSA-65:9/123",
+      "ML-DSA-65:9/124",
+      "ML-DSA-65:9/125",
+      "ML-DSA-65:9/126",
+      "ML-DSA-65:9/127",
+      "ML-DSA-65:9/128",
+      "ML-DSA-65:9/129",
+      "ML-DSA-65:9/130",
+      "ML-DSA-65:9/131",
+      "ML-DSA-65:9/132",
+      "ML-DSA-65:9/133",
+      "ML-DSA-65:9/134",
+      "ML-DSA-65:9/135",
+      "ML-DSA-87:11/151",
+      "ML-DSA-87:11/152",
+      "ML-DSA-87:11/153",
+      "ML-DSA-87:11/154",
+      "ML-DSA-87:11/155",
+      "ML-DSA-87:11/156",
+      "ML-DSA-87:11/157",
+      "ML-DSA-87:11/158",
+      "ML-DSA-87:11/159",
+      "ML-DSA-87:11/160",
+      "ML-DSA-87:11/161",
+      "ML-DSA-87:11/162",
+      "ML-DSA-87:11/163",
+      "ML-DSA-87:11/164",
+      "ML-DSA-87:11/165"
+     ]
+    },
+    "wycheproof_sign:sign_mu": {
+     "count": 27,
+     "ids": [
+      "ML-DSA-44:66",
+      "ML-DSA-44:67",
+      "ML-DSA-44:68",
+      "ML-DSA-44:69",
+      "ML-DSA-44:70",
+      "ML-DSA-44:71",
+      "ML-DSA-44:72",
+      "ML-DSA-65:68",
+      "ML-DSA-65:69",
+      "ML-DSA-65:70",
+      "ML-DSA-65:71",
+      "ML-DSA-65:72",
+      "ML-DSA-65:73",
+      "ML-DSA-65:74",
+      "ML-DSA-65:75",
+      "ML-DSA-65:76",
+      "ML-DSA-65:77",
+      "ML-DSA-87:59",
+      "ML-DSA-87:60",
+      "ML-DSA-87:61",
+      "ML-DSA-87:62",
+      "ML-DSA-87:63",
+      "ML-DSA-87:64",
+      "ML-DSA-87:65",
+      "ML-DSA-87:66",
+      "ML-DSA-87:67",
+      "ML-DSA-87:68"
+     ]
+    }
+   },
+   "vector_wall_s": 0.44,
+   "perf": {
+    "ML-DSA-44": {
+     "keygen": {
+      "ops_per_s": 17837.31,
+      "n": 17838
+     },
+     "sign": {
+      "ops_per_s": 6418.52,
+      "n": 6419
+     },
+     "verify": {
+      "ops_per_s": 15275.09,
+      "n": 15276
+     }
+    },
+    "ML-DSA-65": {
+     "keygen": {
+      "ops_per_s": 10183.07,
+      "n": 10184
+     },
+     "sign": {
+      "ops_per_s": 5245.27,
+      "n": 5246
+     },
+     "verify": {
+      "ops_per_s": 9228.57,
+      "n": 9229
+     }
+    },
+    "ML-DSA-87": {
+     "keygen": {
+      "ops_per_s": 6231.77,
+      "n": 6232
+     },
+     "sign": {
+      "ops_per_s": 1644.93,
+      "n": 1645
+     },
+     "verify": {
+      "ops_per_s": 5818.8,
+      "n": 5819
+     }
+    }
+   },
+   "batch_perf": {
+    "ML-DSA-44": {
+     "sign_ops_per_s": 19766.9,
+     "n": 400,
+     "workers": 8,
+     "all_verify": true
+    },
+    "ML-DSA-65": {
+     "sign_ops_per_s": 12427.6,
+     "n": 400,
+     "workers": 8,
+     "all_verify": true
+    },
+    "ML-DSA-87": {
+     "sign_ops_per_s": 10672.5,
+     "n": 400,
+     "workers": 8,
+     "all_verify": true
+    }
+   }
+  },
+  "dilithium-py": {
+   "name": "dilithium-py",
+   "info": {
+    "name": "dilithium-py",
+    "caps": {
+     "keygen": "native",
+     "sign": "wrapper",
+     "sign_internal": "native",
+     "sign_mu": "native",
+     "sign_prehash": "wrapper",
+     "verify": "wrapper",
+     "verify_internal": "native",
+     "verify_mu": "wrapper",
+     "verify_prehash": "wrapper"
+    },
+    "parallel": "process",
+    "derived_from_pqcrystals": false
+   },
+   "vector_sets": {
+    "acvp_keygen": {
+     "total": 75,
+     "run": 75,
+     "pass": 75,
+     "mismatch": 0,
+     "explained": 0,
+     "not_expressible": 0
+    },
+    "acvp_siggen": {
+     "total": 360,
+     "run": 360,
+     "pass": 360,
+     "mismatch": 0,
+     "explained": 0,
+     "not_expressible": 0
+    },
+    "acvp_sigver": {
+     "total": 180,
+     "run": 180,
+     "pass": 180,
+     "mismatch": 0,
+     "explained": 0,
+     "not_expressible": 0
+    },
+    "wycheproof_sign": {
+     "total": 220,
+     "run": 220,
+     "pass": 214,
+     "mismatch": 0,
+     "explained": 6,
+     "not_expressible": 0
+    },
+    "wycheproof_verify": {
+     "total": 631,
+     "run": 631,
+     "pass": 631,
+     "mismatch": 0,
+     "explained": 0,
+     "not_expressible": 0
+    }
+   },
+   "mismatches": [
+    {
+     "set": "wycheproof_sign",
+     "tcId": "52",
+     "level": 44,
+     "op": "sign",
+     "detail": "signed although vector expects rejection",
+     "flags": [
+      "InvalidPrivateKey"
+     ],
+     "comment": "private key with s1 vector out of range",
+     "explanation": "Wycheproof InvalidPrivateKey (s1/s2 coefficient out of [-eta, eta]): FIPS 204 skDecode (Alg. 25) does not require range validation and this implementation treats sk as trusted (mldsa-native API: 'assumed to be valid'), so it signs. The independent wrapper check extref.sk_coeffs_in_range() rejects this sk, so callers needing strict-sk semantics (as the RTL packer strict=1 has) can apply it."
+    },
+    {
+     "set": "wycheproof_sign",
+     "tcId": "53",
+     "level": 44,
+     "op": "sign",
+     "detail": "signed although vector expects rejection",
+     "flags": [
+      "InvalidPrivateKey"
+     ],
+     "comment": "private key with s2 vector out of range",
+     "explanation": "Wycheproof InvalidPrivateKey (s1/s2 coefficient out of [-eta, eta]): FIPS 204 skDecode (Alg. 25) does not require range validation and this implementation treats sk as trusted (mldsa-native API: 'assumed to be valid'), so it signs. The independent wrapper check extref.sk_coeffs_in_range() rejects this sk, so callers needing strict-sk semantics (as the RTL packer strict=1 has) can apply it."
+    },
+    {
+     "set": "wycheproof_sign",
+     "tcId": "56",
+     "level": 65,
+     "op": "sign",
+     "detail": "signed although vector expects rejection",
+     "flags": [
+      "InvalidPrivateKey"
+     ],
+     "comment": "private key with s1 vector out of range",
+     "explanation": "Wycheproof InvalidPrivateKey (s1/s2 coefficient out of [-eta, eta]): FIPS 204 skDecode (Alg. 25) does not require range validation and this implementation treats sk as trusted (mldsa-native API: 'assumed to be valid'), so it signs. The independent wrapper check extref.sk_coeffs_in_range() rejects this sk, so callers needing strict-sk semantics (as the RTL packer strict=1 has) can apply it."
+    },
+    {
+     "set": "wycheproof_sign",
+     "tcId": "57",
+     "level": 65,
+     "op": "sign",
+     "detail": "signed although vector expects rejection",
+     "flags": [
+      "InvalidPrivateKey"
+     ],
+     "comment": "private key with s2 vector out of range",
+     "explanation": "Wycheproof InvalidPrivateKey (s1/s2 coefficient out of [-eta, eta]): FIPS 204 skDecode (Alg. 25) does not require range validation and this implementation treats sk as trusted (mldsa-native API: 'assumed to be valid'), so it signs. The independent wrapper check extref.sk_coeffs_in_range() rejects this sk, so callers needing strict-sk semantics (as the RTL packer strict=1 has) can apply it."
+    },
+    {
+     "set": "wycheproof_sign",
+     "tcId": "47",
+     "level": 87,
+     "op": "sign",
+     "detail": "signed although vector expects rejection",
+     "flags": [
+      "InvalidPrivateKey"
+     ],
+     "comment": "private key with s1 vector out of range",
+     "explanation": "Wycheproof InvalidPrivateKey (s1/s2 coefficient out of [-eta, eta]): FIPS 204 skDecode (Alg. 25) does not require range validation and this implementation treats sk as trusted (mldsa-native API: 'assumed to be valid'), so it signs. The independent wrapper check extref.sk_coeffs_in_range() rejects this sk, so callers needing strict-sk semantics (as the RTL packer strict=1 has) can apply it."
+    },
+    {
+     "set": "wycheproof_sign",
+     "tcId": "48",
+     "level": 87,
+     "op": "sign",
+     "detail": "signed although vector expects rejection",
+     "flags": [
+      "InvalidPrivateKey"
+     ],
+     "comment": "private key with s2 vector out of range",
+     "explanation": "Wycheproof InvalidPrivateKey (s1/s2 coefficient out of [-eta, eta]): FIPS 204 skDecode (Alg. 25) does not require range validation and this implementation treats sk as trusted (mldsa-native API: 'assumed to be valid'), so it signs. The independent wrapper check extref.sk_coeffs_in_range() rejects this sk, so callers needing strict-sk semantics (as the RTL packer strict=1 has) can apply it."
+    }
+   ],
+   "not_expressible": {},
+   "vector_wall_s": 44.13,
+   "perf": {
+    "ML-DSA-44": {
+     "keygen": {
+      "ops_per_s": 234.62,
+      "n": 235
+     },
+     "sign": {
+      "ops_per_s": 69.62,
+      "n": 70
+     },
+     "verify": {
+      "ops_per_s": 203.17,
+      "n": 204
+     }
+    },
+    "ML-DSA-65": {
+     "keygen": {
+      "ops_per_s": 141.04,
+      "n": 142
+     },
+     "sign": {
+      "ops_per_s": 61.72,
+      "n": 62
+     },
+     "verify": {
+      "ops_per_s": 127.23,
+      "n": 128
+     }
+    },
+    "ML-DSA-87": {
+     "keygen": {
+      "ops_per_s": 90.35,
+      "n": 91
+     },
+     "sign": {
+      "ops_per_s": 19.46,
+      "n": 20
+     },
+     "verify": {
+      "ops_per_s": 79.5,
+      "n": 80
+     }
+    }
+   }
+  }
+ },
+ "wall_s": 56.8,
+ "api": "tools/extref/extref.py"
+}
