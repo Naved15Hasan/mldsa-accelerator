@@ -310,6 +310,15 @@ def render_comparison(pw: dict, bench: dict, area: dict, wns_ns: Optional[float]
              "average to E[attempts] and gives cycles per extra attempt. best + (E−1) × per-attempt = 10,945 + 3.25×5.8K "
              "≈ 29.8K (II), 16,178 + 4.1×8.1K ≈ 49.4K (III), 24,358 + 2.85×10.8K ≈ 55.1K (V). These match Table V "
              "(29,876 / 49,437 / 55,070) to within about 0.3%.")
+    L.append("- **Zhao et al. 2024 (HOST) reports faster average Sign than ours on Artix-7 at every level:** "
+             "107.6 / 179.8 / 231.9 µs with a new key (ExpandA included) against our Cold-A 154.0 / 251.4 / 346.7 µs, and "
+             "about 45% fewer cycles. With a static key it reports 5,750 OP/s (173.9 µs) at level 5 against our Warm-A "
+             "236.5 µs. This work is therefore not the fastest Artix-7 signer. The text does not say whether key "
+             "unpacking or mu hashing is counted, and only the level 5 average is confirmed by the primary text; "
+             "the other values are quoted from LightHD.")
+    L.append("- **Overlapping two Sign attempts is prior art.** Beckwith 2021 (Sec. V-B) runs Stage0 and Stage1 of the "
+             "rejection loop as a two-stage pipeline, and Zhao 2024 (Sec. IV-B) overlaps stage 2 of loop n with stage 1 of "
+             "loop n+1. Our speculative two-stage Sign uses the same principle.")
     L.append("- **Gupta 2023** gives only a best-case Sign (per Truong et al.). It is not comparable to an average.")
     L.append("- **Adams Bridge** is an ASIC IP. It is shown for cycle counts only, without LUT·µs.")
     L.append("- **Sign averages:** ours and most competitors use an expected-attempt model. Zhao and Land report means "

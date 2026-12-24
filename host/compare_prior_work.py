@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Curated prior-work FPGA ML-DSA / Dilithium results (eval_plan claim C8) -> results/compare/prior_work.json.
 
-Every non-null number below was read from the cited source document (fetched 2026-12-24; the SHA-256
+Every non-null number below was read from the cited source document (fetched 2026-12-24 and 2026-12-25; the SHA-256
 of the fetched file is recorded per entry) at the table/page given in "table_ref".  Nothing is filled
 from memory: when a value is not in the fetched text the field is null and "notes" says why.
 "secondary" entries were not available as primary full text; their numbers come from the
@@ -358,6 +358,125 @@ ENTRIES = [
         ],
         "notes": ["ASIC IP: shown as cycle-count context only; no LUT.us is computed."],
     },
+    # ------------------------------------------------------------------------------------------
+    {
+        "id": "zhao_host2024",
+        "title": "Sparse Polynomial Multiplication-Based High-Performance Hardware Implementation for CRYSTALS-Dilithium",
+        "authors": "H. Zhao, C. Zhao, W. Zhu, B. Yang, S. Wei, L. Liu",
+        "venue": "IEEE International Symposium on Hardware Oriented Security and Trust (HOST), pp. 150-159", "year": 2024,
+        "doi_or_url": "https://doi.org/10.1109/HOST55342.2024.10545379",
+        "fetched_from": ("article text from IEEE Xplore, supplied by the project owner on 2026-12-25 without table images; "
+                         "table values from LightHD Table III row [21]"),
+        "fetched_sha256": None, "source_type": "primary text, tables via LightHD",
+        "spec": "CRYSTALS-Dilithium round 3, pre-FIPS 204",
+        "tool": "Vivado 2020.2, default strategy; XC7A200T (speed grade not stated) and XCVU7P",
+        "levels_supported": "all three at run time",
+        "definitions": {
+            "sign_definition": "average (method of averaging not stated in the text)",
+            "expand_a": "included (rows are the ephemeral-key case, 'including the precomputation step', Sec. V-B)",
+            "key_unpack": None, "mu_hash": None, "message_input": None, "output_pack": None, "io": None,
+            "cache": "Cold-equivalent; static-key results (A precomputed) are reported separately",
+            "measurement": "implementation results from Vivado; no board measurement stated",
+        },
+        "results": [
+            r("Dilithium2", "ML-DSA-44", kg_cyc=3900, kg_us=32.8, sg_cyc=12800, sg_us=107.6, vf_cyc=4200, vf_us=35.3, freq=119,
+              area=area(30304, 13559, 16, 28, "unspecified", "as quoted by LightHD Table III"),
+              extra={"device_family": "Artix-7 (XC7A200T)"}, table_ref="LightHD Table III row [21]"),
+            r("Dilithium3", "ML-DSA-65", kg_cyc=6500, kg_us=54.6, sg_cyc=21400, sg_us=179.8, vf_cyc=6900, vf_us=58.0, freq=119,
+              area=area(30304, 13559, 16, 28, "unspecified", "as quoted by LightHD Table III"),
+              extra={"device_family": "Artix-7 (XC7A200T)"}, table_ref="LightHD Table III row [21]"),
+            r("Dilithium5", "ML-DSA-87", kg_cyc=10900, kg_us=91.6, sg_cyc=27600, sg_us=231.9, sg_best_cyc=14900, sg_best_us=126.0,
+              vf_cyc=11500, vf_us=96.6, freq=119,
+              area=area(30304, 13559, 16, 28, "unspecified", "as quoted by LightHD Table III"),
+              extra={"device_family": "Artix-7 (XC7A200T)", "sign_ops_ephemeral": 4313, "sign_ops_static": 5750},
+              table_ref="LightHD Table III row [21]; Sec. V-B text (4,313 / 5,750 OP/s, best case 126 us)"),
+        ],
+        "notes": ["Cycle counts are rounded to 0.1k in the source. The level 5 average is confirmed by the primary text: "
+                  "4,313 Sign OP/s with ephemeral keys = 231.9 us; 5,750 OP/s with static keys = 173.9 us.",
+                  "Two-stage Sign: stage 2 of rejection loop n runs alongside stage 1 of loop n+1 (Sec. IV-B). "
+                  "The paper says Beckwith et al. 2021 also overlaps the loop."],
+    },
+    # ------------------------------------------------------------------------------------------
+    {
+        "id": "lighthd_tc2026",
+        "title": "LightHD: A Lightweight and High-Performance Hardware Accelerator of CRYSTALS-Dilithium",
+        "authors": "Z. Ni, A. Khalid, Z. Zhang, Y. Cui, W. Liu, M. O'Neill",
+        "venue": "IEEE Transactions on Computers, vol. 75, no. 5, pp. 2007-2019", "year": 2026,
+        "doi_or_url": "https://doi.org/10.1109/TC.2026.3666457",
+        "fetched_from": "IEEE Xplore PDF supplied by the project owner on 2026-12-25",
+        "fetched_sha256": "20a4c9d49bc0eb3fb45cce5233c3f7a3f8c18c80d09994062bd04df309323307", "source_type": "primary",
+        "spec": "CRYSTALS-Dilithium round 3 algorithms (256-bit tr), pre-FIPS 204",
+        "tool": "Vivado 2020.1, XC7A200T; 212.8 MHz headline, 178.6 MHz on a -2 part",
+        "levels_supported": "all three at run time (signer side; Verify is a separate side)",
+        "definitions": {
+            "sign_definition": "best case and average (method of averaging not stated)",
+            "expand_a": "included (Algorithm 2 line 1; A is sampled into a small buffer during the operation, Sec. IV)",
+            "key_unpack": None, "mu_hash": None, "message_input": None, "output_pack": None, "io": None,
+            "cache": "Cold-equivalent (no stored A)", "measurement": "post place-and-route",
+        },
+        "results": [
+            r("level 2", "ML-DSA-44", kg_cyc=4200, kg_us=19.7, sg_cyc=41400, sg_us=194.5, sg_best_cyc=12200, sg_best_us=57.3,
+              vf_cyc=5500, vf_us=25.8, freq=212.8, area=area(20623, 13854, 8, 12, "unspecified", "signer side (Table II)"),
+              extra={"device_family": "Artix-7 (XC7A200T)"}, table_ref="Table III"),
+            r("level 3", "ML-DSA-65", kg_cyc=6400, kg_us=30.1, sg_cyc=68600, sg_us=322.4, sg_best_cyc=17800, sg_best_us=83.6,
+              vf_cyc=8200, vf_us=38.5, freq=212.8, area=area(20623, 13854, 8, 12, "unspecified", "signer side (Table II)"),
+              extra={"device_family": "Artix-7 (XC7A200T)"}, table_ref="Table III"),
+            r("level 5", "ML-DSA-87", kg_cyc=10600, kg_us=49.8, sg_cyc=82900, sg_us=389.3, sg_best_cyc=25600, sg_best_us=120.3,
+              vf_cyc=12400, vf_us=58.3, freq=212.8, area=area(20623, 13854, 8, 12, "unspecified", "signer side (Table II)"),
+              extra={"device_family": "Artix-7 (XC7A200T)"}, table_ref="Table III"),
+        ],
+        "notes": ["Cycle counts are rounded to 0.1k in the source."],
+    },
+    # ------------------------------------------------------------------------------------------
+    {
+        "id": "cui_tc2025",
+        "title": "High-performance hardware implementation of Crystals-Dilithium based on improved MDC-NTT",
+        "authors": "Y. Cui, J. Zhong, B. Wang, T. Xu, C. Wang, W. Liu",
+        "venue": "IEEE Transactions on Computers, vol. 74, no. 9, pp. 2896-2908", "year": 2025,
+        "doi_or_url": None, "fetched_from": "SECONDARY: LightHD Table III row [23]",
+        "fetched_sha256": "20a4c9d49bc0eb3fb45cce5233c3f7a3f8c18c80d09994062bd04df309323307", "source_type": "secondary",
+        "spec": "CRYSTALS-Dilithium, pre-FIPS 204", "tool": None, "levels_supported": "all three",
+        "definitions": {"sign_definition": "average, per LightHD (method not stated)", "expand_a": None, "key_unpack": None,
+                        "mu_hash": None, "message_input": None, "output_pack": None, "io": None, "cache": None,
+                        "measurement": None},
+        "results": [
+            r("level 2", "ML-DSA-44", kg_cyc=4800, kg_us=25.1, sg_cyc=28800, sg_us=150.1, vf_cyc=5200, vf_us=27.2, freq=191,
+              area=area(52888, 31213, 38, 11, "unspecified", "as quoted by LightHD Table III"),
+              extra={"device_family": "Artix-7"}, table_ref="LightHD Table III row [23]"),
+            r("level 3", "ML-DSA-65", kg_cyc=7900, kg_us=41.4, sg_cyc=48600, sg_us=254.5, vf_cyc=8500, vf_us=44.5, freq=191,
+              area=area(52888, 31213, 38, 11, "unspecified", "as quoted by LightHD Table III"),
+              extra={"device_family": "Artix-7"}, table_ref="LightHD Table III row [23]"),
+            r("level 5", "ML-DSA-87", kg_cyc=11800, kg_us=61.8, sg_cyc=54700, sg_us=286.4, vf_cyc=12500, vf_us=65.4, freq=191,
+              area=area(52888, 31213, 38, 11, "unspecified", "as quoted by LightHD Table III"),
+              extra={"device_family": "Artix-7"}, table_ref="LightHD Table III row [23]"),
+        ],
+        "notes": ["Primary paper not obtained; cycle counts rounded to 0.1k; operation definitions unknown."],
+    },
+    # ------------------------------------------------------------------------------------------
+    {
+        "id": "li_tcas2_2024",
+        "title": "A high speed post-quantum crypto-processor for crystals-Dilithium",
+        "authors": "X. Li, J. Lu, D. Liu, A. Li, S. Yang, T. Huang",
+        "venue": "IEEE TCAS-II, vol. 71, no. 1, pp. 435-439", "year": 2024,
+        "doi_or_url": None, "fetched_from": "SECONDARY: LightHD Table III row [22]",
+        "fetched_sha256": "20a4c9d49bc0eb3fb45cce5233c3f7a3f8c18c80d09994062bd04df309323307", "source_type": "secondary",
+        "spec": "CRYSTALS-Dilithium, pre-FIPS 204", "tool": None, "levels_supported": "all three",
+        "definitions": {"sign_definition": "average, per LightHD (method not stated)", "expand_a": None, "key_unpack": None,
+                        "mu_hash": None, "message_input": None, "output_pack": None, "io": None, "cache": None,
+                        "measurement": None},
+        "results": [
+            r("level 2", "ML-DSA-44", kg_cyc=4400, kg_us=33.9, sg_cyc=30100, sg_us=231.5, sg_best_cyc=9800, sg_best_us=75.4,
+              vf_cyc=5000, vf_us=38.5, freq=130, area=area(32320, 9734, 24, 14, "unspecified", "as quoted by LightHD Table III"),
+              extra={"device_family": "Artix-7"}, table_ref="LightHD Table III row [22]"),
+            r("level 3", "ML-DSA-65", kg_cyc=7300, kg_us=56.1, sg_cyc=49500, sg_us=380.7, sg_best_cyc=14800, sg_best_us=113.8,
+              vf_cyc=8000, vf_us=61.6, freq=130, area=area(32320, 9734, 24, 14, "unspecified", "as quoted by LightHD Table III"),
+              extra={"device_family": "Artix-7"}, table_ref="LightHD Table III row [22]"),
+            r("level 5", "ML-DSA-87", kg_cyc=10900, kg_us=83.8, sg_cyc=55200, sg_us=424.6, sg_best_cyc=20200, sg_best_us=155.4,
+              vf_cyc=12700, vf_us=97.6, freq=130, area=area(32320, 9734, 24, 14, "unspecified", "as quoted by LightHD Table III"),
+              extra={"device_family": "Artix-7"}, table_ref="LightHD Table III row [22]"),
+        ],
+        "notes": ["Primary paper not obtained; cycle counts rounded to 0.1k; operation definitions unknown."],
+    },
 ]
 
 EXCLUDED = [
@@ -374,7 +493,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--out", default=str(REPO / "docs/validation/results/compare/prior_work.json"))
     a = ap.parse_args()
-    res = {"schema": "mcsa.compare.prior_work/1", "collected": "2026-12-24",
+    res = {"schema": "mcsa.compare.prior_work/1", "collected": "2026-12-25",
            "parameter_mapping": MAP,
            "policy": ("numbers exactly as reported; null = not found in the fetched text; secondary = taken from "
                       "another paper's comparison table"),
