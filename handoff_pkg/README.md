@@ -1,5 +1,11 @@
 # MCSA-Lite v2.0 — Complete Diagnostic Handoff Package Index
 
+> **Frozen Sprint 1 snapshot (reports and analysis only).** Source-code copies that used to live here
+> (`02_rtl_and_specs/rtl/`, `Makefile`, Tcl/XDC, tests, `demo_cli.py`, `mcsa_lite_v2_handoff.zip`) were removed
+> because they drifted from the live tree. The exact sources these reports describe are at git tag
+> **`sprint1-baseline`** (`git checkout sprint1-baseline`); current sources live in `rtl/`, `tb/`, `vivado/`, `host/`.
+
+
 This archive bundles all requested **Diagnostic Packages 1–6** (including freshly extracted Vivado post-route reports from `vivado/build/post_route.dcp` and cycle-accurate Verilator/C++ profiling traces + 1,000-job HPM telemetry).
 
 ## Quick Map to Batches A / B / C & Packages 1–6
@@ -11,7 +17,7 @@ This archive bundles all requested **Diagnostic Packages 1–6** (including fres
   - `BASELINE_AND_HISTORY.md` (repo tree noting absence of `sw/`, 5-commit `git log`, `ctx_mem_pool.sv` post-edit diff summary, team ownership & status)
 - **`02_rtl_and_specs/` (Package 2 / Batch A + B):**
   - `DATAPATH_ENGINE_FACT_SHEET.md` (verified RTL metrics for `ntt_8bfu`, `pwm_8lane`, `hash_keccak0/1`, `packer_8mode`, `aux_poly_units`, and 4-slice `ctx_mem_pool` arbitration map)
-  - `rtl/` (complete `rtl/pkg`, `rtl/core`, `rtl/math`, `rtl/hash`, `rtl/aux`, `rtl/top` sources)
+  - RTL sources: see tag `sprint1-baseline` (`rtl/`)
 - **`03_cycle_and_soak_profiling/` (Package 3 / Batch A):**
   - `single_op_traces_mldsa65.md` + `single_op_jobs.jsonl` + `single_op_transitions.csv` (real Verilator cycle-by-cycle traces & HPM dumps for ML-DSA-65 KeyGen Cold/Warm, Verify Cold/Warm, Sign Warm `tcId=31`)
   - `SOAK_1000_AND_HPM_SUMMARY.md` + `soak_1000_hpm_full.json` (real 1,000-job `SOAK_SEED=20261216` replay with per-job HPM active/stall/abort counters, message/ctx/ext_mu/hedged distributions, and per-bucket mean `kappa`)
