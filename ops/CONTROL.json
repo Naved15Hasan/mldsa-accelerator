@@ -1,5 +1,5 @@
 {
-  "mode": "RUN",
+  "mode": "STOP",
   "default_model": "claude-opus-5-5",
   "force_model": "",
   "max_hourly_burn_pct": 100.0,

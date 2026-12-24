@@ -82,3 +82,4 @@
 - [2026-12-24T03:22:18Z] QUOTA_WAIT S2_12_P4_NUMCTX2_SILICON (1800s, retries preserved)
 - [2026-12-24T04:06:23Z] NOTE S2_12 (supervisor RCA): unpadded NUM_CTX=2 post-route WNS -0.772 / TNS -370.8 (2,091 eps), 82% route delay. Family A: seq->engine_arbiter(comb RR)->engine cfg (worst, 9 LUT) => register arbiter engine-side cmd + done routing. Family B: engine/host ctx_id demux -> slice BRAM pins (bulk TNS) => source-side one-hot slice select + reg duplication, host pipe reg, per-slice Pblocks; keep 2-cycle BRAM latency. Full analysis: docs/s2_12_numctx2_timing_rca.md
 - [2026-12-24T06:50:50Z] PASS S2_12_P4_NUMCTX2_SILICON (gate `make gate_s2_12_ctx2_silicon`, rc=0, worker 2h46m, gate 14m14s)
+- [2026-12-24T06:51:43Z] RESOLVED S2_04_P2_BENCH_CI waiver -> completed (full gate re-check PASS). Sprint 2 action plan complete: 28/28. CONTROL mode=STOP; heartbeat/@reboot cron removed.
