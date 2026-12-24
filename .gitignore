@@ -9,3 +9,9 @@ __pycache__/
 .pytest_cache/
 sim_build/
 *.pyc
+.Xil/
+*.bak
+*.bak[0-9]*
+*.bak_*
+results.xml
+andbg_hs_err_pid*
