@@ -2,8 +2,16 @@
 
 A clean-room SystemVerilog accelerator for **FIPS 204 ML-DSA** (ML-DSA-44/65/87: KeyGen, Sign
 (hedged/deterministic), Verify, ExternalMu) running on a **Digilent Nexys A7-100T**
-(`XC7A100T-1CSG324C`) at **150 MHz**, verified bit-exact against NIST ACVP and C2SP Wycheproof
-vectors in simulation, and against all deterministic ACVP Sign vectors on silicon.
+(`XC7A100T-1CSG324C`) at **150 MHz**. It is checked bit-exact against NIST ACVP and C2SP Wycheproof
+vectors, both in simulation and on the board.
+
+- **Fast on a small part:** ML-DSA-65 core latency averages 252 µs for Sign and is 83 µs for Verify, in 34,492 LUTs
+  and 32 DSPs.
+- **Checked against independent implementations:** 330,000 random RTL jobs against mldsa-native, 0 mismatches.
+- **Optional second context:** the `NUM_CTX=2` build runs Sign alongside KeyGen or Verify.
+
+Status: active development. This is a research design and makes no side-channel or fault-resistance claim
+(see [Limitations](#limitations)).
 
 ## Results (measured on the board, 150 MHz, `NUM_CTX=1` build)
 
@@ -12,6 +20,10 @@ separate result for a repeated key (Sign / KeyGen) or public key (Verify), where
 comes from the on-chip rho-tagged cache. Sign is the cycle model `base + per_attempt × attempts`,
 fitted over all 15 deterministic ACVP vectors per level and evaluated at the FIPS 204 expected
 attempt count (4.25 / 5.10 / 3.85). Every board signature in that run is bit-exact against ACVP.
+A separate run of 1,000 Cold-A Signs per level measured means of 22,933 / 37,750 / 52,897 cycles.
+
+Cycle counts cover the core only. They leave out message hashing (Mu-Gen), key and signature packing, and the
+UART link; see [`measurement_boundaries.md`](docs/validation/measurement_boundaries.md).
 
 | Level | Op | Cold-A cycles | Cold-A µs | Cold-A LUT·µs (×10⁶) | Warm-A cycles | Warm-A µs |
 |---|---|---:|---:|---:|---:|---:|
@@ -43,6 +55,20 @@ cycle counts are 0.3–1.7% higher than `NUM_CTX=1`.
 > used only the first ACVP vector per level and missed it. See
 > [`docs/hint_fifo_silicon_bug.md`](docs/hint_fifo_silicon_bug.md).
 
+## Verification
+
+| Check | Where | Result |
+|---|---|---|
+| NIST ACVP + Wycheproof, 1,466 vectors | Board, both builds | 1,421 run with 0 mismatches; 45 invalid inputs refused by the host as expected |
+| Wycheproof seeded Sign, 287 vectors | Board, both builds | 275 bit-exact; 12 refused by the host as expected |
+| Rejection loop, 87 leancrypto vectors (66 distinct) | Board, both builds | 87 bit-exact, up to 100 rejected attempts before accept |
+| Random jobs against mldsa-native | RTL simulation | 330,000 jobs, 0 mismatches |
+| Python golden model against other ML-DSA implementations | Software | 100,000 cases per level, 0 disagreements |
+
+Full results and their caveats are in [`docs/validation/summary.md`](docs/validation/summary.md), with a critical
+review in [`audit.md`](docs/validation/audit.md). Published designs are compared in
+[`comparison.md`](docs/validation/comparison.md).
+
 ## Architecture
 
 - **NTT/INTT:** 8 butterfly units, lazy-reduced `[0, 4q)` datapath, 2 cascaded DSP48E1 per BFU,
@@ -67,13 +93,28 @@ cycle counts are 0.3–1.7% higher than `NUM_CTX=1`.
 | `tb/` | Cocotb + Verilator unit and integration tests (ACVP/Wycheproof, 1,000-job soak, dual-context) |
 | `vivado/` | Build / programming Tcl, XDC constraints, bitstream in `output/` |
 | `host/demo_cli.py` | Host CLI: `--self-test`, `--live-board --auto-port` (Mode-1 ACVP, Mode-2 burst + HPM) |
-| `docs/` | Spec (SSOT), ranked action plan, Sprint 1 report, NUM_CTX=2 timing root-cause analysis |
+| `tools/` | Independent-oracle, cross-check and rejection-vector tooling |
+| `mk/` | Validation gates, included by the top-level `Makefile` |
+| `docker/sim/` | Pinned simulation container |
+| `docs/` | Spec, validation results, benchmarks, threat model, toolchain, timing root-cause analysis |
 | `ops/` | Autonomous orchestrator, work queue, gate state and progress log |
 | `handoff_pkg/` | Sprint 1 hand-off package (reports, profiling, audit) |
 
 ## Running
 
-Requirements: Verilator, Python 3 with cocotb/pytest, Vivado 2024.2 (for synthesis/board gates).
+Simulation needs Verilator and Python 3 with cocotb 1.9.2 and pytest. The reference setup is Verilator 4.038;
+[`docs/toolchain.md`](docs/toolchain.md) lists every version and the pinned container. Synthesis and board gates
+need Vivado 2024.2, and `VIVADO_SETTINGS` in the `Makefile` must point to your install.
+
+Quick checks, no board needed:
+
+```bash
+make lint_all          # full-design lint, both builds
+make gate_t02_golden   # Python reference model against the ACVP vectors
+make gate_t03_ntt      # NTT unit test
+```
+
+Full runs:
 
 ```bash
 make gate_t12_acvp_full        # full-core NIST ACVP + Wycheproof, bit-exact
@@ -85,3 +126,10 @@ python3 host/demo_cli.py --live-board --auto-port
 ```
 
 Every task's acceptance gate is a `make gate_*` target; see `ops/WORK_QUEUE.yaml` and `ops/PROGRESS.md`.
+
+## Limitations
+
+- No constant-time, side-channel or fault-resistance claim, and no key zeroization. See
+  [`docs/threat_model.md`](docs/threat_model.md).
+- No on-chip random number generator: the host supplies the KeyGen seed and the Sign randomness.
+- The 3 Mbps UART dominates end-to-end time. The latencies above are core latencies.
