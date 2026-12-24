@@ -554,21 +554,39 @@ module mcsa_host_mmio #(
       logic [3:0]  rd_ptr;
       logic [4:0]  cnt;
       logic        push, pop, clr;
+      // Packet-restart: Sign can stream a HINT_PACK packet for an attempt that is then
+      // rejected (hint weight > omega) before the accepted attempt's packet. Keeping both
+      // overflowed this 16-entry FIFO and corrupted h. A push that follows a tlast beat
+      // starts a new packet and restarts the FIFO, so it always holds only the latest
+      // (accepted) packet: <= 11 beats for ML-DSA-44/65/87.
+      logic        pkt_done_q;
+      logic        restart;
 
       assign aux_fifo_empty[gf] = (cnt == 5'd0);
       assign aux_fifo_head[gf]  = mem[rd_ptr];
       assign aux_fifo_cnt[gf]   = cnt;
 
       always_comb begin
-        push = aux_out_tvalid && (cnt != 5'd16) &&
+        push = aux_out_tvalid && ((cnt != 5'd16) || pkt_done_q) &&
                ((NUM_CTX == 1) || (int'(aux_out_ctx_id) == gf));
         pop  = fifo_wr_9c && (int'(wr_ctx) == gf) && wr_data[0] && (cnt != 5'd0);
         clr  = fifo_wr_9c && (int'(wr_ctx) == gf) && wr_data[1];
+        restart = push && pkt_done_q;
       end
 
       always_ff @(posedge clk_sys) begin
         if (!clr && push) begin
-          mem[wr_ptr] <= {aux_out_tlast, aux_out_tdata};
+          mem[restart ? 4'd0 : wr_ptr] <= {aux_out_tlast, aux_out_tdata};
+        end
+      end
+
+      always_ff @(posedge clk_sys) begin
+        if (!rst_n) begin
+          pkt_done_q <= 1'b0;
+        end else if (clr) begin
+          pkt_done_q <= 1'b0;
+        end else if (push) begin
+          pkt_done_q <= aux_out_tlast;
         end
       end
 
@@ -581,6 +599,10 @@ module mcsa_host_mmio #(
           wr_ptr <= 4'd0;
           rd_ptr <= 4'd0;
           cnt    <= 5'd0;
+        end else if (restart) begin
+          wr_ptr <= 4'd1;
+          rd_ptr <= 4'd0;
+          cnt    <= 5'd1;
         end else begin
           if (push) wr_ptr <= wr_ptr + 4'd1;
           if (pop)  rd_ptr <= rd_ptr + 4'd1;
