@@ -55,9 +55,10 @@ module mu_gen_standalone #(
   logic        sp_busy;
 
   logic        _unused_nxt_req_vld;
+  logic [CTX_W-1:0] _unused_nxt_ctx_id;
   /* verilator lint_off UNUSED */
   logic _unused_sp_busy;
-  assign _unused_sp_busy = &{1'b0, sp_busy, _unused_nxt_req_vld};
+  assign _unused_sp_busy = &{1'b0, sp_busy, _unused_nxt_req_vld, _unused_nxt_ctx_id};
   /* verilator lint_on UNUSED */
 
   keccak_sponge u_sponge (
@@ -107,6 +108,7 @@ module mu_gen_standalone #(
     .mem_rdata          (mem_rdata),
     .mem_rvalid         (mem_rvalid),
     .nxt_mem_req_valid  (_unused_nxt_req_vld),
+    .nxt_mem_ctx_id     (_unused_nxt_ctx_id),
     .sp_start           (sp_start),
     .sp_mode_shake256   (sp_mode_shake256),
     .sp_in_valid        (sp_in_valid),

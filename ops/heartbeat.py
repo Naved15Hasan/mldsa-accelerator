@@ -48,9 +48,17 @@ def main() -> int:
     last_commit = sh(["git", "log", "-1", "--format=%h %s (%cr)"])
 
     status = "🟢 running" if alive else "🔴 orchestrator NOT running"
-    activity = ", ".join(a for a, on in (("worker turn", worker_running), ("Vivado", vivado_running)) if on) or "idle/sleeping"
+    launch = f"systemd: {svc}" if svc == "active" else "detached process (no systemd)"
+    if worker_running:
+        activity = "worker turn" + (" + Vivado" if vivado_running else "")
+    elif cur and alive:
+        activity = "official acceptance gate running" + (" (Vivado)" if vivado_running else "")
+    else:
+        activity = "idle/sleeping"
+    progress_all = (REPO / "ops/PROGRESS.md").read_text()
+    resolved = {w for w in waived if f"RECHECK {w}:" in progress_all and "PASS" in progress_all.split(f"RECHECK {w}:")[-1][:200]}
     lines = [
-        f"💓 Heartbeat {dt.datetime.now(dt.timezone.utc):%Y-%m-%d %H:%M}Z — {status} (systemd: {svc}, mode={control.get('mode')}, "
+        f"💓 Heartbeat {dt.datetime.now(dt.timezone.utc):%Y-%m-%d %H:%M}Z — {status} ({launch}, mode={control.get('mode')}, "
         f"worker={control.get('worker', 'claude')}/{control.get('default_model')})",
         f"Progress: {len(completed)}/{len(tasks)} passed, {len(waived)} waived, {len(failed)} failed, {len(blocked)} blocked. Activity: {activity}",
         f"Focus: `{focus}` (attempt {attempt + (1 if cur else 0)})" if focus else "Focus: none (queue finished or stuck)",
@@ -58,8 +66,11 @@ def main() -> int:
         "Recent log:\n" + "\n".join(progress_tail),
         f"Last commit: {last_commit}",
     ]
-    if waived:
-        lines.append(f"🟡 Waivers pending review: {', '.join(waived)}")
+    pending = [w for w in waived if w not in resolved]
+    if pending:
+        lines.append(f"🟡 Waivers pending review: {', '.join(pending)}")
+    if resolved:
+        lines.append(f"✅ Waivers resolved by full gate re-check: {', '.join(sorted(resolved))}")
     if failed or blocked:
         lines.append(f"🛑 Needs you: {', '.join(list(failed) + list(blocked))}")
     msg = "\n".join(lines)

@@ -49,6 +49,7 @@ module mu_gen #(
   input  logic [WORD_W-1:0]   mem_rdata,
   input  logic                mem_rvalid,
   output logic                nxt_mem_req_valid,
+  output logic [CTX_W-1:0]    nxt_mem_ctx_id,   // ctx_id_q next-state (S2_12)
 
   // Shared Keccak-0 Sponge Interface
   output logic                sp_start,
@@ -190,6 +191,7 @@ module mu_gen #(
 
   assign mem_req_valid     = req_vld_q;
   assign nxt_mem_req_valid = nxt_req_vld;
+  assign nxt_mem_ctx_id    = ((state_q == MG_IDLE) && s_axis_tvalid) ? s_axis_ctx_id : ctx_id_q;
   assign mem_we            = ext_buf_valid_q | mu_buf_we_q;
   assign mem_ctx_id    = ctx_id_q;
   assign mem_bank_id   = BANK_META;

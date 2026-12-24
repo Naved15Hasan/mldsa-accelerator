@@ -320,7 +320,41 @@ def claude_limit_wait(rc: int, stdout: str, combined: str) -> int | None:
         wait = int(m.group(1)) - int(time.time()) + 120
         if 0 < wait < 8 * 86400:
             return max(300, wait)
+    wait = parse_clock_reset(combined)
+    if wait is not None:
+        return wait
     return 1800
+
+
+CLAUDE_RESET_CLOCK_RE = re.compile(
+    r"resets\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*(?:\(([A-Za-z_]+/[A-Za-z_]+|UTC)\))?", re.IGNORECASE)
+
+
+def parse_clock_reset(text: str) -> int | None:
+    """Parse 'resets 9am (Asia/Kolkata)' -> seconds until then (+90s), clamped to [120, 6h]."""
+    m = CLAUDE_RESET_CLOCK_RE.search(text)
+    if not m:
+        return None
+    try:
+        from zoneinfo import ZoneInfo
+        tz = ZoneInfo(m.group(4)) if m.group(4) else dt.datetime.now().astimezone().tzinfo
+    except Exception:
+        return None
+    hour, minute, ampm = int(m.group(1)), int(m.group(2) or 0), (m.group(3) or "").lower()
+    if ampm == "pm" and hour != 12:
+        hour += 12
+    elif ampm == "am" and hour == 12:
+        hour = 0
+    if hour > 23 or minute > 59:
+        return None
+    now = dt.datetime.now(tz)
+    target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if target <= now:
+        target += dt.timedelta(days=1)
+    wait = int((target - now).total_seconds()) + 90
+    if wait > int(5.5 * 3600) and "5-hour" in text:
+        return 120  # reset time just passed (5-hour windows always reset within 5h)
+    return max(120, min(wait, 6 * 3600))
 
 
 def build_system_append() -> str:

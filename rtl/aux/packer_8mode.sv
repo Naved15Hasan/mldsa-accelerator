@@ -30,7 +30,10 @@
 
 module packer_8mode #(
   parameter int CTX_W  = mcsa_pkg::CTX_W,
-  parameter int WORD_W = mcsa_pkg::WORD_W
+  parameter int WORD_W = mcsa_pkg::WORD_W,
+  // S2_12: contexts in mem_slice_vld (NUM_CTX >= 2: registered per-context 4-bit
+  // slice valid groups, mem_slice_vld[c*4 +: 4] = slice valid & (mem_ctx_id == c))
+  parameter int SLV_CTX = 1
 ) (
   input  logic                clk_sys,
   input  logic                rst_n,
@@ -64,7 +67,7 @@ module packer_8mode #(
   output logic [WORD_W-1:0]   mem_wdata,
   input  logic [WORD_W-1:0]   mem_rdata,
   input  logic                mem_rvalid,
-  output logic [3:0]          mem_slice_vld,
+  output logic [SLV_CTX*4-1:0] mem_slice_vld,
 
   // Packed 64-bit Output Stream (PACK mode)
   output logic                out_tvalid,
@@ -356,7 +359,50 @@ module packer_8mode #(
                          !rd_inflight && !prefetch_valid && (rd_word_idx < 6'd32);
 
   assign mem_req_valid = req_vld_q;
-  assign mem_slice_vld = req_slice_vld_q;
+  // ---------------------------------------------------------------------------
+  // S2_12: Per-(Context, Slice) Registered Request Valids (SLV_CTX >= 2)
+  //   req_cslice_q is assigned next to every req_slice_vld_q assignment with the
+  //   context ctx_id_q will hold after the same edge (ctx_id_nxt), so
+  //   mem_slice_vld[c*4 +: 4] == req_slice_vld_q & (mem_ctx_id == c) every cycle and
+  //   ctx_mem_pool's per-context arbiters need no ctx_id compare.
+  // ---------------------------------------------------------------------------
+  function automatic logic [SLV_CTX*4-1:0] slv_split(input logic [3:0] sv, input logic [CTX_W-1:0] cx);
+    logic [SLV_CTX*4-1:0] r;
+    r = '0;
+    for (int c = 0; c < SLV_CTX; c++) begin
+      if ((SLV_CTX == 1) || (int'(cx) == c)) r[c*4 +: 4] = sv;
+    end
+    return r;
+  endfunction
+
+  logic [CTX_W-1:0]     ctx_id_nxt;
+  /* verilator lint_off UNUSED */
+`ifdef SYNTHESIS
+  (* max_fanout = 16 *)
+`endif
+  logic [SLV_CTX*4-1:0] req_cslice_q;
+  /* verilator lint_on UNUSED */
+  assign ctx_id_nxt = (!soft_reset && (state == ST_IDLE) && cmd_valid) ? cmd_ctx_id : ctx_id_q;
+
+  generate
+    if (SLV_CTX == 1) begin : gen_slv_1ctx
+      assign mem_slice_vld = req_slice_vld_q;
+    end else begin : gen_slv_nctx
+      assign mem_slice_vld = req_cslice_q;
+`ifndef SYNTHESIS
+      always_ff @(posedge clk_sys) begin
+        if (rst_n) begin
+          for (int c = 0; c < SLV_CTX; c++) begin
+            if (req_cslice_q[c*4 +: 4] != ((int'(mem_ctx_id) == c) ? req_slice_vld_q : 4'd0)) begin
+              $fatal(1, "packer_8mode: per-context slice valid diverged (ctx %0d)", c);
+            end
+          end
+        end
+      end
+`endif
+    end
+  endgenerate
+
   assign mem_we        = req_we_q;
   assign mem_ctx_id    = ctx_id_q;
   assign mem_bank_id   = mem_bank_q;
@@ -395,6 +441,7 @@ module packer_8mode #(
       wdata_buf       <= '0;
       req_vld_q       <= 1'b0;
       req_slice_vld_q <= 4'd0;
+      req_cslice_q <= slv_split(4'd0, ctx_id_nxt);
       req_we_q        <= 1'b0;
       req_word_q      <= 5'd0;
       req_wdata_q     <= '0;
@@ -421,6 +468,7 @@ module packer_8mode #(
       wr_word_idx     <= 5'd0;
       req_vld_q       <= 1'b0;
       req_slice_vld_q <= 4'd0;
+      req_cslice_q <= slv_split(4'd0, ctx_id_nxt);
       req_we_q        <= 1'b0;
       unpack_wr_fin_q <= 1'b0;
       out_tvalid_q    <= 1'b0;
@@ -440,9 +488,11 @@ module packer_8mode #(
       if (req_vld_q && mem_req_ready) begin
         req_vld_q       <= 1'b0;
         req_slice_vld_q <= 4'd0;
+        req_cslice_q <= slv_split(4'd0, ctx_id_nxt);
       end else if (!req_vld_q && pack_issue_rd) begin
         req_vld_q       <= 1'b1;
         req_slice_vld_q <= mem_slice_hit_q;
+        req_cslice_q <= slv_split(mem_slice_hit_q, ctx_id_nxt);
         req_we_q        <= 1'b0;
         req_word_q  <= rd_word_idx[4:0];
         req_wdata_q <= '0;
@@ -588,6 +638,7 @@ module packer_8mode #(
           end else if (!req_vld_q) begin
             req_vld_q       <= 1'b1;
             req_slice_vld_q <= mem_slice_hit_q;
+            req_cslice_q <= slv_split(mem_slice_hit_q, ctx_id_nxt);
             req_we_q        <= 1'b1;
             req_word_q  <= wr_word_idx;
             req_wdata_q <= wdata_buf;

@@ -13,7 +13,10 @@
 
 module hash_keccak1 #(
   parameter int CTX_W  = mcsa_pkg::CTX_W,
-  parameter int WORD_W = mcsa_pkg::WORD_W
+  parameter int WORD_W = mcsa_pkg::WORD_W,
+  // S2_12: contexts in mem_slice_vld (NUM_CTX >= 2: registered per-context 4-bit
+  // slice valid groups, mem_slice_vld[c*4 +: 4] = slice valid & (mem_ctx_id == c))
+  parameter int SLV_CTX = 1
 ) (
   input  logic                clk_sys,
   input  logic                rst_n,
@@ -47,7 +50,7 @@ module hash_keccak1 #(
   output logic [WORD_W-1:0]   mem_wdata,
   input  logic [WORD_W-1:0]   mem_rdata,
   input  logic                mem_rvalid,
-  output logic [3:0]          mem_slice_vld,
+  output logic [SLV_CTX*4-1:0] mem_slice_vld,
 
   // Status
   output logic                k1_busy
@@ -618,7 +621,50 @@ module hash_keccak1 #(
   assign k1_busy        = (state_q != K1_IDLE);
 
   assign mem_req_valid = req_vld_q;
-  assign mem_slice_vld = req_slice_vld_q;
+  // ---------------------------------------------------------------------------
+  // S2_12: Per-(Context, Slice) Registered Request Valids (SLV_CTX >= 2)
+  //   req_cslice_q is assigned next to every req_slice_vld_q assignment with the
+  //   context ctx_id_q will hold after the same edge (ctx_id_nxt), so
+  //   mem_slice_vld[c*4 +: 4] == req_slice_vld_q & (mem_ctx_id == c) every cycle and
+  //   ctx_mem_pool's per-context arbiters need no ctx_id compare.
+  // ---------------------------------------------------------------------------
+  function automatic logic [SLV_CTX*4-1:0] slv_split(input logic [3:0] sv, input logic [CTX_W-1:0] cx);
+    logic [SLV_CTX*4-1:0] r;
+    r = '0;
+    for (int c = 0; c < SLV_CTX; c++) begin
+      if ((SLV_CTX == 1) || (int'(cx) == c)) r[c*4 +: 4] = sv;
+    end
+    return r;
+  endfunction
+
+  logic [CTX_W-1:0]     ctx_id_nxt;
+  /* verilator lint_off UNUSED */
+`ifdef SYNTHESIS
+  (* max_fanout = 16 *)
+`endif
+  logic [SLV_CTX*4-1:0] req_cslice_q;
+  /* verilator lint_on UNUSED */
+  assign ctx_id_nxt = (state_q == K1_IDLE) ? cmd_ctx_id : ctx_id_q;
+
+  generate
+    if (SLV_CTX == 1) begin : gen_slv_1ctx
+      assign mem_slice_vld = req_slice_vld_q;
+    end else begin : gen_slv_nctx
+      assign mem_slice_vld = req_cslice_q;
+`ifndef SYNTHESIS
+      always_ff @(posedge clk_sys) begin
+        if (rst_n) begin
+          for (int c = 0; c < SLV_CTX; c++) begin
+            if (req_cslice_q[c*4 +: 4] != ((int'(mem_ctx_id) == c) ? req_slice_vld_q : 4'd0)) begin
+              $fatal(1, "hash_keccak1: per-context slice valid diverged (ctx %0d)", c);
+            end
+          end
+        end
+      end
+`endif
+    end
+  endgenerate
+
   assign mem_we        = req_we_q;
   assign mem_ctx_id    = ctx_id_q;
   assign mem_bank_id   = req_bank_q;
@@ -731,6 +777,7 @@ module hash_keccak1 #(
       wr_word_idx_q     <= 5'd0;
       req_vld_q         <= 1'b0;
       req_slice_vld_q   <= 4'd0;
+      req_cslice_q <= slv_split(4'd0, ctx_id_nxt);
       req_we_q          <= 1'b0;
       wr_fin_q          <= 1'b0;
       ball_got_signs_q  <= 1'b0;
@@ -746,6 +793,7 @@ module hash_keccak1 #(
       if (req_vld_q && mem_req_ready) begin
         req_vld_q       <= 1'b0;
         req_slice_vld_q <= 4'd0;
+        req_cslice_q <= slv_split(4'd0, ctx_id_nxt);
       end
 
       case (state_q)
@@ -777,6 +825,7 @@ module hash_keccak1 #(
           wr_word_idx_q   <= 5'd0;
           req_vld_q       <= 1'b0;
           req_slice_vld_q <= 4'd0;
+          req_cslice_q <= slv_split(4'd0, ctx_id_nxt);
           wr_fin_q        <= 1'b0;
 
           if (op_q == K1_OP_SAMPLE_IN_BALL) begin
@@ -810,6 +859,7 @@ module hash_keccak1 #(
           if (rd_req_ack) begin
             req_vld_q       <= 1'b1;
             req_slice_vld_q <= k1_bank_slice4(src_a_bank_q);
+            req_cslice_q <= slv_split(k1_bank_slice4(src_a_bank_q), ctx_id_nxt);
             req_we_q        <= 1'b0;
             rd_req_cnt_q    <= rd_req_cnt_q + 9'd1;
             if (rd_req_cnt_q == {5'd0, a_words_m1_q}) begin
@@ -888,6 +938,7 @@ module hash_keccak1 #(
           if (rd_req_ack) begin
             req_vld_q       <= 1'b1;
             req_slice_vld_q <= k1_bank_slice4(src_b_bank_q);
+            req_cslice_q <= slv_split(k1_bank_slice4(src_b_bank_q), ctx_id_nxt);
             req_we_q        <= 1'b0;
             rd_req_cnt_q    <= rd_req_cnt_q + 9'd1;
             if (rd_req_cnt_q == w1_words_m1_q) begin
@@ -926,6 +977,7 @@ module hash_keccak1 #(
           if (rd_req_ack) begin
             req_vld_q       <= 1'b1;
             req_slice_vld_q <= k1_bank_slice4(src_b_bank_q);
+            req_cslice_q <= slv_split(k1_bank_slice4(src_b_bank_q), ctx_id_nxt);
             req_we_q        <= 1'b0;
             rd_req_cnt_q    <= rd_req_cnt_q + 9'd1;
             if (rd_req_cnt_q == w1_words_m1_q) begin
@@ -967,6 +1019,7 @@ module hash_keccak1 #(
           if (rd_req_ack) begin
             req_vld_q       <= 1'b1;
             req_slice_vld_q <= 4'b1000;
+            req_cslice_q <= slv_split(4'b1000, ctx_id_nxt);
             req_we_q        <= 1'b0;
             rd_req_cnt_q    <= rd_req_cnt_q + 9'd1;
             if (rd_req_cnt_q == 9'd3) begin
@@ -1003,6 +1056,7 @@ module hash_keccak1 #(
           if (rd_req_ack) begin
             req_vld_q       <= 1'b1;
             req_slice_vld_q <= k1_bank_slice4(src_b_bank_q);
+            req_cslice_q <= slv_split(k1_bank_slice4(src_b_bank_q), ctx_id_nxt);
             req_we_q        <= 1'b0;
             rd_req_cnt_q    <= rd_req_cnt_q + 9'd1;
             if (rd_req_cnt_q == 9'd7) begin
@@ -1033,6 +1087,7 @@ module hash_keccak1 #(
           if (sp_out_valid && sp_out_ready) begin
             req_vld_q       <= 1'b1;
             req_slice_vld_q <= k1_bank_slice4(dst_bank_q);
+            req_cslice_q <= slv_split(k1_bank_slice4(dst_bank_q), ctx_id_nxt);
             req_we_q        <= 1'b1;
             if (wr_word_idx_q == meta_squeeze_last_word) begin
               wr_fin_q <= 1'b1;
@@ -1088,6 +1143,7 @@ module hash_keccak1 #(
           if (rb_mem_wr_ack) begin
             req_vld_q       <= 1'b1;
             req_slice_vld_q <= k1_bank_slice4(dst_bank_q);
+            req_cslice_q <= slv_split(k1_bank_slice4(dst_bank_q), ctx_id_nxt);
             req_we_q        <= 1'b1;
             if (wr_word_idx_q == 5'd31) begin
               wr_fin_q <= 1'b1;
@@ -1110,6 +1166,7 @@ module hash_keccak1 #(
             byte_cnt_q      <= byte_cnt_q - mask_word_bytes_q;
             req_vld_q       <= 1'b1;
             req_slice_vld_q <= k1_bank_slice4(dst_bank_q);
+            req_cslice_q <= slv_split(k1_bank_slice4(dst_bank_q), ctx_id_nxt);
             req_we_q        <= 1'b1;
             if (wr_word_idx_q == 5'd31) begin
               wr_fin_q <= 1'b1;
@@ -1181,6 +1238,7 @@ module hash_keccak1 #(
           if (!req_vld_q && !wr_fin_q) begin
             req_vld_q       <= 1'b1;
             req_slice_vld_q <= k1_bank_slice4(dst_bank_q);
+            req_cslice_q <= slv_split(k1_bank_slice4(dst_bank_q), ctx_id_nxt);
             req_we_q        <= 1'b1;
             if (wr_word_idx_q == 5'd31) begin
               wr_fin_q <= 1'b1;

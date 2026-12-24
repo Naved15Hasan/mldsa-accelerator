@@ -13,7 +13,10 @@ module hash_keccak0 #(
   parameter int         CTX_W        = mcsa_pkg::CTX_W,
   parameter int         WORD_W       = mcsa_pkg::WORD_W,
   parameter logic [5:0] META_TR_POLY = 6'd2,
-  parameter logic [5:0] META_MU_POLY = 6'd3
+  parameter logic [5:0] META_MU_POLY = 6'd3,
+  // S2_12: contexts in mem_slice_vld (NUM_CTX >= 2: registered per-context 4-bit
+  // slice valid groups, mem_slice_vld[c*4 +: 4] = slice valid & (mem_ctx_id == c))
+  parameter int         SLV_CTX      = 1
 ) (
   input  logic                clk_sys,
   input  logic                rst_n,
@@ -59,7 +62,7 @@ module hash_keccak0 #(
   output logic [WORD_W-1:0]   mem_wdata,
   input  logic [WORD_W-1:0]   mem_rdata,
   input  logic                mem_rvalid,
-  output logic [3:0]          mem_slice_vld,
+  output logic [SLV_CTX*4-1:0] mem_slice_vld,
 
   // Status
   output logic                mu_busy,
@@ -91,6 +94,7 @@ module hash_keccak0 #(
   logic                mu_axis_tready;
   logic                mu_mem_req_valid;
   logic                mu_nxt_mem_req_valid;
+  logic [CTX_W-1:0]    mu_nxt_mem_ctx_id;
   logic                mu_mem_we;
   logic [CTX_W-1:0]    mu_mem_ctx_id;
   logic [3:0]          mu_mem_bank_id;
@@ -129,6 +133,7 @@ module hash_keccak0 #(
   logic [3:0]          rej_mem_slice_vld;
   logic                rej_nxt_mem_req_valid;
   logic [3:0]          rej_nxt_mem_slice_vld;
+  logic [CTX_W-1:0]    rej_nxt_mem_ctx_id;
 
   // Non-preemptive arbitration (Mu-Gen prioritized on simultaneous idle arrival)
   assign mu_axis_tvalid = (!rej_busy) ? s_axis_tvalid : 1'b0;
@@ -206,7 +211,64 @@ module hash_keccak0 #(
 
   // Memory mux (req_valid & slice_vld use direct output FFs; metadata/wdata use balanced active-source FFs)
   assign mem_req_valid            = mem_req_vld_q;
-  assign mem_slice_vld            = mem_slice_vld_q;
+
+  // S2_12: per-(context, slice) registered request valids (SLV_CTX >= 2): an exact
+  // product register of mem_slice_vld_q's and mem_ctx_id's next-state values
+  // (mem_ctx_id = mu_sel_ctrl_q ? mu ctx_id_q : rej ctx_id_q), so
+  // mem_slice_vld[c*4 +: 4] == mem_slice_vld_q & (mem_ctx_id == c) every cycle.
+  generate
+    if (SLV_CTX == 1) begin : gen_slv_1ctx
+      assign mem_slice_vld = mem_slice_vld_q;
+      /* verilator lint_off UNUSED */
+      logic _unused_nxt_ctx;
+      assign _unused_nxt_ctx = ^{mu_nxt_mem_ctx_id, rej_nxt_mem_ctx_id};
+      /* verilator lint_on UNUSED */
+    end else begin : gen_slv_nctx
+`ifdef SYNTHESIS
+      (* max_fanout = 8 *)
+`endif
+      logic [SLV_CTX*4-1:0] mem_cslice_q;
+      logic                 mu_sel_nxt;
+      logic [CTX_W-1:0]     ctx_nxt;
+      logic [3:0]           slv_nxt;
+      always_comb begin
+        if (mu_axis_tvalid && !mu_busy) begin
+          mu_sel_nxt = 1'b1;
+        end else if (mu_done) begin
+          mu_sel_nxt = 1'b0;
+        end else begin
+          mu_sel_nxt = mu_sel_ctrl_q;
+        end
+        ctx_nxt = mu_sel_nxt ? mu_nxt_mem_ctx_id : rej_nxt_mem_ctx_id;
+        if (!mem_req_vld_q || mem_req_ready) begin
+          slv_nxt = {mu_nxt_mem_req_valid | rej_nxt_mem_slice_vld[3], rej_nxt_mem_slice_vld[2:0]};
+        end else begin
+          slv_nxt = mem_slice_vld_q;
+        end
+      end
+      always_ff @(posedge clk_sys) begin
+        if (!rst_n || soft_reset) begin
+          mem_cslice_q <= '0;
+        end else begin
+          for (int c = 0; c < SLV_CTX; c++) begin
+            mem_cslice_q[c*4 +: 4] <= (int'(ctx_nxt) == c) ? slv_nxt : 4'd0;
+          end
+        end
+      end
+      assign mem_slice_vld = mem_cslice_q;
+`ifndef SYNTHESIS
+      always_ff @(posedge clk_sys) begin
+        if (rst_n) begin
+          for (int c = 0; c < SLV_CTX; c++) begin
+            if (mem_cslice_q[c*4 +: 4] != ((int'(mem_ctx_id) == c) ? mem_slice_vld_q : 4'd0)) begin
+              $fatal(1, "hash_keccak0: per-context slice valid diverged (ctx %0d)", c);
+            end
+          end
+        end
+      end
+`endif
+    end
+  endgenerate
   assign mem_we                   = mu_sel_ctrl_q ? mu_mem_we       : rej_mem_we;
   assign mem_ctx_id               = mu_sel_ctrl_q ? mu_mem_ctx_id   : rej_mem_ctx_id;
   assign mem_bank_id              = mu_sel_bank_q ? mu_mem_bank_id  : rej_mem_bank_id;
@@ -265,6 +327,7 @@ module hash_keccak0 #(
     .mem_rdata          (mem_rdata),
     .mem_rvalid         (mu_busy && mem_rvalid),
     .nxt_mem_req_valid  (mu_nxt_mem_req_valid),
+    .nxt_mem_ctx_id     (mu_nxt_mem_ctx_id),
     .sp_start           (mu_sp_start),
     .sp_mode_shake256   (mu_sp_mode_shake256),
     .sp_in_valid        (mu_sp_in_valid),
@@ -313,6 +376,7 @@ module hash_keccak0 #(
     .mem_slice_vld    (rej_mem_slice_vld),
     .nxt_mem_req_valid(rej_nxt_mem_req_valid),
     .nxt_mem_slice_vld(rej_nxt_mem_slice_vld),
+    .nxt_mem_ctx_id   (rej_nxt_mem_ctx_id),
     .sp_start         (rej_sp_start),
     .sp_mode_shake256 (rej_sp_mode_shake256),
     .sp_in_valid      (rej_sp_in_valid),

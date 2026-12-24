@@ -1,6 +1,14 @@
 # Non-project batch Vivado build script for MCSA-Lite v2.0 (Nexys A7-100T @ 150 MHz)
 set part "xc7a100tcsg324-1"
 set top_module "mcsa_nexys_top"
+# Contexts in the shipped bitstream: S2_12 (Action Plan Rank 4.3) brings up
+# NUM_CTX=2 on the Nexys A7-100T. MCSA_NUM_CTX=1 rebuilds the S2_10 single-
+# context configuration (mcsa_nexys_top's RTL default, used by the Verilator gates).
+set num_ctx 2
+if {[info exists ::env(MCSA_NUM_CTX)]} {
+    set num_ctx $::env(MCSA_NUM_CTX)
+}
+puts "INFO: Building $top_module with NUM_CTX=$num_ctx"
 
 file mkdir vivado/build
 file mkdir vivado/output
@@ -39,7 +47,8 @@ close_design
 read_xdc vivado/constraints/nexys_a7_100t.xdc
 
 # Synthesis
-synth_design -top $top_module -part $part -flatten_hierarchy rebuilt -global_retiming on
+synth_design -top $top_module -part $part -flatten_hierarchy rebuilt -global_retiming on \
+    -generic NUM_CTX=$num_ctx
 update_design -cells [get_cells u_core/u_k1/u_k1_sponge] -black_box
 read_checkpoint -cell [get_cells u_core/u_k1/u_k1_sponge] vivado/build/k1_sponge_ooc.dcp
 write_checkpoint -force vivado/build/post_synth.dcp
@@ -58,12 +67,37 @@ set_clock_uncertainty -hold 0.090 $clk_sys_obj
 #   with    control_set_merge: 0.50 +0.114/480, 0.55 +0.178/449, 0.60 +0.329/474,
 #                              0.65 +0.050/475, 0.70 <0/472
 set_clock_uncertainty -setup 0.600 $clk_sys_obj
-place_design -directive Explore
+# Placement directive: NUM_CTX=1 keeps S2_10's Explore. NUM_CTX=2 roughly doubles
+# the pool slice / write-mux fabric around the BRAM columns, and Explore leaves
+# level-4 E/W routing congestion there. S2_12 sweep from one post_synth.dcp
+# (0.6 over-constraint, final real WNS): Explore -0.095, ExtraNetDelay_high <0,
+# AltSpreadLogic_high +0.133, ExtraTimingOpt +0.160.
+set place_dir [expr {$num_ctx > 1 ? "ExtraTimingOpt" : "Explore"}]
+if {[info exists ::env(MCSA_PLACE_DIRECTIVE)]} {
+    set place_dir $::env(MCSA_PLACE_DIRECTIVE)
+}
+puts "INFO: place_design -directive $place_dir"
+place_design -directive $place_dir
 phys_opt_design -directive AggressiveExplore
 route_design -directive Explore
 set post_route_wns [get_property SLACK [get_timing_paths -max_paths 1 -setup]]
 set post_route_whs [get_property SLACK [get_timing_paths -max_paths 1 -hold]]
-if {$post_route_wns < 0.450 || $post_route_whs < 0.000} {
+set need_pass2 [expr {$post_route_wns < 0.450 || $post_route_whs < 0.000}]
+# NUM_CTX>1: pass 2 is optional polish, and Vivado 2024.2 segfaults
+# (HAPSPinSwap -> HARTReEntrantRoute) inside the post-route
+# phys_opt_design on this netlist (S2_12: 2 of 6 NUM_CTX=2 runs). When the
+# pass-1 signoff (unpadded) WNS already has margin and hold is clean, ship
+# pass 1 instead of risking the crash.
+if {$num_ctx > 1} {
+    set_clock_uncertainty -setup 0.000 $clk_sys_obj
+    set pass1_signoff_wns [get_property SLACK [get_timing_paths -max_paths 1 -setup]]
+    set_clock_uncertainty -setup 0.600 $clk_sys_obj
+    if {$need_pass2 && ($pass1_signoff_wns >= 0.100) && ($post_route_whs >= 0.000)} {
+        puts "INFO: NUM_CTX=$num_ctx pass-1 signoff WNS=$pass1_signoff_wns >= 0.100 (padded WNS=$post_route_wns WHS=$post_route_whs), skipping post-route phys_opt_design."
+        set need_pass2 0
+    }
+}
+if {$need_pass2} {
     puts "INFO: Post-route WNS=$post_route_wns WHS=$post_route_whs below target, running post-route phys_opt_design + route_design..."
     # Keep pass 1 so a post-route phys_opt + re-route that lands worse (it can:
     # S2_10 baseline padded WNS -0.171 -> -0.237) is discarded, not shipped.
@@ -83,7 +117,7 @@ if {$post_route_wns < 0.450 || $post_route_whs < 0.000} {
         puts "INFO: Pass-2 WNS=$pass2_wns WHS=$pass2_whs kept (pass-1 WNS=$post_route_wns WHS=$post_route_whs)."
     }
 } else {
-    puts "INFO: Post-route WNS=$post_route_wns >= 0.450 and padded WHS=$post_route_whs >= 0.000, skipping post-route phys_opt_design."
+    puts "INFO: Post-route WNS=$post_route_wns WHS=$post_route_whs: keeping pass 1, skipping post-route phys_opt_design."
 }
 set_clock_uncertainty -hold 0.000 $clk_sys_obj
 set_clock_uncertainty -setup 0.000 $clk_sys_obj

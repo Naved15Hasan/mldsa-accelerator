@@ -45,6 +45,10 @@ module ctx_mem_pool #(
   parameter logic [NUM_PORTS*4-1:0] PORT_WR_HI_SLICE_MASK = PORT_WR_SLICE_MASK,
   parameter logic [NUM_PORTS-1:0]   TRUSTED_PORT_MASK     = {NUM_PORTS{1'b0}},
   parameter logic [NUM_PORTS-1:0]   PRE_SLICE_PORT_MASK   = {NUM_PORTS{1'b0}},
+  // S2_12: NUM_CTX >= 2 pre-sliced ports (and a pre-sliced group port) deliver one
+  // registered request valid per (context, slice) on port_slice_vld_i, so the
+  // per-context arbiters need no ctx_id compare on the request -> BRAM path.
+  parameter bit                     PRE_CTX_SLICE         = 1'b0,
   parameter int GRP_PORT                           = -1,
   parameter int LOC_PORT                           = -1
 ) (
@@ -63,8 +67,11 @@ module ctx_mem_pool #(
   input  logic [NUM_PORTS*WORD_W-1:0]   mem_wdata,
   output logic [NUM_PORTS*WORD_W-1:0]   mem_rdata,
   output logic [NUM_PORTS-1:0]          mem_rvalid,
+  // Pre-sliced request valids: port p, slice s at [p*4 + s]; with PRE_CTX_SLICE
+  // (NUM_CTX >= 2) port p, context c, slice s at [(p*NUM_CTX + c)*4 + s]
+  // (for the group port: lane s of context c).
   /* verilator lint_off UNUSED */
-  input  logic [NUM_PORTS*4-1:0]        port_slice_vld_i,
+  input  logic [NUM_PORTS*((PRE_CTX_SLICE && (NUM_CTX > 1)) ? NUM_CTX : 1)*4-1:0] port_slice_vld_i,
   /* verilator lint_on UNUSED */
 
   // Slice-Parallel Group Port lanes (lane s -> slice s; GRP_PORT >= 0 only).
@@ -116,6 +123,7 @@ module ctx_mem_pool #(
   import mcsa_pkg::*;
 
   localparam int PORT_IDX_W = (NUM_PORTS > 1) ? $clog2(NUM_PORTS) : 1;
+  localparam int PSV_C      = (PRE_CTX_SLICE && (NUM_CTX > 1)) ? NUM_CTX : 1;
 
   // ---------------------------------------------------------------------------
   // Per-Port Unpacked Request Decode
@@ -305,7 +313,7 @@ module ctx_mem_pool #(
           sv_laddr[sl][p] = g_laddr[sl];
           sv_plo3[sl][p]  = g_laddr[sl][7:5];
         end else begin
-          sv_req[sl][p]   = PRE_SLICE_PORT_MASK[p] ? port_slice_vld_i[p*4 + sl]
+          sv_req[sl][p]   = PRE_SLICE_PORT_MASK[p] ? port_slice_vld_i[p*PSV_C*4 + sl]
                                                    : (mem_req_valid[p] && p_slice_hit[p][sl]);
           sv_ctx[sl][p]   = p_eff_ctx[p];
           sv_we[sl][p]    = mem_we[p];
@@ -460,6 +468,13 @@ module ctx_mem_pool #(
             cv_word[c][sl][p]  = l_word[c];
             cv_laddr[c][sl][p] = l_laddr[c];
             cv_plo3[c][sl][p]  = l_plo3[c];
+          end else if ((PSV_C > 1) && ((p == GRP_PORT) ? GRP_PRE : PRE_SLICE_PORT_MASK[p])) begin
+            // Registered per-(ctx, slice) valid from the requester (S2_12)
+            cv_req[c][sl][p]   = port_slice_vld_i[(p*PSV_C + c)*4 + sl];
+            cv_we[c][sl][p]    = sv_we[sl][p];
+            cv_word[c][sl][p]  = sv_word[sl][p];
+            cv_laddr[c][sl][p] = sv_laddr[sl][p];
+            cv_plo3[c][sl][p]  = sv_plo3[sl][p];
           end else begin
             cv_req[c][sl][p]   = sv_req[sl][p] &&
                                  ((NUM_CTX == 1) || (int'(sv_ctx[sl][p]) == c));

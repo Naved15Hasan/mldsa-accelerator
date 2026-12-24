@@ -71,8 +71,9 @@ module mcsa_core #(
   input  logic [WORD_W-1:0]          host_mem_wdata,
   output logic [WORD_W-1:0]          host_mem_rdata,
   output logic                       host_mem_rvalid,
+  // S2_12: NUM_CTX >= 2 carries one registered 4-bit slice group per context
   /* verilator lint_off UNUSED */
-  input  logic [3:0]                 host_mem_slice_vld,
+  input  logic [((NUM_CTX > 1) ? NUM_CTX : 1)*4-1:0] host_mem_slice_vld,
   /* verilator lint_on UNUSED */
 
   // 64-bit AXI-Stream Message Front-End -> hash_keccak0 (mu_gen)
@@ -188,11 +189,13 @@ module mcsa_core #(
   logic [NUM_MEM_PORTS*WORD_W-1:0] mem_wdata;
   logic [NUM_MEM_PORTS*WORD_W-1:0] mem_rdata;
   logic [NUM_MEM_PORTS-1:0]        mem_rvalid;
-  logic [NUM_MEM_PORTS*4-1:0]      mem_slice_vld;
+  // S2_12: per-(context, slice) registered request valids (SVC groups per port)
+  localparam int SVC = (NUM_CTX > 1) ? NUM_CTX : 1;
+  logic [NUM_MEM_PORTS*SVC*4-1:0]  mem_slice_vld;
 
   // Port 0: Host / DMA
   assign mem_req_valid[0]                  = host_mem_req_valid;
-  assign mem_slice_vld[0*4 +: 4]           = HOST_USE_PRE_SLICE ? host_mem_slice_vld : 4'd0;
+  assign mem_slice_vld[0*SVC*4 +: SVC*4]   = HOST_USE_PRE_SLICE ? host_mem_slice_vld : '0;
   assign host_mem_req_ready                = mem_req_ready[0];
   assign mem_we[0]                         = host_mem_we;
   assign mem_ctx_id[0*CTX_W +: CTX_W]      = host_mem_ctx_id;
@@ -235,7 +238,9 @@ module mcsa_core #(
   assign mem_poly_idx[P_PWM*6 +: 6]          = 6'd0;
   assign mem_word_idx[P_PWM*5 +: 5]          = 5'd0;
   assign mem_wdata[P_PWM*WORD_W +: WORD_W]   = {WORD_W{1'b0}};
-  assign mem_slice_vld[P_PWM*4 +: 4]         = 4'd0;
+  // NUM_CTX >= 2: pre-decoded per-context group-lane valids from u_pwm (S2_12)
+  logic [SVC*4-1:0] pwm_mem_slice_vld;
+  assign mem_slice_vld[P_PWM*SVC*4 +: SVC*4] = (SVC > 1) ? pwm_mem_slice_vld : '0;
 
   /* verilator lint_off UNUSED */
   logic _unused_pwm_port;
@@ -248,7 +253,8 @@ module mcsa_core #(
       if (l != PWM_WR_LANE) _unused_pwm_wdata ^= pwm_mem_wdata[l*WORD_W +: WORD_W];
     end
   end
-  logic [3:0] _unused_pwm_slice_vld;
+  logic _unused_pwm_slice_vld;
+  assign _unused_pwm_slice_vld = (SVC > 1) ? 1'b0 : ^pwm_mem_slice_vld;
   /* verilator lint_on UNUSED */
 
   // ---------------------------------------------------------------------------
@@ -275,7 +281,7 @@ module mcsa_core #(
   assign mem_poly_idx[P_SEQ*6 +: 6]          = 6'd0;
   assign mem_word_idx[P_SEQ*5 +: 5]          = 5'd0;
   assign mem_wdata[P_SEQ*WORD_W +: WORD_W]   = {WORD_W{1'b0}};
-  assign mem_slice_vld[P_SEQ*4 +: 4]         = 4'd0;
+  assign mem_slice_vld[P_SEQ*SVC*4 +: SVC*4] = '0;
 
   /* verilator lint_off UNUSED */
   logic _unused_seq_port;
@@ -437,7 +443,8 @@ module mcsa_core #(
     .TRUSTED_PORT_MASK     ({NUM_MEM_PORTS{1'b1}}),
     .PRE_SLICE_PORT_MASK   (CORE_PRE_SLICE_PORT_MASK),
     .GRP_PORT              (P_PWM),
-    .LOC_PORT              (P_SEQ)
+    .LOC_PORT              (P_SEQ),
+    .PRE_CTX_SLICE         (NUM_CTX > 1)
   ) u_mem_pool (
     .clk_sys           (clk_sys),
     .rst_n             (rst_mem_n),
@@ -697,7 +704,7 @@ module mcsa_core #(
                       _unused_inflight_aux;
   /* verilator lint_on UNUSED */
 
-  engine_arbiter #(.NUM_CTX(NUM_CTX), .CTX_W(CTX_W), .NUM_ENG(1), .SIDEBAND_W(16)) u_arb_ntt (
+  engine_arbiter #(.NUM_CTX(NUM_CTX), .CTX_W(CTX_W), .NUM_ENG(1), .SIDEBAND_W(16), .REG_CTX_SEL(1), .REG_CMD_SLOT(1)) u_arb_ntt (
     .clk_sys            (clk_sys),
     .rst_n              (rst_arb_n),
     .soft_reset         (soft_reset),
@@ -732,7 +739,7 @@ module mcsa_core #(
     .ctx_inflight       (_unused_inflight_ntt)
   );
 
-  engine_arbiter #(.NUM_CTX(NUM_CTX), .CTX_W(CTX_W), .NUM_ENG(1), .SIDEBAND_W(16)) u_arb_pwm (
+  engine_arbiter #(.NUM_CTX(NUM_CTX), .CTX_W(CTX_W), .NUM_ENG(1), .SIDEBAND_W(16), .REG_CTX_SEL(1), .REG_CMD_SLOT(1)) u_arb_pwm (
     .clk_sys            (clk_sys),
     .rst_n              (rst_arb_n),
     .soft_reset         (soft_reset),
@@ -767,7 +774,7 @@ module mcsa_core #(
     .ctx_inflight       (_unused_inflight_pwm)
   );
 
-  engine_arbiter #(.NUM_CTX(NUM_CTX), .CTX_W(CTX_W), .NUM_ENG(1), .SIDEBAND_W(16)) u_arb_k0 (
+  engine_arbiter #(.NUM_CTX(NUM_CTX), .CTX_W(CTX_W), .NUM_ENG(1), .SIDEBAND_W(16), .REG_CTX_SEL(1), .REG_CMD_SLOT(1)) u_arb_k0 (
     .clk_sys            (clk_sys),
     .rst_n              (rst_arb_n),
     .soft_reset         (soft_reset),
@@ -802,7 +809,7 @@ module mcsa_core #(
     .ctx_inflight       (_unused_inflight_k0)
   );
 
-  engine_arbiter #(.NUM_CTX(NUM_CTX), .CTX_W(CTX_W), .NUM_ENG(1), .SIDEBAND_W(16)) u_arb_k1 (
+  engine_arbiter #(.NUM_CTX(NUM_CTX), .CTX_W(CTX_W), .NUM_ENG(1), .SIDEBAND_W(16), .REG_CTX_SEL(1), .REG_CMD_SLOT(1)) u_arb_k1 (
     .clk_sys            (clk_sys),
     .rst_n              (rst_arb_n),
     .soft_reset         (soft_reset),
@@ -837,7 +844,7 @@ module mcsa_core #(
     .ctx_inflight       (_unused_inflight_k1)
   );
 
-  engine_arbiter #(.NUM_CTX(NUM_CTX), .CTX_W(CTX_W), .NUM_ENG(1), .SIDEBAND_W(16)) u_arb_aux (
+  engine_arbiter #(.NUM_CTX(NUM_CTX), .CTX_W(CTX_W), .NUM_ENG(1), .SIDEBAND_W(16), .REG_CTX_SEL(1), .REG_CMD_SLOT(1)) u_arb_aux (
     .clk_sys            (clk_sys),
     .rst_n              (rst_arb_n),
     .soft_reset         (soft_reset),
@@ -1014,7 +1021,8 @@ module mcsa_core #(
   // ---------------------------------------------------------------------------
   ntt_8bfu #(
     .CTX_W  (CTX_W),
-    .WORD_W (WORD_W)
+    .WORD_W (WORD_W),
+    .SLV_CTX       (SVC)
   ) u_ntt (
     .clk_sys        (clk_sys),
     .rst_n          (rst_ntt_n),
@@ -1043,7 +1051,7 @@ module mcsa_core #(
     .mem_wdata      (mem_wdata[P_NTT*WORD_W +: WORD_W]),
     .mem_rdata      (mem_rdata[P_NTT*WORD_W +: WORD_W]),
     .mem_rvalid     (mem_rvalid[P_NTT]),
-    .mem_slice_vld  (mem_slice_vld[P_NTT*4 +: 4]),
+    .mem_slice_vld  (mem_slice_vld[P_NTT*SVC*4 +: SVC*4]),
     .ntt_busy       (ntt_busy)
   );
 
@@ -1057,7 +1065,8 @@ module mcsa_core #(
     .A_PORT_MASK   (PWM_A_LANES),
     .B_PORT_MASK   (PWM_B_LANES),
     .D_PORT_MASK   (PWM_D_LANES),
-    .W_PORT_MASK   (PWM_W_LANES)
+    .W_PORT_MASK   (PWM_W_LANES),
+    .SLV_CTX       (SVC)
   ) u_pwm (
     .clk_sys        (clk_sys),
     .rst_n          (rst_pwm_n),
@@ -1086,7 +1095,7 @@ module mcsa_core #(
     .mem_wdata      (pwm_mem_wdata),
     .mem_rdata      (pwm_mem_rdata),
     .mem_rvalid     (pwm_mem_rvalid),
-    .mem_slice_vld  (_unused_pwm_slice_vld),
+    .mem_slice_vld  (pwm_mem_slice_vld),
     .pwm_busy       (pwm_busy)
   );
 
@@ -1099,7 +1108,8 @@ module mcsa_core #(
 
   hash_keccak0 #(
     .CTX_W  (CTX_W),
-    .WORD_W (WORD_W)
+    .WORD_W (WORD_W),
+    .SLV_CTX       (SVC)
   ) u_k0 (
     .clk_sys            (clk_sys),
     .rst_n              (rst_k0_n),
@@ -1139,7 +1149,7 @@ module mcsa_core #(
     .mem_wdata          (mem_wdata[P_K0*WORD_W +: WORD_W]),
     .mem_rdata          (mem_rdata[P_K0*WORD_W +: WORD_W]),
     .mem_rvalid         (mem_rvalid[P_K0]),
-    .mem_slice_vld      (mem_slice_vld[P_K0*4 +: 4]),
+    .mem_slice_vld      (mem_slice_vld[P_K0*SVC*4 +: SVC*4]),
     .mu_busy            (_unused_k0_mu_busy),
     .rej_busy           (_unused_k0_rej_busy),
     .k0_busy            (k0_busy)
@@ -1150,7 +1160,8 @@ module mcsa_core #(
   // ---------------------------------------------------------------------------
   hash_keccak1 #(
     .CTX_W  (CTX_W),
-    .WORD_W (WORD_W)
+    .WORD_W (WORD_W),
+    .SLV_CTX       (SVC)
   ) u_k1 (
     .clk_sys        (clk_sys),
     .rst_n          (rst_k1_n),
@@ -1180,7 +1191,7 @@ module mcsa_core #(
     .mem_wdata      (mem_wdata[P_K1*WORD_W +: WORD_W]),
     .mem_rdata      (mem_rdata[P_K1*WORD_W +: WORD_W]),
     .mem_rvalid     (mem_rvalid[P_K1]),
-    .mem_slice_vld  (mem_slice_vld[P_K1*4 +: 4]),
+    .mem_slice_vld  (mem_slice_vld[P_K1*SVC*4 +: SVC*4]),
     .k1_busy        (k1_busy)
   );
 
@@ -1193,7 +1204,8 @@ module mcsa_core #(
 
   aux_poly_units #(
     .CTX_W  (CTX_W),
-    .WORD_W (WORD_W)
+    .WORD_W (WORD_W),
+    .SLV_CTX       (SVC)
   ) u_aux (
     .clk_sys        (clk_sys),
     .rst_n          (rst_aux_n),
@@ -1222,7 +1234,7 @@ module mcsa_core #(
     .mem_wdata      (mem_wdata[P_AUX*WORD_W +: WORD_W]),
     .mem_rdata      (mem_rdata[P_AUX*WORD_W +: WORD_W]),
     .mem_rvalid     (mem_rvalid[P_AUX]),
-    .mem_slice_vld  (mem_slice_vld[P_AUX*4 +: 4]),
+    .mem_slice_vld  (mem_slice_vld[P_AUX*SVC*4 +: SVC*4]),
     .out_tvalid     (aux_out_tvalid),
     .out_tready     (aux_out_tready),
     .out_tdata      (aux_out_tdata),
@@ -1240,7 +1252,8 @@ module mcsa_core #(
   // ---------------------------------------------------------------------------
   packer_8mode #(
     .CTX_W  (CTX_W),
-    .WORD_W (WORD_W)
+    .WORD_W (WORD_W),
+    .SLV_CTX       (SVC)
   ) u_packer (
     .clk_sys        (clk_sys),
     .rst_n          (rst_pack_n),
@@ -1270,7 +1283,7 @@ module mcsa_core #(
     .mem_wdata      (mem_wdata[P_PACK*WORD_W +: WORD_W]),
     .mem_rdata      (mem_rdata[P_PACK*WORD_W +: WORD_W]),
     .mem_rvalid     (mem_rvalid[P_PACK]),
-    .mem_slice_vld  (mem_slice_vld[P_PACK*4 +: 4]),
+    .mem_slice_vld  (mem_slice_vld[P_PACK*SVC*4 +: SVC*4]),
     .out_tvalid     (pack_out_tvalid),
     .out_tready     (pack_out_tready),
     .out_tdata      (pack_out_tdata),

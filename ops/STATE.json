@@ -4,7 +4,7 @@
   "quota_window_start_ts": 1797744221.6613753,
   "quota_window_start_5h_pct": 100.0,
   "in_progress": null,
-  "last_updated": "2026-12-24T02:42:42Z",
+  "last_updated": "2026-12-24T06:50:50Z",
   "completed": [
     "T01_PKG_ICD",
     "T02_GOLDEN_MODEL",
@@ -31,9 +31,10 @@
     "S2_08_P3_KV_OVERLAP",
     "S2_09_P3_SOAK_SCORECARD",
     "S2_10_P3_VIVADO_SILICON",
-    "S2_11_P4_NUMCTX2_CORE"
+    "S2_11_P4_NUMCTX2_CORE",
+    "S2_12_P4_NUMCTX2_SILICON"
   ],
-  "total_turns": 46,
+  "total_turns": 47,
   "retries": {
     "T14_WRAPPER_UART_CSR_HPM": 2,
     "T15_VIVADO_SYNTH_TIMING": 1

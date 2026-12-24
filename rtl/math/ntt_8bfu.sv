@@ -11,8 +11,11 @@
 // =============================================================================
 
 module ntt_8bfu #(
-  parameter int CTX_W  = mcsa_pkg::CTX_W,
-  parameter int WORD_W = mcsa_pkg::WORD_W
+  parameter int CTX_W   = mcsa_pkg::CTX_W,
+  parameter int WORD_W  = mcsa_pkg::WORD_W,
+  // S2_12: contexts in mem_slice_vld (NUM_CTX >= 2: registered per-context 4-bit
+  // slice valid groups, mem_slice_vld[c*4 +: 4] = slice valid & (mem_ctx_id == c))
+  parameter int SLV_CTX = 1
 ) (
   input  logic                clk_sys,
   input  logic                rst_n,
@@ -45,7 +48,7 @@ module ntt_8bfu #(
   output logic [WORD_W-1:0]   mem_wdata,
   input  logic [WORD_W-1:0]   mem_rdata,
   input  logic                mem_rvalid,
-  output logic [3:0]          mem_slice_vld,
+  output logic [SLV_CTX*4-1:0] mem_slice_vld,
 
   // HPM Telemetry
   output logic                ntt_busy
@@ -163,6 +166,9 @@ module ntt_8bfu #(
   (* equivalent_register_removal = "no", max_fanout = 24 *)
 `endif
   logic             pipe_slot0_bk_q [0:15];
+`ifdef SYNTHESIS
+  (* max_fanout = 64 *)
+`endif
   logic             pipe_is_intt [0:8];
   logic [2:0]       pipe_s       [0:8];
   logic [3:0]       pipe_c       [0:8];
@@ -948,7 +954,47 @@ module ntt_8bfu #(
   assign ntt_busy  = (slot_state[0] != SLOT_EMPTY) || (slot_state[1] != SLOT_EMPTY);
 
   assign mem_req_valid = mem_req_vld_q;
-  assign mem_slice_vld = mem_slice_vld_q;
+
+  // S2_12: per-(context, slice) registered request valids (SLV_CTX >= 2). Same
+  // update enable and next values as mem_slice_vld_q / mem_ctx_id_q, so
+  // mem_slice_vld[c*4 +: 4] == mem_slice_vld_q & (mem_ctx_id_q == c) every cycle.
+  generate
+    if (SLV_CTX == 1) begin : gen_slv_1ctx
+      assign mem_slice_vld = mem_slice_vld_q;
+    end else begin : gen_slv_nctx
+`ifdef SYNTHESIS
+      (* max_fanout = 16 *)
+`endif
+      logic [SLV_CTX*4-1:0] mem_cslice_q;
+      always_ff @(posedge clk_sys) begin
+        if (!rst_n || soft_reset) begin
+          mem_cslice_q <= '0;
+        end else if (!mem_req_vld_q || mem_req_ready) begin
+          for (int c = 0; c < SLV_CTX; c++) begin
+            logic [CTX_W-1:0] nx_ctx;
+            logic [3:0]       nx_slv;
+            nx_ctx = c_post_req_st ? (c_post_store_ptr ? slot_ctx_id[1] : slot_ctx_id[0])
+                                   : (c_post_load_ptr  ? slot_ctx_id[1] : slot_ctx_id[0]);
+            nx_slv = c_post_req_st ? (c_post_store_ptr ? slot_dst_slice[1] : slot_dst_slice[0])
+                                   : (c_post_req_ld ? (c_post_load_ptr ? slot_src_slice[1] : slot_src_slice[0]) : 4'd0);
+            mem_cslice_q[c*4 +: 4] <= (int'(nx_ctx) == c) ? nx_slv : 4'd0;
+          end
+        end
+      end
+      assign mem_slice_vld = mem_cslice_q;
+`ifndef SYNTHESIS
+      always_ff @(posedge clk_sys) begin
+        if (rst_n) begin
+          for (int c = 0; c < SLV_CTX; c++) begin
+            if (mem_cslice_q[c*4 +: 4] != ((int'(mem_ctx_id_q) == c) ? mem_slice_vld_q : 4'd0)) begin
+              $fatal(1, "ntt_8bfu: per-context slice valid diverged (ctx %0d)", c);
+            end
+          end
+        end
+      end
+`endif
+    end
+  endgenerate
   assign mem_we        = req_st_q;
   assign mem_ctx_id    = mem_ctx_id_q;
   assign mem_bank_id   = mem_bank_id_q;
