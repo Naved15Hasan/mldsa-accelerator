@@ -15,3 +15,7 @@ sim_build/
 *.bak_*
 results.xml
 andbg_hs_err_pid*
+
+# Vivado debug dumps
+clockInfo.txt
+tight_setup_hold_pins.txt
