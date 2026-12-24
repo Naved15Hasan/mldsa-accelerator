@@ -75,3 +75,4 @@
 - [2026-12-23T23:02:04Z] PASS S2_07_P3_NTT_2SLOT_CACHE (gate `make gate_s2_07_p3_ntt`, rc=0, worker 26m10s, gate 5m14s)
 - [2026-12-23T23:28:47Z] PASS S2_08_P3_KV_OVERLAP (gate `make gate_s2_08_p3_kv`, rc=0, worker 23m16s, gate 3m04s)
 - [2026-12-23T23:39:22Z] PASS S2_09_P3_SOAK_SCORECARD (gate `make gate_s2_09_p3_soak`, rc=0, worker 8m36s, gate 1m37s)
+- [2026-12-24T01:55:29Z] PASS S2_10_P3_VIVADO_SILICON (gate `make gate_s2_10_p3_silicon`, rc=0, worker 2h02m, gate 12m59s)
