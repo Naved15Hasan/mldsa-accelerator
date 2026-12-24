@@ -87,7 +87,9 @@ module pwm_8lane #(
   // ---------------------------------------------------------------------------
   // Supported Engine Opcodes
   // ---------------------------------------------------------------------------
+  /* verilator lint_off UNUSED */ // opcode encoding (decoded as default)
   localparam logic [2:0] PWM_OP_MUL       = 3'd0;
+  /* verilator lint_on UNUSED */
   localparam logic [2:0] PWM_OP_MAC       = 3'd1;
   localparam logic [2:0] PWM_OP_MSUB      = 3'd2;
   localparam logic [2:0] PWM_OP_MSUB_SH13 = 3'd3;

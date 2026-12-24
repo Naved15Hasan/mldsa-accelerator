@@ -1,7 +1,8 @@
 SHELL := /bin/bash
 ROOT_DIR ?= $(CURDIR)
 VIVADO_ENV ?= :
-VERILATOR := verilator --lint-only -Wall -Wno-DECLFILENAME --sv -Irtl/pkg
+MCSA_VERILATOR ?= verilator
+VERILATOR := $(MCSA_VERILATOR) --lint-only -Wall -Wno-DECLFILENAME --sv -Irtl/pkg
 
 gate_t01_pkg_icd:
 	$(VERILATOR) rtl/pkg/mcsa_pkg.sv rtl/pkg/poly_mem_if.sv rtl/pkg/exec_cmd_if.sv rtl/pkg/axi4s_msg_if.sv tb/unit/tb_pkg_icd_lint.sv
@@ -185,3 +186,9 @@ gate_s2_12_ctx2_silicon:
 		-log $(ROOT_DIR)/logs/vivado_program.log -journal $(ROOT_DIR)/logs/vivado_program.jou
 	python3 $(ROOT_DIR)/host/demo_cli.py --self-test
 	python3 $(ROOT_DIR)/host/demo_cli.py --live-board --auto-port
+
+# Full-design lint for both context configurations (clean on Verilator 4.038 and 5.054).
+# Select the tool with: make lint_all MCSA_VERILATOR=/path/to/verilator
+lint_all:
+	$(VERILATOR) -y rtl/core -y rtl/math -y rtl/hash -y rtl/aux -GNUM_CTX=1 --top-module mcsa_nexys_top rtl/pkg/mcsa_pkg.sv rtl/top/*.sv
+	$(VERILATOR) -y rtl/core -y rtl/math -y rtl/hash -y rtl/aux -GNUM_CTX=2 --top-module mcsa_nexys_top rtl/pkg/mcsa_pkg.sv rtl/top/*.sv

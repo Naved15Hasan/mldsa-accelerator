@@ -59,7 +59,9 @@ module hash_keccak1 #(
   import mcsa_pkg::*;
 
   localparam logic [3:0] K1_OP_REJ_BOUNDED    = 4'd0;
+  /* verilator lint_off UNUSED */ // opcode encoding (decoded as default)
   localparam logic [3:0] K1_OP_EXPAND_MASK    = 4'd1;
+  /* verilator lint_on UNUSED */
   localparam logic [3:0] K1_OP_C_TILDE        = 4'd2;
   localparam logic [3:0] K1_OP_SAMPLE_IN_BALL = 4'd3;
   localparam logic [3:0] K1_OP_SEED_EXPAND    = 4'd4;

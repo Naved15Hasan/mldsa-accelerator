@@ -56,7 +56,6 @@ module ntt_8bfu #(
 
   import mcsa_pkg::*;
 
-  localparam logic [23:0] TWO_Q_24 = 24'd16760834;
   localparam logic [23:0] Q_MOD_24 = 24'd8380417;
 
   // Unused command fields consumed explicitly to satisfy strict -Wall lint

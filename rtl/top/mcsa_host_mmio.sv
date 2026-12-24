@@ -258,7 +258,7 @@ module mcsa_host_mmio #(
   (* equivalent_register_removal = "no", max_fanout = 8 *)
 `endif
   logic [SLV_CTX*4-1:0] host_mem_cslice_q;
-  assign host_mem_slice_vld = (SLV_CTX == 1) ? host_mem_slice_vld_q : host_mem_cslice_q;
+  assign host_mem_slice_vld = (SLV_CTX == 1) ? {{(SLV_CTX*4-4){1'b0}}, host_mem_slice_vld_q} : host_mem_cslice_q;
   assign host_mem_bank_id   = host_mem_bank_id_q;
 
   // ---------------------------------------------------------------------------
