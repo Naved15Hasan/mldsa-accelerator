@@ -97,7 +97,9 @@ module packer_8mode #(
   localparam logic [2:0] MODE_W13 = 3'd4;
   localparam logic [2:0] MODE_W18 = 3'd5;
   localparam logic [2:0] MODE_W20 = 3'd6;
+  /* verilator lint_off UNUSED */ // mode encoding (decoded as default)
   localparam logic [2:0] MODE_W23 = 3'd7;
+  /* verilator lint_on UNUSED */
 
   localparam logic [23:0] Q_MOD_24 = 24'd8380417;
 

@@ -121,7 +121,9 @@ module aux_poly_units #(
   // ---------------------------------------------------------------------------
   localparam logic [3:0] AUX_OP_POWER2ROUND = 4'd0;
   localparam logic [3:0] AUX_OP_DECOMPOSE   = 4'd1;
+  /* verilator lint_off UNUSED */ // opcode encoding (decoded as default)
   localparam logic [3:0] AUX_OP_HIGHBITS    = 4'd2;
+  /* verilator lint_on UNUSED */
   localparam logic [3:0] AUX_OP_LOWBITS     = 4'd3;
   localparam logic [3:0] AUX_OP_LOWBITS_CHK = 4'd4;
   localparam logic [3:0] AUX_OP_MAKEHINT    = 4'd5;
@@ -843,6 +845,8 @@ module aux_poly_units #(
   logic [255:0] h_bitmap;
   logic [3:0]   hint_beat_cnt;
   logic [3:0]   hint_poly_i;
+  logic [6:0]   lim_waddr_b;   // ST_HPK_WR_LIM write address (omega + poly index)
+  assign lim_waddr_b = cfg_omega_q + {3'd0, hint_poly_i};
   logic [6:0]   hint_idx;
   logic [6:0]   hint_idx_p1_q;
   logic [6:0]   hint_rem_q;
@@ -1005,8 +1009,6 @@ module aux_poly_units #(
         y_ram_wdata[hint_idx_p1_q[2:0]] = {hpk_word_q, hpk_f1};
       end
     end else if (state == ST_HPK_WR_LIM) begin
-      logic [6:0] lim_waddr_b;
-      lim_waddr_b = cfg_omega_q + {3'd0, hint_poly_i};
       y_ram_we[lim_waddr_b[2:0]]    = 1'b1;
       y_ram_waddr[lim_waddr_b[2:0]] = lim_waddr_b[6:3];
       y_ram_wdata[lim_waddr_b[2:0]] = {1'b0, hint_idx};

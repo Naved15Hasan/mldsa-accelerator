@@ -6,6 +6,8 @@
 // =============================================================================
 
 package mcsa_pkg;
+  // ICD package: not every constant is referenced by every lint/sim subset of the design.
+  /* verilator lint_off UNUSED */
 
   // ---------------------------------------------------------------------------
   // Architectural Scaling & Datapath Widths (SSOT Sec 4.1)
@@ -65,4 +67,5 @@ package mcsa_pkg;
     BANK_META    = 4'd7  // rho, K, tr, mu, rnd, c_tilde
   } mem_bank_e;
 
+/* verilator lint_on UNUSED */
 endpackage : mcsa_pkg

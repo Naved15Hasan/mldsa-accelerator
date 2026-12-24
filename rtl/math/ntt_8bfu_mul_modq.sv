@@ -18,7 +18,6 @@ module ntt_8bfu_mul_modq (
   output logic [23:0] res_out   // Unsigned [0, 2q)
 );
 
-  localparam logic [25:0] TWO_Q_26 = 26'd16760834;
 
   // ---------------------------------------------------------------------------
   // Stage 1-4: 2-DSP Cascade Multiplication (P = a_in * b_in, 47-bit unsigned)

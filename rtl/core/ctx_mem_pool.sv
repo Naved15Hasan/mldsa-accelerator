@@ -122,7 +122,6 @@ module ctx_mem_pool #(
 
   import mcsa_pkg::*;
 
-  localparam int PORT_IDX_W = (NUM_PORTS > 1) ? $clog2(NUM_PORTS) : 1;
   localparam int PSV_C      = (PRE_CTX_SLICE && (NUM_CTX > 1)) ? NUM_CTX : 1;
 
   // ---------------------------------------------------------------------------
@@ -714,17 +713,11 @@ module ctx_mem_pool #(
             localparam int WLO_P2   = (N_WR_LO > 2) ? nth_bit8(WR_MASK_S, 2) : 0;
             localparam int WLO_P3   = (N_WR_LO > 3) ? nth_bit8(WR_MASK_S, 3) : 0;
             localparam int WLO_P4   = (N_WR_LO > 4) ? nth_bit8(WR_MASK_S, 4) : 0;
-            localparam int WLO_P5   = (N_WR_LO > 5) ? nth_bit8(WR_MASK_S, 5) : 0;
-            localparam int WLO_P6   = (N_WR_LO > 6) ? nth_bit8(WR_MASK_S, 6) : 0;
-            localparam int WLO_P7   = (N_WR_LO > 7) ? nth_bit8(WR_MASK_S, 7) : 0;
             localparam int WHI_P0   = (N_WR_HI > 0) ? nth_bit8(WR_MASK_HI_S, 0) : 0;
             localparam int WHI_P1   = (N_WR_HI > 1) ? nth_bit8(WR_MASK_HI_S, 1) : 0;
             localparam int WHI_P2   = (N_WR_HI > 2) ? nth_bit8(WR_MASK_HI_S, 2) : 0;
             localparam int WHI_P3   = (N_WR_HI > 3) ? nth_bit8(WR_MASK_HI_S, 3) : 0;
             localparam int WHI_P4   = (N_WR_HI > 4) ? nth_bit8(WR_MASK_HI_S, 4) : 0;
-            localparam int WHI_P5   = (N_WR_HI > 5) ? nth_bit8(WR_MASK_HI_S, 5) : 0;
-            localparam int WHI_P6   = (N_WR_HI > 6) ? nth_bit8(WR_MASK_HI_S, 6) : 0;
-            localparam int WHI_P7   = (N_WR_HI > 7) ? nth_bit8(WR_MASK_HI_S, 7) : 0;
 
             logic [7:0] r8_c;
             logic [4:0] r5_act;
