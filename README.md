@@ -1,4 +1,4 @@
-# MCSA-Lite v2.0 — FIPS 204 ML-DSA Hardware Accelerator
+# ML-DSA Multi-Context Speculative Accelerator — FIPS 204 
 
 A clean-room SystemVerilog accelerator for **FIPS 204 ML-DSA** (ML-DSA-44/65/87: KeyGen, Sign
 (hedged/deterministic), Verify, ExternalMu) running on a **Digilent Nexys A7-100T**
