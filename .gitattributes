@@ -1,0 +1,7 @@
+# GitHub language statistics only: count the RTL and testbenches, not support scripts.
+docker/** linguist-documentation
+docs/**   linguist-documentation
+golden/** linguist-documentation
+host/**   linguist-documentation
+ops/**    linguist-documentation
+tools/**  linguist-documentation
